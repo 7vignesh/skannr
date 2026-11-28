@@ -1,47 +1,40 @@
-import Navbar from './components/Navbar'
-import Hero from './components/Hero'
-import Problem from './components/Problem'
-import TokenSavings from './components/TokenSavings'
-import HowItWorks from './components/HowItWorks'
-import Features from './components/Features'
-import LanguageSupport from './components/LanguageSupport'
-import Install from './components/Install'
-import Privacy from './components/Privacy'
-import CliReference from './components/CliReference'
-import WorksWith from './components/WorksWith'
-import AgentMode from './components/AgentMode'
-import Footer from './components/Footer'
+import { useEffect } from 'react'
+import Landing from './Landing'
+import DocsLayout from './docs/DocsLayout'
+import { matchRoute, usePathname, useLinkInterception, useScrollAfterNavigate } from './router'
 
-export default function App() {
+function NotFound() {
+  useEffect(() => {
+    document.title = 'Page not found | Skannr'
+    return () => {
+      document.title = 'Skannr: codebase context and code review for AI assistants'
+    }
+  }, [])
+
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-bg text-white font-sans">
-      <div
-        className="pointer-events-none fixed inset-0 -z-10"
-        aria-hidden
-      >
-        <div
-          className="absolute -left-[20%] top-[10%] h-[520px] w-[520px] rounded-full bg-accent/[0.07] blur-[120px] motion-safe:animate-drift"
-        />
-        <div
-          className="absolute -right-[15%] top-[40%] h-[420px] w-[420px] rounded-full bg-purple/[0.08] blur-[100px] motion-safe:animate-drift motion-safe:[animation-delay:-7s] motion-safe:[animation-duration:28s]"
-        />
-        <div
-          className="absolute bottom-0 left-1/3 h-[380px] w-[380px] rounded-full bg-green/[0.05] blur-[90px] motion-safe:animate-drift motion-safe:[animation-delay:-12s] motion-safe:[animation-duration:26s]"
-        />
+    <div className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 text-center font-sans text-white">
+      <p className="font-mono text-sm text-accent">404</p>
+      <h1 className="mt-2 text-3xl font-bold tracking-tight">Page not found</h1>
+      <p className="mt-3 text-[#888]">There is nothing at this address.</p>
+      <div className="mt-8 flex gap-4 text-sm">
+        <a href="/" className="rounded-lg bg-accent px-5 py-2.5 font-semibold text-black">
+          Back to the overview
+        </a>
+        <a href="/docs" className="rounded-lg border border-white/20 px-5 py-2.5 hover:border-accent hover:text-accent">
+          Read the docs
+        </a>
       </div>
-      <Navbar />
-      <Hero />
-      <Problem />
-      <TokenSavings />
-      <HowItWorks />
-      <Features />
-      <LanguageSupport />
-      <Install />
-      <CliReference />
-      <WorksWith />
-      <AgentMode />
-      <Privacy />
-      <Footer />
     </div>
   )
+}
+
+export default function App() {
+  const pathname = usePathname()
+  useLinkInterception()
+  useScrollAfterNavigate(pathname)
+  const route = matchRoute(pathname)
+
+  if (route.name === 'home') return <Landing />
+  if (route.name === 'docs') return <DocsLayout slug={route.slug} />
+  return <NotFound />
 }

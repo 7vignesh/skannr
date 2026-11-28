@@ -90,6 +90,12 @@ export default function Hero() {
           Get started
         </a>
         <a
+          href="/docs"
+          className="border border-accent/50 px-6 py-3 rounded-lg text-accent transition-all duration-300 hover:border-accent hover:bg-accent/10 hover:-translate-y-0.5 active:translate-y-0"
+        >
+          Read the Docs
+        </a>
+        <a
           href="https://github.com/7vignesh/skannr"
           className="border border-white/20 px-6 py-3 rounded-lg transition-all duration-300 hover:border-accent/60 hover:text-accent hover:-translate-y-0.5 active:translate-y-0"
         >

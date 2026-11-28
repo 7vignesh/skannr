@@ -8,6 +8,7 @@ const links = [
   { label: 'Install', href: '#install' },
   { label: 'Works with', href: '#works-with' },
   { label: 'Privacy', href: '#privacy' },
+  { label: 'Docs', href: '/docs' },
 ]
 
 export default function Navbar() {
