@@ -24,6 +24,12 @@ skannr guard install    # pre-commit hook
 skannr demo
 skannr init
 
+# One file: skeleton + exact line ranges
+skannr skeleton src/auth/session.ts
+
+# What skeletons save on this project (shareable)
+skannr report --format html --redact
+
 # Interactive agent mode
 skannr agent`,
   npx: `# Run without installing
@@ -35,8 +41,9 @@ npx skannr risk
 # Guard review
 npx skannr guard --json
 
-# Health report
+# Health report, or a Token Diet Report
 npx skannr report
+npx skannr report --format md -o -
 
 # Cache management
 npx skannr cache stats`,
@@ -56,7 +63,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: 7vignesh/skannr@main
+      - uses: 7vignesh/skannr@v0.3.0
         with:
           gemini-api-key: \${{ secrets.GEMINI_API_KEY }}`,
   'MCP Server': `{
@@ -124,20 +131,18 @@ export default function Install() {
 
         {active === 'MCP Server' && (
           <p className="mt-4 text-sm text-[#888]">
-            Or run skannr init to write this for the agents it finds in your project. By hand, add it to
-            .cursor/mcp.json, .mcp.json (Claude Code), or your agent's MCP config.
+            Or run skannr init to write this for the agents it finds in your project: Claude Code, Cursor, Kiro, VS Code,
+            Gemini CLI, Codex (as TOML) and Pi. By hand, add it to .mcp.json (Claude Code), .cursor/mcp.json, .pi/mcp.json,
+            or your agent's MCP config.
           </p>
         )}
 
         {active === 'GitHub Action' && (
           <p className="mt-4 text-sm text-[#888]">
-            Add GEMINI_API_KEY (or OPENAI_API_KEY) as a repository secret. Without a key the action skips the review and passes.
+            Add GEMINI_API_KEY (or OPENAI_API_KEY) as a repository secret. Without a key the action skips the review and
+            passes. Use @v0.3.0 for a fixed version or @main for the latest code.
           </p>
         )}
-
-        <p className="mt-4 text-sm text-[#888]">
-          init, demo and the action are on main and arrive in the next npm release. The published 0.2.4 does not have them yet.
-        </p>
       </div>
     </section>
   )

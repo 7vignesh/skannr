@@ -7,7 +7,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { analyzeProject } from './index';
 
-const MCP_VERSION = '0.1.1';
+// eslint-disable-next-line @typescript-eslint/no-var-requires -- version at runtime from package root
+const MCP_VERSION: string = require('../package.json').version as string;
 
 function normalizeModuleKeys(modules: unknown): string[] | undefined {
   if (modules == null || modules === '') {

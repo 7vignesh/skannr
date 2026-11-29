@@ -47,7 +47,7 @@ Mean top-1 keyword coverage 84.5%, mean top-5 coverage 70.8%, mean path-intent m
 
 ## Reproduce
 
-`--scenarios` is not in the published 0.2.4 package yet, so build skannr from a checkout and run the benchmark with the repository being measured as the working directory:
+`--scenarios` was added in 0.3.0. Build skannr from a checkout (or install 0.3.0) and run the benchmark with the repository being measured as the working directory:
 
 ```bash
 git clone https://github.com/7vignesh/skannr.git && cd skannr && npm install && npm run build && cd ..

@@ -1,5 +1,5 @@
 import CodeBlock from '../CodeBlock'
-import { Badge, Callout, C, Table } from '../prose'
+import { Callout, C, Table } from '../prose'
 
 /** Introduction: what Skannr is, what it is not, and what is measured. */
 export default function Introduction() {
@@ -19,12 +19,18 @@ export default function Introduction() {
           &quot;enhanced&quot; one that also uses exports and imports. See <a href="/docs/relevance-ranking">Relevance File Ranking</a>.
         </li>
         <li>
-          <strong>Builds skeletons</strong> of TypeScript and JavaScript with <C>ts-morph</C>. See{' '}
+          <strong>Builds skeletons</strong> with the exact line range of every symbol, for TypeScript and JavaScript (with{' '}
+          <C>ts-morph</C>) and Python, Go, Rust and Java (with tree-sitter). See{' '}
           <a href="/docs/ast-skeleton-compression">AST Skeleton Compression</a>.
         </li>
         <li>
-          <strong>Runs as a CLI, a library and an MCP server</strong>, so a coding agent can call it. See{' '}
+          <strong>Runs as a CLI, a library and an MCP server</strong>, so a coding agent can call it. Agents can fetch one
+          file's skeleton (<C>get_file_skeleton</C>) and then only the symbol they need (<C>read_symbol_range</C>). See{' '}
           <a href="/docs/agent-workflows">Agent Context Workflows</a>.
+        </li>
+        <li>
+          <strong>Reports what it saves</strong> on your project: <C>skannr report --format html</C> writes a Token Diet
+          Report you can share, with names redacted if you ask. See <a href="/docs/benchmarks#token-diet-report">Benchmarks</a>.
         </li>
         <li>
           It also has <C>risk</C> (what a change can break) and <C>guard</C> (an AI review of staged changes). Those are
@@ -37,26 +43,27 @@ export default function Introduction() {
         On six queries against three open-source TypeScript projects, the skeletons Skannr returned used 72% to 97% fewer
         tokens than the whole directory they were taken from (88% on average, counted with Skannr's approximate token counter). That compares the result with pasting the
         entire directory, so most of the saving comes from returning ten files instead of hundreds. Measured on the same
-        files, compressing them to skeletons saves less, and in one case the skeletons were larger than the source. The{' '}
-        <a href="/docs/benchmarks">benchmarks page</a> has every number and its limits.
+        files, compressing them to skeletons saves less (43% on average), and in one case the skeletons were larger than
+        the source. Small files cost more as skeletons than in full. The <a href="/docs/benchmarks">benchmarks page</a>{' '}
+        has every number and its limits.
       </p>
 
       <Callout tone="warn" title="Know these limits before you rely on it">
         <p>
-          Only <strong>TypeScript and JavaScript</strong> are skeletonized. A Python, Go, Rust or Java file comes back as
-          its first 50 lines, not as a skeleton (<a href="https://github.com/7vignesh/skannr/issues/37">issue #37</a>).
+          A skeleton has no function bodies. If the answer is in the logic, read the file, or only the symbol you need.{' '}
+          <a href="/docs/limitations">Limitations &amp; Edge Cases</a> lists what else is lost.
         </p>
         <p>
-          A skeleton has no function bodies. If the answer is in the logic, read the file.{' '}
-          <a href="/docs/limitations">Limitations &amp; Edge Cases</a> lists what else is lost.
+          Files in other languages come back as their first 50 lines, not as a skeleton. Every measurement on these pages
+          is of TypeScript.
         </p>
       </Callout>
 
       <h2>Which version these pages describe</h2>
       <p>
-        The published package is <C>skannr@0.2.4</C>. Some features exist only on the <C>main</C> branch and arrive with the
-        next release. They are marked <Badge tone="warn">main only</Badge> where they appear. The{' '}
-        <a href="/docs/cli">CLI reference</a> has the full list.
+        These pages describe <C>skannr@0.3.0</C>. The <a href="https://github.com/7vignesh/skannr/blob/main/CHANGELOG.md">changelog</a>{' '}
+        lists what changed since 0.2.4. The most visible changes are multi-language line ranges, the{' '}
+        <C>skeleton</C> and <C>report</C> commands, two new MCP tools, and Codex and Pi support in <C>skannr init</C>.
       </p>
 
       <CodeBlock language="bash" filename="terminal">

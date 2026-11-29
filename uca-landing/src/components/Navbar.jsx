@@ -43,7 +43,7 @@ export default function Navbar() {
               </a>
             ))}
             <a
-              href="https://github.com/7vignesh/code-analyzer"
+              href="https://github.com/7vignesh/skannr"
               className="border border-white/20 text-sm px-4 py-1.5 rounded-lg transition-all duration-300 hover:border-accent hover:text-accent hover:shadow-[0_0_20px_-6px_rgba(0,212,255,0.45)] hover:-translate-y-px"
             >
               GitHub
@@ -73,7 +73,7 @@ export default function Navbar() {
                 </a>
               ))}
               <a
-                href="https://github.com/7vignesh/code-analyzer"
+                href="https://github.com/7vignesh/skannr"
                 className="mt-1 w-fit border border-white/20 text-sm px-4 py-1.5 rounded-lg hover:border-accent hover:text-accent transition-all"
                 onClick={() => setOpen(false)}
               >

@@ -84,10 +84,28 @@ export default function AstSkeletonCompression() {
 
       <h2>Other languages</h2>
       <p>
-        Only TypeScript and JavaScript (<C>.ts .tsx .js .jsx .mjs .cjs</C>) get this treatment. For every other file
-        Skannr returns the first 50 lines of the file, unchanged, with no header. That includes Python, Go, Rust and Java,
-        even though the README lists them as supported; their parser does not start (
-        <a href="https://github.com/7vignesh/skannr/issues/37">issue #37</a>).
+        TypeScript and JavaScript (<C>.ts .tsx .js .jsx .mjs .cjs</C>) are parsed with <C>ts-morph</C>. Python, Go, Rust and
+        Java (<C>.py .pyi .go .rs .java</C>) are parsed with tree-sitter, using the official grammars bundled with the
+        package. Both produce the same kind of skeleton: signatures and types kept, bodies replaced, and the exact line
+        range of every symbol. Symbols are named the same way in every language, for example <C>class Foo</C>,{' '}
+        <C>function add</C>, <C>Foo.bar</C>, a Go method as <C>Point.Move</C> and a Rust trait implementation as{' '}
+        <C>impl Display for Point</C>.
+      </p>
+      <CodeBlock language="text" filename="skannr skeleton sample.go  (the line-range part of the output)">
+        {`5-8	struct Point
+10-12	interface Shape
+15-15	type ID
+16-16	struct Pair
+19-21	Point.Dist
+23-25	Point.Move
+27-29	Stack.Push
+31-34	function Add`}
+      </CodeBlock>
+      <p>
+        Every other file comes back as its first 50 lines, unchanged, with no header. Before 0.3.0 that also happened to
+        Python, Go, Rust and Java, because their parser never started (
+        <a href="https://github.com/7vignesh/skannr/issues/37">issue #37</a>). The measurements on these pages are of
+        TypeScript only.
       </p>
     </>
   )

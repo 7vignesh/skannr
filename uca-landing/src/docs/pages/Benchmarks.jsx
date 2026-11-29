@@ -1,7 +1,8 @@
 import CodeBlock from '../CodeBlock'
-import { Badge, Callout, C, Table } from '../prose'
+import { Callout, C, Table } from '../prose'
 import tokenBench from '../data/token-bench.json'
 import ranking from '../data/ranking-results.json'
+import toolBench from '../data/tool-call-bench.json'
 
 const ISSUE = 'https://github.com/7vignesh/skannr/issues/'
 
@@ -10,30 +11,40 @@ const pct = (n) => n.toFixed(1) + '%'
 const usd = (n) => '$' + n.toFixed(4)
 const secs = (ms) => (ms / 1000).toFixed(1) + ' s'
 
-/** Everything numeric on this page is read from benchmarks/results/token-bench.json and docs/benchmarks/results.json. */
+/** Everything numeric on this page is read from benchmarks/results/*.json and docs/benchmarks/results.json. */
 export default function Benchmarks() {
   const env = tokenBench.environment
   const rows = tokenBench.results
   const scen = ranking.results
   const sum = ranking.summary
   const times = scen.map((s) => s.coldRunMs)
+  const tools = toolBench.results
+  const total = (f) => tools.reduce((s, r) => s + f(r), 0)
+  const saved = (raw, sk) => (raw > 0 ? pct(100 * (1 - sk / raw)) : 'n/a')
+  const toolRaw = total((r) => r.raw.tokens)
+  const toolSk = total((r) => r.skannr.tokens)
+  const losses = tools.filter((r) => r.skannr.tokens > r.raw.tokens).length
 
   return (
     <>
       <p>
-        Skannr has two benchmarks. They measure different things, use different token counters, and their numbers should
-        not be compared with each other.
+        Skannr has three benchmarks and one report. They measure different things, and two of them use different token
+        counters, so their numbers should not be compared with each other.
       </p>
       <Table
-        head={['', 'bench:tokens', 'benchmark']}
+        head={['', 'bench:tokens', 'benchmark', 'bench:tools']}
         rows={[
-          ['Command', 'npm run bench:tokens', 'skannr-benchmark (npm run benchmark)'],
-          ['What it does', 'Builds a skeleton of every file in a directory and compares it with the raw source. No question, no ranking.', 'Asks one question about one directory and returns the 10 best-matching files as skeletons. Implemented in src/benchmark.ts.'],
-          ['Token counter', 'o200k_base (gpt-tokenizer)', "Skannr's own approximate counter: splits on whitespace and punctuation"],
-          ['Ranker', 'none', 'src/ranker-enhanced.ts (enhancedRanking: true). The CLI default is src/ranker.ts.'],
-          ['Measures', 'What skeleton generation alone does to size and time.', 'Skeletons of the top 10 files against the whole directory, so most of the saving is files left out.'],
+          ['Command', 'npm run bench:tokens', 'skannr-benchmark (npm run benchmark)', 'npm run bench:tools'],
+          ['What it does', 'Builds a skeleton of every file in a directory and compares it with the raw source. No question, no ranking.', 'Asks one question about one directory and returns the 10 best-matching files as skeletons. Implemented in src/benchmark.ts.', 'Replays 8 questions two ways, full reads against skeleton + symbol slices, with scripted tool calls.'],
+          ['Token counter', 'o200k_base (gpt-tokenizer)', "Skannr's own approximate counter: splits on whitespace and punctuation", 'o200k_base (gpt-tokenizer)'],
+          ['Ranker', 'none', 'src/ranker-enhanced.ts (enhancedRanking: true). The CLI default is src/ranker.ts.', 'none (the files are given)'],
+          ['Measures', 'What skeleton generation alone does to size and time.', 'Skeletons of the top 10 files against the whole directory, so most of the saving is files left out.', 'Tokens and calls an agent spends to reach the answer lines.'],
         ]}
       />
+      <p>
+        <C>skannr report</C> runs the <C>bench:tokens</C> comparison on your own project. See{' '}
+        <a href="#token-diet-report">the Token Diet Report</a> below.
+      </p>
 
       <h2>Directory compression: bench:tokens</h2>
       <p>
@@ -128,6 +139,74 @@ export default function Benchmarks() {
         <a href={ISSUE + '16'}>#16</a>, and on the <a href="/docs/relevance-ranking">ranking page</a>.
       </p>
 
+      <h2 id="tool-calls">Tool calls: bench:tools</h2>
+      <p>
+        <C>npm run bench:tools</C> replays two ways an agent can collect the code for each of the {tools.length} questions
+        used by the accuracy harness below. It calls no model. The <strong>raw</strong> route reads every file the
+        question needs, in full. The <strong>skannr</strong> route calls <C>get_file_skeleton</C> on each file, then{' '}
+        <C>read_symbol_range</C> on the smallest symbol that covers each answer line the skeleton lacks. Tokens are{' '}
+        <C>{toolBench.tokenizer.encoding}</C>, counted on the exact text each tool returns, which for the two skannr tools
+        is the MCP server&apos;s JSON.
+      </p>
+      <Table
+        head={['Question', 'Raw calls', 'Raw tokens', 'Skannr calls', 'Skannr tokens', 'Saved', 'Answer lines (raw / skannr)']}
+        rows={[
+          ...tools.map((r) => [
+            r.id,
+            r.raw.calls.length,
+            int(r.raw.tokens),
+            r.skannr.calls.length,
+            int(r.skannr.tokens),
+            saved(r.raw.tokens, r.skannr.tokens),
+            `${r.raw.evidenceCovered}/${r.raw.evidenceTotal} / ${r.skannr.evidenceCovered}/${r.skannr.evidenceTotal}`,
+          ]),
+          [
+            'All ' + tools.length,
+            total((r) => r.raw.calls.length),
+            int(toolRaw),
+            total((r) => r.skannr.calls.length),
+            int(toolSk),
+            saved(toolRaw, toolSk),
+            `${total((r) => r.raw.evidenceCovered)}/${total((r) => r.raw.evidenceTotal)} / ${total((r) => r.skannr.evidenceCovered)}/${total((r) => r.skannr.evidenceTotal)}`,
+          ],
+        ]}
+      />
+      <p>
+        <strong>How to read it.</strong> Skeleton-first returned {saved(toolRaw, toolSk)} fewer tokens over all{' '}
+        {tools.length} questions, but it used more calls, and it cost <em>more</em> tokens on {losses} of them, all about
+        small files. That is why <C>skannr init</C> tells agents to read files under about 120 lines directly. In-process
+        time for all {tools.length} questions was {toolBench.timing.rawMs} ms raw, {int(toolBench.timing.skannrColdMs)} ms
+        for skannr with a cold cache, and {toolBench.timing.skannrWarmMs} ms warm. Those numbers exclude Node startup, MCP
+        transport and the model round trips that the extra calls cost.
+      </p>
+      <Callout tone="warn" title="An upper bound, not an agent">
+        <p>
+          The script knows which lines hold the answer and always opens the right symbol. A real agent can open the wrong
+          one or read the whole file anyway. The raw route never uses partial reads or grep, which real agents do. Only
+          TypeScript, one repository, {tools.length} questions.
+        </p>
+      </Callout>
+
+      <h2 id="token-diet-report">Your own project: the Token Diet Report</h2>
+      <p>
+        <C>skannr report --format html</C> (or <C>--format md</C>) runs the same file-by-file comparison as{' '}
+        <C>bench:tokens</C> on your repository, in any language Skannr parses. It totals the result per directory, lists
+        the most-imported files, and keeps every file whose skeleton is larger than its source in a table of its own.
+        Test files are left out unless you pass <C>--include-tests</C>, because their bodies shrink to almost nothing and
+        inflate the total.
+      </p>
+      <CodeBlock language="bash" filename="terminal">
+        {`skannr report --format html                 # writes skannr-report.html
+skannr report --format html --redact        # pseudonyms instead of names, safe to share
+skannr report --format md -o -              # Markdown to stdout`}
+      </CodeBlock>
+      <p>
+        Counts are exact <C>o200k_base</C> when the optional <C>gpt-tokenizer</C> package is installed, and approximate
+        otherwise; the report says which. <C>--redact</C> replaces the project name, every directory and every path with
+        stable pseudonyms such as <C>dir-3</C> and <C>file-12.ts</C>. The HTML is one file with inline CSS and no scripts,
+        and it makes no network requests.
+      </p>
+
       <h2>Answer quality: not measured</h2>
       <p>
         <C>npm run bench:eval</C> asks a model eight questions about the Skannr repository, once with the raw source of the
@@ -135,19 +214,21 @@ export default function Benchmarks() {
         required files and symbols. It needs <C>OPENROUTER_API_KEY</C> or <C>OPENAI_API_KEY</C>. <strong>It has not been
         run</strong>, so there is no accuracy result and nothing on this page says that answers from skeletons are as
         good as answers from source. <C>npm run bench:eval -- --dry-run</C> validates the questions and builds the prompts
-        without calling a model.
+        without calling a model. It shows that the skeletons keep 12 of the 23 answer lines verbatim, so about half of the
+        answers depend on a function body; <C>docs/BENCHMARKS.md</C> has the per-question table.
       </p>
 
       <h2>Reproduce</h2>
       <CodeBlock language="bash" filename="terminal (from a checkout of the Skannr repository)">
         {`npm install
 npm run bench:tokens                       # first run clones tRPC into benchmarks/.fixtures/
-npm run bench:tokens -- --targets dirA,dirB   # your own directories`}
+npm run bench:tokens -- --targets dirA,dirB   # your own directories
+npm run bench:tools                        # scripted tool-call comparison, no model`}
       </CodeBlock>
       <p>
-        The ranking benchmark is run from the repository being measured, and the <C>--scenarios</C> option is{' '}
-        <Badge tone="warn">main only</Badge> (it is not in the published <C>skannr@0.2.4</C>). The scenario files and the
-        exact commands are in <C>docs/BENCHMARKS.md</C>. Only TypeScript was measured, on one machine.
+        The ranking benchmark is run from the repository being measured, with the <C>--scenarios</C> option added in
+        0.3.0. The scenario files and the exact commands are in <C>docs/BENCHMARKS.md</C>. Only TypeScript was measured,
+        on one machine.
       </p>
       <p>
         When the skeletons do worse than raw files, or are wrong, see <a href="/docs/limitations">Limitations &amp; Edge

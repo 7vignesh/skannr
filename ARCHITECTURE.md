@@ -224,6 +224,6 @@ Performance Characteristics
 Query, cold cache: 7 to 14 seconds for 52 to 105 files, 64 to 77 seconds for 294 to 496 files; about 0.1 seconds on a repeat (docs/BENCHMARKS.md)
 Risk analysis: about 1.4 seconds on a 66-file repo, 20 to 24 seconds on a 2,277-file repo (no API call)
 Guard review: depends on the provider (an LLM round trip)
-Package size: 453KB compressed, 2.8MB unpacked (0.2.4)
+Package size: 459KB compressed, 2.9MB unpacked, 209 files (0.3.0)
 Memory: peak about 280 to 290MB for one query
 No background processes: runs, outputs, exits

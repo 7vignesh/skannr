@@ -22,6 +22,16 @@ const tools = [
     barClass: 'bg-yellow',
   },
   {
+    name: 'Codex',
+    desc: 'MCP via [mcp_servers.skannr] in .codex/config.toml, plus routing rules in AGENTS.md (skannr init writes both)',
+    barClass: 'bg-green',
+  },
+  {
+    name: 'Pi',
+    desc: 'MCP via .pi/mcp.json, plus routing rules in AGENTS.md (skannr init writes both)',
+    barClass: 'bg-purple',
+  },
+  {
     name: 'Ollama',
     desc: 'Local inference, no API key. Guard uses it automatically if it is installed',
     barClass: 'bg-accent',

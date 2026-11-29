@@ -1,5 +1,5 @@
 
-  Ranked 3 files  ·  ~0.68% token reduction  ·  472ms
+  Ranked 3 files  ·  67.8% fewer tokens than the raw files  ·  542ms
 
   packages\client\src\links\retryLink.test.ts  [0.653]
     ↳ keyword match: retry, link, options · module name matches query

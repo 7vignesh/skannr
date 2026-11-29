@@ -1,9 +1,13 @@
 {
   "name": "skannr",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "A universal tool to analyze any codebase and generate semantic skeletons for AI agents",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "bin": {
     "skannr": "dist/cli.js",
     "skannr-benchmark": "dist/benchmark.js",
@@ -11,7 +15,7 @@
     "skannr-mcp": "dist/mcp-cli.js"
   },
   "scripts": {
-    "build": "tsc && node -e \"const fs=require('fs'),p=require('path');const s=p.join('src','languages','grammars'),d=p.join('dist','languages','grammars');fs.mkdirSync(d,{recursive:true});fs.readdirSync(s).filter(f=>f.endsWith('.wasm')||f==='THIRD_PARTY_LICENSES.md').forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)));\"",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc && node -e \"const fs=require('fs'),p=require('path');const s=p.join('src','languages','grammars'),d=p.join('dist','languages','grammars');fs.mkdirSync(d,{recursive:true});fs.readdirSync(s).filter(f=>f.endsWith('.wasm')||f==='THIRD_PARTY_LICENSES.md').forEach(f=>fs.copyFileSync(p.join(s,f),p.join(d,f)));\"",
     "test": "jest",
     "lint": "eslint src --ext .ts",
     "start": "npm run build && node dist/cli.js",

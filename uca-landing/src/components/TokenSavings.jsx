@@ -29,9 +29,9 @@ const flows = [
   },
   {
     icon: Zap,
-    title: 'MCP: skeletons, not whole files',
-    command: 'AI calls scan_codebase via MCP',
-    desc: 'Instead of reading 10+ full files, your assistant gets ranked skeletons in one tool call.',
+    title: 'MCP: skeletons, then only the symbol you need',
+    command: 'get_file_skeleton → read_symbol_range',
+    desc: 'On a large file your assistant reads the skeleton and its line ranges, then fetches one function instead of the whole file. On small files, reading the file is cheaper, and skannr init tells it so.',
   },
 ]
 
@@ -116,13 +116,15 @@ export default function TokenSavings() {
         {/* Clarification */}
         <Reveal delay={200}>
           <p className="mt-10 text-center text-sm text-[#888] max-w-xl mx-auto">
-            Skeletons show structure: signatures, types, imports. If you need a function body,
-            use the symbol mapping to retrieve just that one implementation on demand.
+            Skeletons show structure: signatures, types, imports, and the line range of every symbol in six languages.
+            If you need a function body, read_symbol_range (or skannr skeleton plus a line read) returns just that one
+            implementation. Run skannr report --format html to see the saving on your own project.
           </p>
           <p className="mt-4 text-center text-sm text-[#888] max-w-xl mx-auto">
             Token counts are approximate (skannr's own counter). Across six queries on NestJS,
             TypeORM and tRPC the reduction ranged from 72% to 97%, 88% on average, and in one
-            case skeletons were larger than the source.{' '}
+            case skeletons were larger than the source. In a scripted tool-call benchmark,
+            skeleton-first used 40% fewer tokens over eight questions but more on the small files.{' '}
             <a
               href="https://github.com/7vignesh/skannr/blob/main/docs/BENCHMARKS.md"
               className="text-accent hover:underline"

@@ -12,7 +12,7 @@ const steps = [
   },
   {
     title: 'Skeletons compress without losing meaning',
-    desc: 'Function bodies stripped. Signatures, types, interfaces, and imports remain. The AI gets the architectural picture at a fraction of the token cost (88% fewer tokens on average in our benchmarks). Each result says why it matched.',
+    desc: 'Function bodies stripped. Signatures, types, interfaces, imports and the line range of every symbol remain, in TypeScript, JavaScript, Python, Go, Rust and Java. Against pasting the whole directory, the returned skeletons used 88% fewer tokens on average in our benchmarks; file for file the saving is smaller. Each result says why it matched.',
   },
   {
     title: 'Check risk before you push',
@@ -26,8 +26,8 @@ const steps = [
   },
   {
     title: 'Plug into any AI tool via MCP',
-    code: 'npx -y skannr --mcp',
-    desc: 'One config line gives Cursor, Claude Code, Gemini CLI, or any MCP tool access to codebase search, risk analysis, and guard review. Your assistant calls skannr automatically when you ask about code.',
+    code: 'npx skannr init',
+    desc: 'Writes the MCP config for Claude Code, Cursor, Gemini CLI, Codex, Pi, Kiro and VS Code, plus a short rule telling the agent when to use a skeleton and when to read the file. Your assistant gets codebase search, per-file skeletons and symbol reads, risk analysis, and guard review.',
   },
 ]
 
