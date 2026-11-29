@@ -29,7 +29,7 @@ export const DEFAULT_CACHE_CONFIG: CacheConfig = {
   enabled: true,
   inMemory: true,
   onDisk: true,
-  cacheDir: path.join(process.cwd(), '.code-analyzer-cache'),
+  cacheDir: path.join(process.cwd(), '.skannr', 'cache'),
 };
 
 /**

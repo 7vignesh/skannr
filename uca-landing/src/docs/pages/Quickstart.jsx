@@ -96,7 +96,7 @@ skannr "retry link options" --modules packages/client --limit 3 --format markdow
 
       <h2>Where it writes files</h2>
       <p>
-        Skannr keeps a cache in a <C>.code-analyzer-cache</C> folder in the directory you run it from (not in the project
+        Skannr keeps a cache in a <C>.skannr/cache</C> folder in the directory you run it from (not in the project
         you scan with <C>--root</C>). Add it to your <C>.gitignore</C>, or clear it with <C>skannr cache clear</C>. Use{' '}
         <C>--skip-cache</C> to ignore it for one run. Telemetry settings are kept in <C>~/.skannr/config.json</C>.
       </p>

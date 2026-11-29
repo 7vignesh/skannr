@@ -142,7 +142,7 @@ export default function RelevanceRanking() {
         </li>
         <li>
           <strong>Results are cached.</strong> The same question over the same files is answered from{' '}
-          <C>.code-analyzer-cache</C> in the directory you run from. A repeat query took about 0.1 s in the benchmarks.
+          <C>.skannr/cache</C> in the directory you run from. A repeat query took about 0.1 s in the benchmarks.
           Pass <C>--skip-cache</C> when you are testing a change.
         </li>
       </ul>

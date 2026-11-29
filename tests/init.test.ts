@@ -16,6 +16,7 @@ import {
   runInit,
   AGENTS,
   SKANNR_MCP_ENTRY,
+  gitignoreCovers,
 } from '../src/init';
 
 function tmpDir(prefix: string): string {
@@ -245,6 +246,81 @@ describe('planInit + applyInit', () => {
       // original content untouched
       expect(fs.readFileSync(mcpPath, 'utf-8')).toBe('{ not valid json');
     } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('gitignore handling', () => {
+  const claude = () => AGENTS.find((a) => a.key === 'claude-code')!;
+
+  it('gitignoreCovers recognises the cache path and its parents only', () => {
+    expect(gitignoreCovers('node_modules\n.skannr/cache\n')).toBe(true);
+    expect(gitignoreCovers('.skannr/\r\n')).toBe(true);
+    expect(gitignoreCovers('/.skannr/cache/')).toBe(true);
+    expect(gitignoreCovers('.mcp.json\n')).toBe(false);
+    expect(gitignoreCovers('# .skannr/cache\n')).toBe(false);
+  });
+
+  it('adds only .skannr/cache, creating .gitignore in a git repo, and is idempotent', () => {
+    const home = tmpDir('skannr-home-');
+    const root = tmpDir('skannr-root-');
+    try {
+      fs.mkdirSync(path.join(root, '.git'));
+      const plan = planInit([claude()], home, root, { scaffoldRules: false });
+      expect(plan.map((p) => p.kind)).toContain('gitignore');
+      const results = applyInit(plan.filter((p) => p.kind === 'gitignore'), root);
+      expect(results[0].status).toBe('written');
+      expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf-8')).toBe('.skannr/cache\n');
+
+      expect(planInit([claude()], home, root, { scaffoldRules: false }).map((p) => p.kind)).not.toContain('gitignore');
+      const again = applyInit(plan.filter((p) => p.kind === 'gitignore'), root);
+      expect(again[0].status).toBe('unchanged');
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('appends to an existing .gitignore without a trailing newline and never lists agent configs', async () => {
+    const home = tmpDir('skannr-home-');
+    const root = tmpDir('skannr-root-');
+    try {
+      fs.mkdirSync(path.join(root, '.git'));
+      fs.writeFileSync(path.join(root, '.gitignore'), 'dist', 'utf-8');
+      await runInit({ root, home, agent: 'claude-code', yes: true, noRules: true }, async () => true);
+      const content = fs.readFileSync(path.join(root, '.gitignore'), 'utf-8');
+      expect(content).toBe('dist\n.skannr/cache\n');
+      expect(content).not.toContain('.mcp.json');
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not touch .gitignore outside a git repo', () => {
+    const home = tmpDir('skannr-home-');
+    const root = tmpDir('skannr-root-');
+    try {
+      const plan = planInit([claude()], home, root, { scaffoldRules: false });
+      expect(plan.map((p) => p.kind)).not.toContain('gitignore');
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prints a note that written agent configs are project-local', async () => {
+    const home = tmpDir('skannr-home-');
+    const root = tmpDir('skannr-root-');
+    const spy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await runInit({ root, home, agent: 'claude-code', yes: true, noRules: true }, async () => true);
+      const out = spy.mock.calls.map((c) => String(c[0])).join('');
+      expect(out).toContain('project-local');
+    } finally {
+      spy.mockRestore();
       fs.rmSync(home, { recursive: true, force: true });
       fs.rmSync(root, { recursive: true, force: true });
     }

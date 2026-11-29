@@ -24,7 +24,7 @@ export default function Api() {
         </p>
         <p>
           <strong>Paths.</strong> A relative <C>root</C> is resolved against the current directory. Cached results are keyed
-          by the root and stored in <C>.code-analyzer-cache</C> in the current directory.
+          by the root and stored in <C>.skannr/cache</C> in the current directory.
         </p>
       </Callout>
 
@@ -195,7 +195,7 @@ interface SymbolLocation {
 }
 function getCacheManager(): CacheManager
 function initializeCacheManager(config?: Partial<CacheConfig>): CacheManager
-const DEFAULT_CACHE_CONFIG: CacheConfig   // { enabled: true, inMemory: true, onDisk: true, cacheDir: <cwd>/.code-analyzer-cache }`}
+const DEFAULT_CACHE_CONFIG: CacheConfig   // { enabled: true, inMemory: true, onDisk: true, cacheDir: <cwd>/.skannr/cache }`}
       </CodeBlock>
       <p>
         <C>analyzeProject</C> uses the manager from <C>getCacheManager()</C>. Call <C>initializeCacheManager</C> before the

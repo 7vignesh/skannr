@@ -63,7 +63,7 @@ export default function Cli() {
       </p>
       <Callout tone="warn" title="Where files are written">
         <p>
-          The cache lives in <C>.code-analyzer-cache</C> in the directory you <strong>run the command from</strong>, not in{' '}
+          The cache lives in <C>.skannr/cache</C> in the directory you <strong>run the command from</strong>, not in{' '}
           <C>--root</C>. <C>skannr cache stats</C> and <C>skannr cache clear</C> also act on that directory. The mapping file
           goes into <C>--root</C>. Add both to your <C>.gitignore</C>.
         </p>
