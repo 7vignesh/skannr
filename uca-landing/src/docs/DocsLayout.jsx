@@ -74,7 +74,7 @@ export default function DocsLayout({ slug }) {
             <article>
               <p className="text-xs font-semibold uppercase tracking-wider text-accent">{page.group}</p>
               <h1 className="mt-2 text-3xl font-bold tracking-tight md:text-4xl">{page.title}</h1>
-              <div className="mt-6 text-[#c8c8c8] [&_a]:text-accent [&_a:hover]:underline [&_code]:font-mono [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-white [&_p]:mt-4 [&_p]:leading-7">
+              <div className="mt-6 text-[#c8c8c8] [&_a]:text-accent [&_a:hover]:underline [&_code]:font-mono [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-white [&_h3]:mt-8 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-white [&_p]:mt-4 [&_p]:leading-7">
                 <Content />
               </div>
               <Pagination slug={page.slug} />

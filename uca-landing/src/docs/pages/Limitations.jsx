@@ -105,9 +105,10 @@ export default function Limitations() {
 
       <h2>Languages</h2>
       <p>
-        TypeScript and JavaScript are skeletonized. Python, Go, Rust and Java are advertised but are not: those files come
-        back as their first 50 lines, and symbol and import extraction return nothing (
-        <a href={ISSUE + '37'}>#37</a>). Everything measured on these pages is TypeScript.
+        TypeScript, JavaScript, Python, Go, Rust and Java are skeletonized, with line ranges. Other files come back as
+        their first 50 lines. Everything measured on these pages is TypeScript, so the savings and the type problems above
+        have not been measured for the other four languages. Before 0.3.0, Python, Go, Rust and Java also came back as
+        their first 50 lines (<a href={ISSUE + '37'}>#37</a>).
       </p>
 
       <h2>Speed</h2>
@@ -123,7 +124,10 @@ export default function Limitations() {
       <p>
         Each skeleton has a header line and a comment with the source line range of every declaration. On a short file
         that overhead can cost more than the body it removes. In the TypeORM rerun, six credential-option files of 65 to
-        118 raw tokens each came out 0 to 17 tokens larger.
+        118 raw tokens each came out 0 to 17 tokens larger. In the tool-call benchmark, every file under about 70 lines
+        cost more as a skeleton plus a symbol slice than as a plain read, which is why <C>skannr init</C> tells agents to
+        read files under about 120 lines directly. <C>skannr report</C> lists every file where this happens in your
+        project.
       </p>
 
       <h2>Inputs that break it</h2>
@@ -140,16 +144,14 @@ export default function Limitations() {
           With <C>--json</C>, a first-run banner or a &quot;Cache hit&quot; line can precede the JSON (
           <a href={ISSUE + '39'}>#39</a>, <a href={ISSUE + '41'}>#41</a>).
         </li>
-        <li>
-          The percentage in the header of the human output is 100 times too small (<a href={ISSUE + '14'}>#14</a>).
-        </li>
       </ul>
 
       <Callout title="What has not been measured">
         <p>
           Whether a model answers as well from skeletons as from the full source. The harness exists (
-          <C>npm run bench:eval</C>) and has not been run. Treat every token saving on these pages as a saving in size, not
-          in cost or in answer quality.
+          <C>npm run bench:eval</C>) and has not been run. The scripted tool-call benchmark (<C>npm run bench:tools</C>)
+          checks that the right lines are returned, not that a model uses them well. Treat every token saving on these
+          pages as a saving in size, not in cost or in answer quality.
         </p>
       </Callout>
     </>

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  BarChart3,
   Code2,
   Database,
   FileSearch,
@@ -20,7 +21,7 @@ const features = [
   {
     icon: Zap,
     title: 'Fewer Tokens',
-    body: 'Skeletons keep signatures and types and drop function bodies. On six measured queries the result used 72% to 97% fewer tokens than the whole module, 88% on average.',
+    body: 'Skeletons keep signatures and types and drop function bodies. On six measured queries the result used 72% to 97% fewer tokens than the whole module, 88% on average. File for file the saving is smaller, and small files can grow.',
   },
   {
     icon: AlertTriangle,
@@ -34,13 +35,18 @@ const features = [
   },
   {
     icon: Code2,
-    title: 'Multi-Language AST',
-    body: "TypeScript, JavaScript, Python, Go, Rust, and Java — all parsed via AST. No native build tools required. WASM-based tree-sitter runs everywhere npm does.",
+    title: 'Multi-Language Line Ranges',
+    body: 'TypeScript, JavaScript, Python, Go, Rust and Java skeletons list the exact line range of every class, function and method, so an agent reads one symbol instead of the whole file. WASM tree-sitter, no native build tools.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Token Diet Report',
+    body: 'Run "skannr report --format html" for a one-file report of what skeletons save on your project, per directory, with the files where they cost more listed too. --redact replaces names before you share it.',
   },
   {
     icon: Database,
     title: 'Smart Caching',
-    body: 'MD5-based file hashing detects changes automatically. Repeated queries run in milliseconds. 24-hour TTL with manual controls.',
+    body: 'Per-file skeletons are cached by content hash in .skannr/cache, so an edit is picked up on the next read and nothing has to be kept in sync. Repeated queries are answered from a cache too.',
   },
   {
     icon: FileSearch,
@@ -50,7 +56,7 @@ const features = [
   {
     icon: Plug,
     title: 'MCP Server Built In',
-    body: 'Runs as a Model Context Protocol server. Plug into Gemini CLI, Claude Code, Cursor, or any MCP-compatible tool.',
+    body: 'Five tools over the Model Context Protocol, including get_file_skeleton and read_symbol_range. "skannr init" wires up Claude Code, Cursor, Gemini CLI, Codex, Pi, Kiro and VS Code.',
   },
   {
     icon: RefreshCw,

@@ -33,7 +33,8 @@ import {
   track,
 } from './telemetry';
 
-const VERSION = '0.1.4';
+// eslint-disable-next-line @typescript-eslint/no-var-requires -- version at runtime from package root
+const VERSION: string = require('../package.json').version as string;
 
 const VALID_LANGS = ['typescript', 'javascript', 'python', 'auto'] as const;
 type Lang = (typeof VALID_LANGS)[number];

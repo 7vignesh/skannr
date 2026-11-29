@@ -17,6 +17,9 @@ import {
   AGENTS,
   SKANNR_MCP_ENTRY,
   gitignoreCovers,
+  ROUTING_BLOCK,
+  ROUTING_SMALL_FILE_LINES,
+  upsertRoutingBlock,
 } from '../src/init';
 
 function tmpDir(prefix: string): string {
@@ -380,5 +383,47 @@ describe('runInit', () => {
       fs.rmSync(home, { recursive: true, force: true });
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('routing block: small files read directly, large files skeleton-first', () => {
+  it('pins the size threshold from bench:tools', () => {
+    expect(ROUTING_SMALL_FILE_LINES).toBe(120);
+  });
+
+  it('tells agents to read small files directly and use skeleton + range on large files', () => {
+    const lines = ROUTING_BLOCK.split('\n');
+    const small = lines.find((l) => l.includes('Under about 120 lines'));
+    const large = lines.find((l) => l.includes('120 lines or more'));
+    expect(small).toBeDefined();
+    expect(small).toMatch(/read it directly/);
+    expect(small).not.toMatch(/get_file_skeleton/);
+    expect(large).toBeDefined();
+    expect(large).toMatch(/`get_file_skeleton`/);
+    expect(large).toMatch(/`read_symbol_range`/);
+    expect(large).toMatch(/read the whole file instead/);
+    expect(ROUTING_BLOCK).toMatch(/Always read the full file before you edit it/);
+    expect(ROUTING_BLOCK).toMatch(/`scan_codebase`/);
+  });
+
+  it('starts and ends with the markers, so re-runs stay idempotent', () => {
+    expect(ROUTING_BLOCK.startsWith('<!-- skannr:start -->\n')).toBe(true);
+    expect(ROUTING_BLOCK.endsWith('\n<!-- skannr:end -->')).toBe(true);
+  });
+
+  it('replaces a block written by an older skannr init in place, keeping user notes', () => {
+    const old = [
+      '<!-- skannr:start -->',
+      '## Code navigation with skannr',
+      '',
+      'This project has the skannr MCP server configured. Before reading a large source file in full:',
+      '',
+      '1. Call `get_file_skeleton` (root: the absolute project root, path: the file) to see its signatures and the exact line range of every symbol.',
+      '<!-- skannr:end -->',
+    ].join('\n');
+    const file = `# Team notes\n\n${old}\n\nkeep me\n`;
+    const out = upsertRoutingBlock(file);
+    expect(out).toEqual({ status: 'changed', text: `# Team notes\n\n${ROUTING_BLOCK}\n\nkeep me\n` });
+    expect(upsertRoutingBlock((out as { text: string }).text)).toEqual({ status: 'unchanged' });
   });
 });

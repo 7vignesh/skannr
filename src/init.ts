@@ -345,17 +345,27 @@ export const ROUTING_START = '<!-- skannr:start -->';
 export const ROUTING_END = '<!-- skannr:end -->';
 
 /** The routing block written into agent instruction files. */
+/**
+ * The routing block written into agent instruction files.
+ *
+ * The 120-line threshold comes from `npm run bench:tools` (docs/BENCHMARKS.md):
+ * every file under ~70 lines cost more tokens through skeleton + slice than as
+ * a plain read, and files of ~160+ lines mostly cost less. When an answer needs
+ * several symbols of one file, slices add up past the file itself.
+ */
+export const ROUTING_SMALL_FILE_LINES = 120;
+
 export const ROUTING_BLOCK = [
   ROUTING_START,
   '## Code navigation with skannr',
   '',
-  'This project has the skannr MCP server configured. Before reading a large source file in full:',
+  'This project has the skannr MCP server configured. Choose how to read a source file by its size:',
   '',
-  '1. Call `get_file_skeleton` (root: the absolute project root, path: the file) to see its signatures and the exact line range of every symbol.',
-  '2. Call `read_symbol_range` with a symbol name from those ranges, or with `start_line`/`end_line`, to read only the code you need.',
-  '3. For questions like "where is X" or "how does Y work", call `scan_codebase` first to find the relevant files.',
+  `- **Under about ${ROUTING_SMALL_FILE_LINES} lines:** read it directly. For small files the skeleton plus a symbol slice costs more tokens than the file.`,
+  `- **${ROUTING_SMALL_FILE_LINES} lines or more:** call \`get_file_skeleton\` (root: the absolute project root, path: the file) to see its signatures and the exact line range of every symbol. Then call \`read_symbol_range\` with a symbol name from those ranges, or with \`start_line\`/\`end_line\`, to read only the code you need. If you need most of the file's symbols, read the whole file instead.`,
+  '- **Finding files:** for questions like "where is X" or "how does Y work", call `scan_codebase` first.',
   '',
-  'Read the full file when you are about to edit it or when the skeleton is not enough. Without MCP, `npx skannr skeleton <file>` prints the same skeleton and line ranges.',
+  'Always read the full file before you edit it. Without MCP, `npx skannr skeleton <file>` prints the same skeleton and line ranges.',
   ROUTING_END,
 ].join('\n');
 

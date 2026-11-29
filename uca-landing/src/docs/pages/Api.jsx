@@ -3,14 +3,16 @@ import { Callout, C, Table } from '../prose'
 
 const ISSUE = 'https://github.com/7vignesh/skannr/issues/'
 
-/** The library surface. Signatures come from src/ and the 16 exports of the published 0.2.4; behavior was run. */
+/** The library surface. Signatures come from src/ and the 16 exports of skannr 0.3.0; behavior was run. */
 export default function Api() {
   return (
     <>
       <p>
         Skannr is also a library. <C>npm install skannr</C>, then <C>require(&apos;skannr&apos;)</C> or{' '}
         <C>import</C> from it. The package ships its own TypeScript types. It exports sixteen values and the types listed
-        at the end. The same exports are in the published <C>0.2.4</C> and on <C>main</C>.
+        at the end. The exports are the same in 0.2.4 and 0.3.0. The 0.3.0 features (<C>skannr skeleton</C>,{' '}
+        <C>skannr report</C> and the MCP file tools) are reached through the CLI and the MCP server, not through these
+        exports.
       </p>
       <Callout tone="warn" title="Read these before relying on it">
         <p>

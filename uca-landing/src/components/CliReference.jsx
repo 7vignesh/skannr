@@ -2,8 +2,9 @@ import Reveal from './Reveal'
 
 const commands = [
   ['skannr demo', 'See a review on a throwaway repo with a planted bug (--sample skips the provider)'],
-  ['skannr init', 'Connect skannr to the coding agents found in this project (--yes, --agent, --global)'],
+  ['skannr init', 'Connect skannr to the coding agents found in this project (--yes, --agent, --global, --no-agent-rules)'],
   ['skannr "<question>"', 'Ask about the codebase (positional argument)'],
+  ['skannr skeleton <file>', 'One file: skeleton plus the exact line range of every symbol (--json)'],
   ['skannr risk', 'Check downstream impact and risk of uncommitted changes'],
   ['skannr risk --diff <path>', 'Analyze a specific diff/patch file'],
   ['skannr risk -n <hops>', 'Set max traversal hops (default: 2)'],
@@ -15,9 +16,10 @@ const commands = [
   ['skannr guard --no-scanners', 'Skip gitleaks, semgrep and osv-scanner'],
   ['skannr guard install', 'Install git pre-commit hook'],
   ['skannr report', 'Print repository health summary as JSON'],
+  ['skannr report --format html', 'Token Diet Report: skeleton vs source tokens per directory (--redact, --include-tests, -o)'],
   ['skannr agent', 'Interactive exploration mode'],
   ['skannr cache stats', 'Show cache hit/miss statistics'],
-  ['skannr cache clear', 'Clear all cached analysis results'],
+  ['skannr cache clear', 'Clear the query cache and the per-file skeletons (--root)'],
 ]
 
 const flags = [

@@ -1,6 +1,6 @@
 # Skannr
 
-A CLI tool and MCP server that helps developers and AI assistants understand any codebase. Scans files, generates compressed structural skeletons, and ranks results using hybrid retrieval. On six queries against NestJS, TypeORM and tRPC, the skeletons it returned used 72% to 97% fewer tokens than the whole module (88% on average). See [Benchmarks](./docs/BENCHMARKS.md) for the method and the limits.
+A CLI tool and MCP server that helps developers and AI assistants understand any codebase. Scans files, generates compressed structural skeletons with the exact line range of every symbol (TypeScript, JavaScript, Python, Go, Rust, Java), and ranks results using hybrid retrieval. On six queries against NestJS, TypeORM and tRPC, the skeletons it returned used 72% to 97% fewer tokens than the whole module (88% on average). Compared file by file with their own source, skeletons save less (43% on average in the same benchmark), and on small files they can be larger. See [Benchmarks](./docs/BENCHMARKS.md) for the method and the limits, and [CHANGELOG.md](./CHANGELOG.md) for what is new in 0.3.0.
 
 ## Install
 
@@ -51,7 +51,7 @@ skannr init --no-agent-rules   # do not write routing blocks
 
 Existing config is merged, not replaced, and running `init` twice changes nothing. `init` never rewrites a file it cannot edit safely. That includes JSON with comments or trailing commas (JSONC, common in VS Code), TOML that does not parse, a Codex `mcp_servers` defined as an inline table, an existing `skannr` entry with different settings, and unbalanced skannr markers. It reports each such file and, for configs, prints the snippet to paste.
 
-> `init` and `demo` are on `main` but not in the published 0.2.4 package yet. Until the next release, run them from a checkout (`npm install && npm run build && node dist/cli.js init`).
+The routing block tells agents to read files under about 120 lines directly, and to use `get_file_skeleton` plus `read_symbol_range` on larger files. The threshold comes from `npm run bench:tools`: every file under about 70 lines cost more tokens as skeleton plus slice than as a plain read. Re-running `init` after an upgrade replaces an older block in place.
 
 ## Benchmarks
 
@@ -225,7 +225,7 @@ Behavior to know:
 - Tool errors (provider outage, bad key) produce a warning and do not fail the job. Only guard violations fail it.
 - The scanners are not installed on the runner, so the action runs the LLM review only. Add install steps for gitleaks, semgrep, and osv-scanner before the action to enable them.
 - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
-- `@main` tracks the latest code. Pin to a commit SHA for stable behavior.
+- `@v0.3.0` pins a release. `@main` tracks the latest code.
 
 ### Token Diet Report
 
@@ -261,7 +261,7 @@ skannr cache clear     # wipe the query cache and the per-file skeletons in ./.s
 
 No native build tools required. WASM grammars run everywhere npm runs. Python, Go, Rust and Java grammars are the official `tree-sitter-<lang>` npm builds (MIT), loaded by `web-tree-sitter` 0.26. Set `SKANNR_DEBUG=1` to print why a grammar failed to load; without it, a file that cannot be parsed falls back to its first 50 lines.
 
-> In the published 0.2.4 package the bundled grammars do not load, so Python, Go, Rust and Java files fall back to their first 50 lines ([#37](https://github.com/7vignesh/skannr/issues/37)). This is fixed on `main`.
+> Before 0.3.0 the bundled grammars did not load, so Python, Go, Rust and Java files fell back to their first 50 lines ([#37](https://github.com/7vignesh/skannr/issues/37)). Upgrade to 0.3.0 for real skeletons and line ranges in these languages.
 
 ## MCP Server
 
@@ -269,7 +269,7 @@ Exposes five tools: `scan_codebase`, `blast_radius`, `guard_review`, `get_file_s
 
 `get_file_skeleton` returns one file's skeleton and the exact 1-based line range of each symbol. `read_symbol_range` returns the source of one symbol (by name) or of an explicit line range, up to 1000 lines, so an agent can read the part it needs instead of the whole file. Both only read inside the `root` you pass. Line ranges are produced for TypeScript, JavaScript, Python, Go, Rust and Java. Symbol names follow one pattern across languages: `class Foo`, `function add`, `Foo.bar` for methods (Go receivers, Rust `impl` blocks and Java/Python nested types are qualified the same way, e.g. `Point.Move`, `Foo.Inner.deep`), `struct`/`interface`/`trait`/`enum` for types, and `inner::helper` for items in a Rust `mod`. Overloads appear once per declaration, so pick one by `start_line`/`end_line`.
 
-> `get_file_skeleton` and `read_symbol_range` are on `main` but not in the published 0.2.4 package yet.
+`get_file_skeleton` and `read_symbol_range` were added in 0.3.0.
 
 One-time setup for your AI tool:
 
@@ -351,7 +351,7 @@ Measured on Windows x64 (i5-1135G7, 16 GB), Node 22, cold cache. Full method and
 | `skannr risk`, one file changed, this repo | about 1.4 seconds |
 | Peak memory, one query | about 280 to 290 MB |
 | Guard review | depends on the provider (an LLM round trip) |
-| Package size (0.2.4) | 453 KB packed, 2.8 MB unpacked |
+| Package size (0.3.0) | 459 KB packed, 2.9 MB unpacked, 209 files |
 
 Cold queries on large modules are slow. This is tracked in [#16](https://github.com/7vignesh/skannr/issues/16). Timings on this machine varied by several times between identical runs (see [Benchmarks](#benchmarks)), so read the times in this table as rough. This table measures ranked queries; [Benchmarks](#benchmarks) measures skeleton building on whole directories.
 

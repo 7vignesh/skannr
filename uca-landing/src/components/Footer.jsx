@@ -16,7 +16,7 @@ export default function Footer() {
 
           <div className="flex gap-5 md:justify-self-end">
             <a
-              href="https://github.com/7vignesh/code-analyzer"
+              href="https://github.com/7vignesh/skannr"
               className="text-[#888] transition-colors hover:text-accent"
             >
               GitHub

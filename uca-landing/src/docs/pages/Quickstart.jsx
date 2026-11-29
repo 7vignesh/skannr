@@ -20,10 +20,10 @@ npx skannr "how does authentication work?"
 # or install it
 npm install -g skannr`}
       </CodeBlock>
-      <Callout title="The version number">
+      <Callout title="Check the version">
         <p>
-          <C>skannr --version</C> prints <C>0.1.4</C> for the published <C>0.2.4</C> package. The version string in the code
-          was never updated. The package you installed is 0.2.4; check with <C>npm ls -g skannr</C>.
+          <C>skannr --version</C> prints <C>0.3.0</C>. Older releases printed <C>0.1.4</C> whatever was installed; if you
+          see that, upgrade with <C>npm install -g skannr@latest</C>.
         </p>
       </Callout>
 
@@ -52,10 +52,9 @@ npm install -g skannr`}
       </CodeBlock>
       <ul className="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>
-          <strong>The header</strong> gives the number of files, a token-reduction figure and the time taken.{' '}
-          <strong>Do not rely on the percentage.</strong> It prints 0.68% here although these three files went from 1,073
-          to 346 tokens, which is a 67.8% reduction. It is shown 100 times too small (
-          <a href="https://github.com/7vignesh/skannr/issues/14">issue #14</a>).
+          <strong>The header</strong> gives the number of files, how many fewer tokens their skeletons have than the same
+          files in full (these three went from 1,073 to 346 tokens), and the time taken. Versions before 0.3.0 printed this
+          figure 100 times too small (<a href="https://github.com/7vignesh/skannr/issues/14">issue #14</a>).
         </li>
         <li>
           <strong>Each file</strong> shows its path and a relevance score between 0 and 1. The score is only meaningful
@@ -94,11 +93,33 @@ skannr "retry link options" --modules packages/client --limit 3 --format markdow
         </p>
       </Callout>
 
+      <h2>5. Look at one file</h2>
+      <p>
+        <C>skannr skeleton</C> prints one file's skeleton and the exact line range of every symbol, for TypeScript,
+        JavaScript, Python, Go, Rust and Java. Read the lines you need from the original file afterwards.
+      </p>
+      <CodeBlock language="bash" filename="terminal">
+        {`skannr skeleton packages/client/src/links/retryLink.ts
+skannr skeleton src/billing.py --json`}
+      </CodeBlock>
+
+      <h2>6. See what it saves on your project</h2>
+      <p>
+        <C>skannr report --format html</C> writes a single-file Token Diet Report: every source file compared with its
+        skeleton, totalled per directory, with the files where the skeleton is larger than the source listed separately.
+        Add <C>--redact</C> to replace file and directory names before you share it. See{' '}
+        <a href="/docs/benchmarks#token-diet-report">the benchmarks page</a>.
+      </p>
+      <CodeBlock language="bash" filename="terminal">
+        {`skannr report --format html --redact   # writes skannr-report.html`}
+      </CodeBlock>
+
       <h2>Where it writes files</h2>
       <p>
-        Skannr keeps a cache in a <C>.skannr/cache</C> folder in the directory you run it from (not in the project
-        you scan with <C>--root</C>). Add it to your <C>.gitignore</C>, or clear it with <C>skannr cache clear</C>. Use{' '}
-        <C>--skip-cache</C> to ignore it for one run. Telemetry settings are kept in <C>~/.skannr/config.json</C>.
+        Skannr keeps its caches in <C>.skannr/cache</C>: query results in the directory you run it from, and per-file
+        skeletons in the project root. <C>skannr init</C> adds <C>.skannr/cache</C> to your <C>.gitignore</C>.{' '}
+        <C>skannr cache clear</C> empties both (use <C>--root</C> for another project), and <C>--skip-cache</C> ignores
+        the query cache for one run. Telemetry settings are kept in <C>~/.skannr/config.json</C>.
       </p>
     </>
   )

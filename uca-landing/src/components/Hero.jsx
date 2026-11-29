@@ -68,7 +68,7 @@ export default function Hero() {
         className="inline-flex items-center gap-2 border border-white/10 rounded-full px-4 py-1 text-sm text-gray-400 mb-8 opacity-0 motion-safe:animate-fade-in-up motion-reduce:opacity-100 motion-reduce:translate-y-0 [animation-delay:0ms]"
       >
         <span className="w-2 h-2 rounded-full bg-green motion-safe:animate-pulse" />
-        CLI + MCP · Watch mode · Open source
+        v0.3.0 · Line ranges in 6 languages<span className="hidden sm:inline"> · Token Diet Report</span>
       </div>
 
       <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-center leading-tight opacity-0 motion-safe:animate-fade-in-up motion-reduce:opacity-100 motion-reduce:translate-y-0 [animation-delay:80ms]">

@@ -1,12 +1,12 @@
 import Reveal from './Reveal'
 
 const rows = [
-  ['TypeScript / TSX', 'Full', 'AST via ts-morph'],
-  ['JavaScript / JSX', 'Full', 'AST via ts-morph'],
-  ['Python', 'Full', 'AST via tree-sitter WASM'],
-  ['Go', 'Full', 'AST via tree-sitter WASM'],
-  ['Rust', 'Full', 'AST via tree-sitter WASM'],
-  ['Java', 'Full', 'AST via tree-sitter WASM'],
+  ['TypeScript / TSX', 'Full', 'AST via ts-morph, with symbol line ranges'],
+  ['JavaScript / JSX', 'Full', 'AST via ts-morph, with symbol line ranges'],
+  ['Python', 'Full', 'AST via tree-sitter WASM, with symbol line ranges'],
+  ['Go', 'Full', 'AST via tree-sitter WASM, with symbol line ranges'],
+  ['Rust', 'Full', 'AST via tree-sitter WASM, with symbol line ranges'],
+  ['Java', 'Full', 'AST via tree-sitter WASM, with symbol line ranges'],
   ['Others', 'Basic', 'First 50 lines fallback'],
 ]
 
@@ -53,9 +53,14 @@ export default function LanguageSupport() {
           </div>
         </Reveal>
         <Reveal delay={120}>
+          <p className="mt-6 text-sm text-[#888]">
+            Since 0.3.0 every listed language returns the exact line range of each class, function and method, so an
+            agent can read one symbol instead of the whole file. Before 0.3.0, Python, Go, Rust and Java fell back to the
+            first 50 lines. Measured savings so far are for TypeScript only.
+          </p>
           <a
-            href="https://github.com/7vignesh/code-analyzer"
-            className="mt-6 inline-block text-[#888] transition-all duration-300 hover:text-accent hover:translate-x-1"
+            href="https://github.com/7vignesh/skannr"
+            className="mt-4 inline-block text-[#888] transition-all duration-300 hover:text-accent hover:translate-x-1"
           >
             More language adapters coming. PRs welcome →
           </a>

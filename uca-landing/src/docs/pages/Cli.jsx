@@ -1,28 +1,18 @@
 import CodeBlock from '../CodeBlock'
-import { Badge, Callout, C, Table } from '../prose'
+import { Callout, C, Table } from '../prose'
 
 const ISSUE = 'https://github.com/7vignesh/skannr/issues/'
 
-/** Every command and flag. Checked against `--help` of the published 0.2.4 and of main, and against src/cli.ts. */
+/** Every command and flag. Checked against `--help` of skannr 0.3.0 and against src/cli.ts. */
 export default function Cli() {
   return (
     <>
       <p>
         The package installs four commands: <C>skannr</C> (everything below), <C>skannr-benchmark</C>, <C>skannr-agent</C>{' '}
-        and <C>skannr-mcp</C>. Run <C>skannr --help</C> or <C>skannr &lt;command&gt; --help</C> for the same text.
+        and <C>skannr-mcp</C>. Run <C>skannr --help</C> or <C>skannr &lt;command&gt; --help</C> for the same text. This
+        page describes <C>skannr@0.3.0</C>. New in 0.3.0: <C>skeleton</C>, <C>report --format</C>, <C>init</C>,{' '}
+        <C>demo</C>, <C>cache clear --root</C>, and the <C>guard</C> flags <C>--base</C> and <C>--no-scanners</C>.
       </p>
-      <Callout tone="warn" title="Not everything here is in the published package">
-        <p>
-          Items marked <Badge tone="warn">main only</Badge> exist on the <C>main</C> branch and are <strong>not</strong> in{' '}
-          <C>skannr@0.2.4</C> on npm. The list was produced by comparing <C>--help</C> of the published package with{' '}
-          <C>main</C>: the commands <C>init</C> and <C>demo</C>, and the <C>guard</C> flags <C>--base</C> and{' '}
-          <C>--no-scanners</C>. Everything else is in both.
-        </p>
-        <p>
-          <C>skannr --version</C> prints <C>0.1.4</C> for the published <C>0.2.4</C> package, because the string in the code
-          was never updated.
-        </p>
-      </Callout>
 
       <h2>skannr &quot;question&quot;</h2>
       <p>Ranks the files in a project against a question and prints their skeletons.</p>
@@ -36,7 +26,7 @@ export default function Cli() {
           ['--question <text>', 'none', 'The question, as an option. The positional argument wins if both are given.'],
           ['-n, --limit <number>', '10', 'How many files to return. Must be a positive integer. A limit in code-analyzer.config.json (defaultLimit) is used when this is not set.'],
           ['--modules <keys>', 'auto-discovered', <>Comma-separated sub-directories to scan. Needed for files directly under src/ (<a href={ISSUE + '40'}>#40</a>).</>],
-          ['--lang <mode>', 'auto', <>typescript, javascript, python or auto. Anything else exits with code 1. Python files are not skeletonized (<a href={ISSUE + '37'}>#37</a>).</>],
+          ['--lang <mode>', 'auto', 'typescript, javascript, python or auto. Anything else exits with code 1. auto includes Go, Rust and Java.'],
           ['--format <format>', 'human', 'human, markdown or json.'],
           ['--json', 'off', 'Same as --format json. This is the only format with the whole skeleton of every file.'],
           ['--with-mapping', 'off', 'Replace function bodies with [SYMBOL:name] markers and write a mapping file.'],
@@ -48,7 +38,7 @@ export default function Cli() {
           ['--watch', 'off', 'Re-run the analysis when files change.'],
           ['--telemetry-on / --telemetry-off', '', 'Turn anonymous usage telemetry on or off and exit. See the privacy notes below.'],
           ['--mcp', 'off', 'Run as an MCP server over stdio. See Agent Context Workflows.'],
-          ['-V, --version', '', 'Prints 0.1.4 (see the note above).'],
+          ['-V, --version', '', 'Prints the package version.'],
         ]}
       />
       <p>
@@ -63,18 +53,18 @@ export default function Cli() {
       </p>
       <Callout tone="warn" title="Where files are written">
         <p>
-          The cache lives in <C>.skannr/cache</C> in the directory you <strong>run the command from</strong>, not in{' '}
-          <C>--root</C>. <C>skannr cache stats</C> and <C>skannr cache clear</C> also act on that directory. The mapping file
-          goes into <C>--root</C>. Add both to your <C>.gitignore</C>.
+          The query cache lives in <C>.skannr/cache</C> in the directory you <strong>run the command from</strong>, not in{' '}
+          <C>--root</C>. Per-file skeletons (<C>skannr skeleton</C>, <C>skannr report</C> and the MCP skeleton tools) are
+          cached in <C>.skannr/cache</C> in the project root. The mapping file goes into <C>--root</C>.{' '}
+          <C>skannr init</C> adds <C>.skannr/cache</C> to <C>.gitignore</C>; add the mapping file yourself.
         </p>
       </Callout>
       <Callout tone="warn" title="Output you can parse">
         <p>
           Two notices can be printed before the JSON and make it invalid: the first-run telemetry banner (
           <a href={ISSUE + '39'}>#39</a>; run <C>skannr --telemetry-off</C> once) and a &quot;Cache hit&quot; line on a repeated
-          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>). The percentage in the header of the human output
-          is 100 times too small (<a href={ISSUE + '14'}>#14</a>). A question containing regular-expression characters such
-          as <C>(</C> or <C>[</C> crashes the ranker (<a href={ISSUE + '38'}>#38</a>).
+          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>). A question containing regular-expression
+          characters such as <C>(</C> or <C>[</C> crashes the ranker (<a href={ISSUE + '38'}>#38</a>).
         </p>
       </Callout>
       <p>
@@ -115,40 +105,102 @@ export default function Cli() {
 }`}
       </CodeBlock>
 
+      <h2>skannr skeleton &lt;file&gt;</h2>
+      <p>
+        Prints one file&apos;s skeleton, followed by the exact 1-based line range of every symbol. Works for TypeScript,
+        JavaScript, Python, Go, Rust and Java. The result is cached per file in <C>.skannr/cache</C> in the project root
+        and rebuilt automatically when the file or the skeleton format changes.
+      </p>
+      <Table
+        head={['Option', 'What it does']}
+        rows={[
+          ['--root <path>', 'Project root. <file> is resolved against it and must be inside it. Default: current directory.'],
+          ['--json', 'JSON: path, adapter, skeleton, lineRanges, totalLines, token counts, and whether it came from the cache.'],
+          ['--no-cache', 'Rebuild instead of reading .skannr/cache.'],
+        ]}
+      />
+      <p>
+        <strong>Exit codes.</strong> 0 on success. 1 when the file does not exist, is outside <C>--root</C>, is a
+        directory, looks binary, or is over 2 MB.
+      </p>
+
       <h2>skannr report</h2>
       <p>
-        Prints a JSON summary: <C>type</C>, <C>version</C>, <C>root</C>, <C>scannedFileCount</C>, <C>moduleKeys</C>,{' '}
-        <C>languages</C> and <C>extensions</C>. Options: <C>--root</C>, <C>--lang</C>.
+        Without <C>--format</C>, prints a JSON summary: <C>type</C>, <C>version</C>, <C>root</C>,{' '}
+        <C>scannedFileCount</C>, <C>moduleKeys</C>, <C>languages</C> and <C>extensions</C>. With <C>--format md</C> or{' '}
+        <C>--format html</C> it writes a Token Diet Report instead: every supported source file compared with its own
+        skeleton, per directory, with the most-imported files and the files whose skeleton is larger than the source. See{' '}
+        <a href="/docs/benchmarks#token-diet-report">Benchmarks</a>.
+      </p>
+      <Table
+        head={['Option', 'What it does']}
+        rows={[
+          ['--root <path>', 'Project root. Default: current directory.'],
+          ['--lang <mode>', 'Language filter, as for a question. Default: auto.'],
+          ['--format <fmt>', 'md or html. Anything else exits with code 1.'],
+          ['-o, --output <file>', 'Where to write it. Default: skannr-report.md or skannr-report.html in the current directory. "-" writes to stdout.'],
+          ['--redact', 'Replace the project name, directories and file paths with pseudonyms such as dir-3 and file-12.ts.'],
+          ['--include-tests', 'Also measure test files. They are left out by default because their bodies inflate the savings.'],
+        ]}
+      />
+      <p>
+        <C>--redact</C>, <C>--output</C> and <C>--include-tests</C> need <C>--format</C>. Token counts are exact{' '}
+        <C>o200k_base</C> when the optional <C>gpt-tokenizer</C> package is installed and approximate otherwise; the report
+        says which.
       </p>
 
       <h2>skannr cache</h2>
       <p>
-        <C>skannr cache stats</C> prints hits, misses, hit rate, size and the cache directory. <C>skannr cache clear</C>{' '}
-        deletes the cached results. Both use the cache in the current directory.
+        <C>skannr cache stats</C> prints hits, misses, hit rate, size and the directory of the query cache.{' '}
+        <C>skannr cache clear</C> deletes the query cache in the current directory and the per-file skeletons in{' '}
+        <C>--root</C> (default: the current directory). It only deletes skeleton entries, not other files in the folder.
       </p>
 
-      <h2>skannr init <Badge tone="warn">main only</Badge></h2>
+      <h2>skannr init</h2>
       <p>
-        Detects Claude Code, Cursor, Kiro, VS Code (Copilot) and Gemini CLI from their config folders, lists what it will
-        write, asks <C>Proceed? [y/N]</C>, then adds the MCP server entry, installs the <C>guard</C> pre-commit hook (in a git
-        repository) and creates a starter <C>.skannr/rules.json</C> unless one exists. With closed stdin and no{' '}
-        <C>--yes</C> the answer is no.
+        Detects Claude Code, Cursor, Kiro, VS Code (Copilot), Gemini CLI, Codex and Pi from their config folders, lists
+        what it will write, asks <C>Proceed? [y/N]</C>, then adds the MCP server entry, writes a short routing block into
+        the agent&apos;s instructions file, installs the <C>guard</C> pre-commit hook and adds <C>.skannr/cache</C> to{' '}
+        <C>.gitignore</C> (in a git repository), and creates a starter <C>.skannr/rules.json</C> unless one exists. With
+        closed stdin and no <C>--yes</C> the answer is no.
+      </p>
+      <Table
+        head={['Agent', 'MCP config (project / --global)', 'Routing block']}
+        rows={[
+          ['claude-code', '.mcp.json / ~/.claude.json', 'CLAUDE.md'],
+          ['cursor', '.cursor/mcp.json / ~/.cursor/mcp.json', '.cursor/rules/skannr.mdc'],
+          ['gemini-cli', '.gemini/settings.json / ~/.gemini/settings.json', 'GEMINI.md'],
+          ['codex', '.codex/config.toml / ~/.codex/config.toml', 'AGENTS.md'],
+          ['pi', '.pi/mcp.json / ~/.pi/agent/mcp.json', 'AGENTS.md'],
+          ['kiro', '.kiro/settings/mcp.json / ~/.kiro/settings/mcp.json', 'none'],
+          ['vscode-copilot', '.vscode/mcp.json (project only)', 'none'],
+        ]}
+      />
+      <p>
+        The routing block sits between <C>&lt;!-- skannr:start --&gt;</C> and <C>&lt;!-- skannr:end --&gt;</C>. It tells
+        the agent to read files under about 120 lines directly and to use <C>get_file_skeleton</C> and{' '}
+        <C>read_symbol_range</C> on larger ones. Re-running <C>init</C> replaces only the text between the markers. If{' '}
+        <C>skannr-mcp</C> is on your PATH, configs start it directly; otherwise they use <C>npx -y skannr --mcp</C>. A file
+        <C> init</C> cannot edit safely (JSON with comments, TOML that does not parse, an existing <C>skannr</C> entry with
+        other settings, unbalanced markers) is reported and left alone, with the snippet to paste.
       </p>
       <Table
         head={['Option', 'What it does']}
         rows={[
           ['--root <path>', 'Project to configure. Default: current directory.'],
           ['--yes', 'Skip the confirmation.'],
-          ['--agent <name>', 'Configure one agent: claude-code, cursor, kiro, vscode-copilot or gemini-cli.'],
-          ['--global', 'Write the home-directory configs instead of project files.'],
+          ['--agent <name>', 'Configure one agent: claude-code, cursor, kiro, vscode-copilot, gemini-cli, codex or pi.'],
+          ['--global', 'Write the home-directory configs instead of project files. Routing blocks are not written.'],
           ['--no-rules', 'Do not create .skannr/rules.json.'],
+          ['--no-agent-rules', 'Do not write routing blocks.'],
         ]}
       />
       <p>
-        Exit code 2 for an unknown <C>--agent</C>. It exits 0 when nothing is detected.
+        Exit code 2 for an unknown <C>--agent</C>. It exits 0 when nothing is detected. Codex and Pi load project config
+        only for projects you have marked as trusted.
       </p>
 
-      <h2>skannr demo <Badge tone="warn">main only</Badge></h2>
+      <h2>skannr demo</h2>
       <p>
         Builds a throwaway repository with a planted hard-coded key and runs <C>guard</C> on it. <C>--sample</C> prints a
         canned review without calling any provider. The canned review reports one critical violation,{' '}
@@ -168,10 +220,10 @@ export default function Cli() {
           ['--fix', 'Apply the fixes the model suggests for rules marked fixable.'],
           ['--dry-run', 'With --fix, show the changes without writing them.'],
           ['--pr-mode', 'Review the whole PR diff against the base branch instead of staged changes.'],
-          [<>--base &lt;ref&gt; <Badge tone="warn">main only</Badge></>, 'The base for the PR diff. Implies --pr-mode. Default: origin/main.'],
+          ['--base <ref>', 'The base for the PR diff. Implies --pr-mode. Default: origin/main.'],
           ['--diff-only', 'Skip the cross-file context. Faster and cheaper.'],
           ['--no-cache', <>Listed in --help, but it has no effect (<a href={ISSUE + '43'}>issue #43</a>).</>],
-          [<>--no-scanners <Badge tone="warn">main only</Badge></>, 'Skip gitleaks, semgrep and osv-scanner. A scanner that is not installed is skipped and reported, not an error.'],
+          ['--no-scanners', 'Skip gitleaks, semgrep and osv-scanner. A scanner that is not installed is skipped and reported, not an error.'],
           ['--json', 'JSON output: status, summary, violations, symbolsReviewed, rulesUsed, durationMs and, when scanners ran, scanners.'],
         ]}
       />
