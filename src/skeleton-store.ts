@@ -8,7 +8,7 @@
  * edit or an adapter version bump simply produces a different file name. There
  * is no index and nothing to keep in sync (no git hooks).
  *
- * Stale entries are not pruned; delete the cache directory to reclaim space.
+ * Stale entries are not pruned on read; `skannr cache clear` removes them.
  */
 
 import * as crypto from 'crypto';
@@ -61,6 +61,34 @@ interface StoredEntry {
 
 export function skeletonCacheDir(root: string): string {
   return path.join(root, '.skannr', 'cache');
+}
+
+const ENTRY_FILE = /^[0-9a-f]{64}\+[A-Za-z0-9._-]+\.json(\.\d+\.[0-9a-f]+\.tmp)?$/;
+
+/**
+ * Delete every per-file skeleton entry under `<root>/.skannr/cache`, including
+ * stale versions and leftover temp files. Other files in the directory (such as
+ * the query cache) are left alone. Returns the number of files removed.
+ */
+export function clearSkeletonCache(root: string): number {
+  const dir = skeletonCacheDir(path.resolve(root));
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return 0; // no cache yet
+  }
+  let removed = 0;
+  for (const name of names) {
+    if (!ENTRY_FILE.test(name)) continue;
+    try {
+      fs.unlinkSync(path.join(dir, name));
+      removed++;
+    } catch {
+      // already gone (concurrent clear) or locked; skip
+    }
+  }
+  return removed;
 }
 
 /**

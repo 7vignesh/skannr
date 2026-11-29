@@ -90,7 +90,7 @@ skannr skeleton src/auth/session.ts --json
 skannr skeleton src/auth/session.ts --no-cache
 ```
 
-Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<adapter version>.json`. Every call hashes the file, so an edit or a skeleton-format change (new adapter version) is a cache miss automatically. Nothing needs to be kept in sync, and no git hooks are involved. Old entries are not pruned; delete `.skannr/cache` to reclaim the space.
+Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<adapter version>.json`. Every call hashes the file, so an edit or a skeleton-format change (new adapter version) is a cache miss automatically. Nothing needs to be kept in sync, and no git hooks are involved. Old entries are not pruned automatically; `skannr cache clear` removes them.
 
 ### Risk analysis
 
@@ -214,7 +214,7 @@ Behavior to know:
 skannr report          # repo health summary (JSON)
 skannr agent           # interactive exploration mode
 skannr cache stats     # cache hit rate
-skannr cache clear     # wipe cache
+skannr cache clear     # wipe the query cache and the per-file skeletons in ./.skannr/cache (--root <path> for another project)
 ```
 
 ## Supported Languages
@@ -229,13 +229,15 @@ skannr cache clear     # wipe cache
 | Java | Full AST | tree-sitter WASM |
 | Others | Basic | First 50 lines fallback |
 
-No native build tools required. WASM grammars run everywhere npm runs.
+No native build tools required. WASM grammars run everywhere npm runs. Python, Go, Rust and Java grammars are the official `tree-sitter-<lang>` npm builds (MIT), loaded by `web-tree-sitter` 0.26. Set `SKANNR_DEBUG=1` to print why a grammar failed to load; without it, a file that cannot be parsed falls back to its first 50 lines.
+
+> In the published 0.2.4 package the bundled grammars do not load, so Python, Go, Rust and Java files fall back to their first 50 lines ([#37](https://github.com/7vignesh/skannr/issues/37)). This is fixed on `main`.
 
 ## MCP Server
 
 Exposes five tools: `scan_codebase`, `blast_radius`, `guard_review`, `get_file_skeleton` and `read_symbol_range`.
 
-`get_file_skeleton` returns one file's skeleton and the exact 1-based line range of each symbol. `read_symbol_range` returns the source of one symbol (by name) or of an explicit line range, up to 1000 lines, so an agent can read the part it needs instead of the whole file. Both only read inside the `root` you pass. Line ranges are produced for TypeScript and JavaScript today; Python, Go, Rust and Java skeletons have none yet, so use `start_line`/`end_line` there.
+`get_file_skeleton` returns one file's skeleton and the exact 1-based line range of each symbol. `read_symbol_range` returns the source of one symbol (by name) or of an explicit line range, up to 1000 lines, so an agent can read the part it needs instead of the whole file. Both only read inside the `root` you pass. Line ranges are produced for TypeScript, JavaScript, Python, Go, Rust and Java. Symbol names follow one pattern across languages: `class Foo`, `function add`, `Foo.bar` for methods (Go receivers, Rust `impl` blocks and Java/Python nested types are qualified the same way, e.g. `Point.Move`, `Foo.Inner.deep`), `struct`/`interface`/`trait`/`enum` for types, and `inner::helper` for items in a Rust `mod`. Overloads appear once per declaration, so pick one by `start_line`/`end_line`.
 
 > `get_file_skeleton` and `read_symbol_range` are on `main` but not in the published 0.2.4 package yet.
 

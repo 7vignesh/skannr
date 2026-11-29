@@ -245,9 +245,11 @@ program.action(async (
 
     // Legacy cache flags
     if (opts.cacheClear) {
+      const { clearSkeletonCache } = await import('./skeleton-store');
+      const removed = clearSkeletonCache(opts.root);
       const cacheManager = getCacheManager();
       cacheManager.clear();
-      console.log('Cache cleared.');
+      console.log(`Cache cleared (query cache, and ${removed} skeleton entr${removed === 1 ? 'y' : 'ies'} under ${opts.root}).`);
       process.exit(0);
     }
     if (opts.cacheStats) {
@@ -497,11 +499,14 @@ const cacheCommand = program
 
 cacheCommand
   .command('clear')
-  .description('Clear all cached analysis results')
-  .action(() => {
+  .description('Clear cached analysis results and per-file skeletons (.skannr/cache)')
+  .option('--root <path>', 'project root whose .skannr/cache skeleton store is cleared', process.cwd())
+  .action(async (cmdOpts: { root: string }) => {
+    const { clearSkeletonCache } = await import('./skeleton-store');
+    const removed = clearSkeletonCache(cmdOpts.root);
     const cacheManager = getCacheManager();
     cacheManager.clear();
-    console.log('Cache cleared.');
+    console.log(`Cache cleared (query cache, and ${removed} skeleton entr${removed === 1 ? 'y' : 'ies'} under ${cmdOpts.root}).`);
   });
 
 cacheCommand

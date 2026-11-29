@@ -20,7 +20,7 @@ import {
   type SymbolLineRange,
 } from './types';
 import { getCacheManager, type CacheConfig } from './cache';
-import { detectRepoLanguages, getAdapter } from './languages/registry';
+import { detectRepoLanguages, getAdapter, initializeAdapters } from './languages/registry';
 
 export async function analyzeProject(
   options?: AnalyzeOptions & {
@@ -49,6 +49,9 @@ export async function analyzeProject(
   } = options;
 
   const absoluteRoot = path.resolve(root);
+  // Tree-sitter grammars load asynchronously. Wait for them so Python/Go/Rust/Java
+  // files are parsed deterministically instead of racing the raw-excerpt fallback.
+  await initializeAdapters();
   const effectiveModuleKeys =
     moduleKeys && moduleKeys.length > 0 ? moduleKeys : discoverModules(absoluteRoot);
   const effectiveExtensions = resolveExtensions(absoluteRoot, lang, extensions);

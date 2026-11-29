@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { getFileSkeleton, readSymbolRange, skeletonCacheDir, SkeletonError, MAX_SLICE_LINES } from '../src/skeleton-store';
+import { getFileSkeleton, readSymbolRange, skeletonCacheDir, clearSkeletonCache, SkeletonError, MAX_SLICE_LINES } from '../src/skeleton-store';
 import { getAdapter } from '../src/languages/registry';
 
 const SOURCE = [
@@ -154,6 +154,27 @@ describe('path and file validation', () => {
     await expect(getFileSkeleton(root, 'bin.dat')).rejects.toThrow(/binary/);
     await expect(getFileSkeleton(path.join(root, 'missing'), 'a.ts')).rejects.toThrow(/root does not exist/);
     await expect(getFileSkeleton('', 'a.ts')).rejects.toThrow(/root is required/);
+  });
+});
+
+describe('clearSkeletonCache', () => {
+  it('removes all skeleton entries (any version, leftover temp files) and nothing else', async () => {
+    await getFileSkeleton(root, 'src/a.ts');
+    const dir = skeletonCacheDir(root);
+    const stale = 'a'.repeat(64) + '+ts-0.json';
+    const tmp = 'b'.repeat(64) + '+ts-1.json.123.abcd1234.tmp';
+    fs.writeFileSync(path.join(dir, stale), '{}');
+    fs.writeFileSync(path.join(dir, tmp), '{}');
+    fs.writeFileSync(path.join(dir, 'keep-me.json'), '{}');
+    fs.writeFileSync(path.join(dir, '0123456789abcdef0123456789abcdef.json'), '{}'); // query-cache style name
+
+    expect(clearSkeletonCache(root)).toBe(3);
+    expect(fs.readdirSync(dir).sort()).toEqual(['0123456789abcdef0123456789abcdef.json', 'keep-me.json']);
+    expect((await getFileSkeleton(root, 'src/a.ts')).cached).toBe(false);
+  });
+
+  it('returns 0 when there is no cache directory', () => {
+    expect(clearSkeletonCache(root)).toBe(0);
   });
 });
 
