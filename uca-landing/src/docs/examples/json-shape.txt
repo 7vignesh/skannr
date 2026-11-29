@@ -1,0 +1,33 @@
+{
+  "question": "retry link options",
+  "root": "<project root>",
+  "limit": 2,
+  "files": [
+    {
+      "path": "packages/client/src/links/retryLink.test.ts",
+      "score": 0.653,
+      "why": "keyword match: retry, link, options · module name matches query",
+      "skeleton": "...",
+      "lineRanges": [],
+      "originalTokenCount": 614,
+      "skeletonTokenCount": 35
+    },
+    {
+      "path": "packages/client/src/links/retryLink.ts",
+      "score": 0.617,
+      "why": "keyword match: retry, link, options · module name matches query",
+      "skeleton": "...",
+      "lineRanges": [
+        {
+          "symbol": "interface RetryLinkOptions",
+          "start": 10,
+          "end": 19
+        }
+      ],
+      "originalTokenCount": 301,
+      "skeletonTokenCount": 154
+    }
+  ],
+  "executionMs": "<number>",
+  "tokenReduction": "<number>"
+}

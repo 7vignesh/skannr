@@ -1,0 +1,11 @@
+question: "cache ttl expiry"  (48 files under src/)
+
+rankFiles:
+cache.ts      0.33  keyword match: cache · module name matches query
+cli.ts        0.07  keyword match: cache
+index.ts      0.07  keyword match: cache
+
+rankFilesEnhanced:
+cache.ts      0.73  keyword match: cache · directly imported by a matched file · dense exports/symbols · module name matches query
+index.ts      0.48  keyword match: cache · directly imported by a matched file · dense exports/symbols
+cli.ts        0.29  keyword match: cache
