@@ -79,6 +79,8 @@ How to read it:
 
 Whether a model answers as well from skeletons as from the full source is not measured here. `npm run bench:eval` asks a model eight questions about this repository once with the raw source and once with skeletons, and scores the answers. It needs `OPENROUTER_API_KEY` or `OPENAI_API_KEY` and **has not been run**, so there are no accuracy results and none of the figures above say anything about answer quality. `npm run bench:eval -- --dry-run` validates the questions and builds the prompts without calling a model.
 
+`npm run bench:tools` replays the same eight questions with scripted tool calls and no model: reading every needed file in full against `get_file_skeleton` plus `read_symbol_range` for the lines the answer needs. Skeleton-first returned 40% fewer tokens over all eight (19,994 to 11,958) but used 20 calls instead of 11, and it cost more tokens on the four questions about small files. The script always opens the right symbol, so treat it as an upper bound. Method and per-question numbers are in [docs/BENCHMARKS.md](./docs/BENCHMARKS.md#tool-call-comparison-zero-llm-scripted).
+
 When raw files are the better choice:
 
 - You need to know what a function does, not what it is called. Skeletons replace function and method bodies, and most variable initializers, with a placeholder, so logic, error handling and exact constants are gone.
@@ -224,6 +226,17 @@ Behavior to know:
 - The scanners are not installed on the runner, so the action runs the LLM review only. Add install steps for gitleaks, semgrep, and osv-scanner before the action to enable them.
 - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
 - `@main` tracks the latest code. Pin to a commit SHA for stable behavior.
+
+### Token Diet Report
+
+```bash
+skannr report --format html                 # writes skannr-report.html
+skannr report --format md -o -              # Markdown to stdout
+skannr report --format html --redact        # pseudonyms instead of paths, safe to share
+skannr report --format md --include-tests   # also measure test files
+```
+
+Compares every supported source file with its own skeleton, and shows totals per directory, the most-imported files, and every file whose skeleton is larger than the source. Counts are exact `o200k_base` when `gpt-tokenizer` is installed, otherwise approximate, and the report says which. The HTML is one self-contained file (inline CSS, no scripts, no network). This is the per-file saving, not what a question returns: a question also leaves files out (see [Benchmarks](./docs/BENCHMARKS.md)).
 
 ### Other commands
 

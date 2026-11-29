@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29T21:44:12.270Z",
+  "tokenizer": {
+    "package": "gpt-tokenizer",
+    "version": "4.1.2",
+    "encoding": "o200k_base"
+  },
+  "node": "v22.21.1",
+  "platform": "win32 x64",
+  "model": "none (scripted)",
+  "timing": {
+    "rawMs": 1.8,
+    "skannrColdMs": 2652.1,
+    "skannrWarmMs": 11.1,
+    "runs": 5
+  },
+  "results": [
+    {
+      "id": "entry-skeleton-call",
+      "files": 2,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/index.ts",
+            "tokens": 1347
+          },
+          {
+            "tool": "Read",
+            "file": "src/skeletonizer.ts",
+            "tokens": 143
+          }
+        ],
+        "tokens": 1490,
+        "evidenceCovered": 3,
+        "evidenceTotal": 3
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/index.ts",
+            "tokens": 635
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/index.ts",
+            "symbol": "function analyzeProject",
+            "tokens": 1099
+          },
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/skeletonizer.ts",
+            "tokens": 200
+          }
+        ],
+        "tokens": 1934,
+        "evidenceCovered": 3,
+        "evidenceTotal": 3
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "entry-guard-command",
+      "files": 3,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/cli.ts",
+            "tokens": 6533
+          },
+          {
+            "tool": "Read",
+            "file": "src/guard/index.ts",
+            "tokens": 1367
+          },
+          {
+            "tool": "Read",
+            "file": "src/guard/review-runner.ts",
+            "tokens": 1436
+          }
+        ],
+        "tokens": 9336,
+        "evidenceCovered": 4,
+        "evidenceTotal": 4
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/cli.ts",
+            "tokens": 1204
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/cli.ts",
+            "symbol": "const guardCommand",
+            "tokens": 567
+          },
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/guard/index.ts",
+            "tokens": 690
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/guard/index.ts",
+            "symbol": "function runGuard",
+            "tokens": 661
+          },
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/guard/review-runner.ts",
+            "tokens": 770
+          }
+        ],
+        "tokens": 3892,
+        "evidenceCovered": 4,
+        "evidenceTotal": 4
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "interface-language-adapter",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/languages/LanguageAdapter.ts",
+            "tokens": 220
+          }
+        ],
+        "tokens": 220,
+        "evidenceCovered": 6,
+        "evidenceTotal": 6
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/languages/LanguageAdapter.ts",
+            "tokens": 499
+          }
+        ],
+        "tokens": 499,
+        "evidenceCovered": 6,
+        "evidenceTotal": 6
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "strip-function-body",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "tokens": 3422
+          }
+        ],
+        "tokens": 3422,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "tokens": 1325
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "symbol": "TypeScriptAdapter.processFunction",
+            "tokens": 429
+          }
+        ],
+        "tokens": 1754,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "strip-variable-initializer",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "tokens": 3422
+          }
+        ],
+        "tokens": 3422,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "tokens": 1325
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/languages/TypeScriptAdapter.ts",
+            "symbol": "TypeScriptAdapter.processVariableStatement",
+            "tokens": 474
+          }
+        ],
+        "tokens": 1799,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "edge-parse-failure",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/skeletonizer.ts",
+            "tokens": 143
+          }
+        ],
+        "tokens": 143,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/skeletonizer.ts",
+            "tokens": 200
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/skeletonizer.ts",
+            "symbol": "function buildSkeletonForFile",
+            "tokens": 179
+          }
+        ],
+        "tokens": 379,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "edge-unknown-extension",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/languages/registry.ts",
+            "tokens": 525
+          }
+        ],
+        "tokens": 525,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/languages/registry.ts",
+            "tokens": 657
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/languages/registry.ts",
+            "symbol": "const generic",
+            "tokens": 66
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/languages/registry.ts",
+            "symbol": "function getAdapter",
+            "tokens": 106
+          }
+        ],
+        "tokens": 829,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "fallbacks": 0
+    },
+    {
+      "id": "edge-blocking-finding",
+      "files": 1,
+      "raw": {
+        "calls": [
+          {
+            "tool": "Read",
+            "file": "src/guard/review-runner.ts",
+            "tokens": 1436
+          }
+        ],
+        "tokens": 1436,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "skannr": {
+        "calls": [
+          {
+            "tool": "get_file_skeleton",
+            "file": "src/guard/review-runner.ts",
+            "tokens": 770
+          },
+          {
+            "tool": "read_symbol_range",
+            "file": "src/guard/review-runner.ts",
+            "symbol": "function isBlocking",
+            "tokens": 102
+          }
+        ],
+        "tokens": 872,
+        "evidenceCovered": 2,
+        "evidenceTotal": 2
+      },
+      "fallbacks": 0
+    }
+  ]
+}

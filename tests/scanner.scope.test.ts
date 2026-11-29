@@ -6,6 +6,19 @@ import { discoverModules, scanFiles } from '../src/scanner';
 const rootDir = path.join(__dirname, 'fixtures');
 
 describe('generic scanner', () => {
+  it('never returns files from the .skannr/cache skeleton store', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-scan-'));
+    try {
+      fs.mkdirSync(path.join(tmp, '.skannr', 'cache'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, '.skannr', 'cache', 'abc+ts-1.json'), '{}');
+      fs.writeFileSync(path.join(tmp, '.skannr', 'rules.json'), '{}');
+      fs.writeFileSync(path.join(tmp, 'a.ts'), 'export const a = 1;');
+      const rel = scanFiles(tmp).map((f) => path.relative(tmp, f).split(path.sep).join('/')).sort();
+      expect(rel).toEqual(['.skannr/rules.json', 'a.ts']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
   it('discovers modules from common source folders', () => {
     const modules = discoverModules(rootDir);
     expect(modules).toContain('auth');
