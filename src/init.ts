@@ -141,7 +141,7 @@ export function mergeMcpConfig(
 
 /** A single action the init plan will perform. */
 export interface PlanEntry {
-  kind: 'mcp' | 'hook' | 'rules' | 'skip';
+  kind: 'mcp' | 'hook' | 'rules' | 'gitignore' | 'skip';
   /** Absolute target path (or agent key for `skip`). */
   target: string;
   /** What will happen, for the confirm prompt. */
@@ -170,6 +170,15 @@ const DEFAULT_RULES_FILE = {
     },
   ],
 };
+
+/** The only path `init` ever adds to `.gitignore`. */
+export const GITIGNORE_ENTRY = '.skannr/cache';
+
+/** True when `.gitignore` content already ignores the skannr cache directory. */
+export function gitignoreCovers(content: string): boolean {
+  const covered = new Set(['.skannr', '.skannr/', '/.skannr', '/.skannr/', '.skannr/cache', '.skannr/cache/', '/.skannr/cache', '/.skannr/cache/']);
+  return content.split(/\r?\n/).some((line) => covered.has(line.trim()));
+}
 
 /**
  * Build the plan: which MCP configs to touch, whether to install the hook,
@@ -214,6 +223,18 @@ export function planInit(
       target: path.join(root, '.git', 'hooks', 'pre-commit'),
       description: 'Install guard pre-commit hook',
     });
+  }
+
+  if (fs.existsSync(path.join(root, '.git'))) {
+    const gitignorePath = path.join(root, '.gitignore');
+    const current = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf-8') : '';
+    if (!gitignoreCovers(current)) {
+      plan.push({
+        kind: 'gitignore',
+        target: gitignorePath,
+        description: `Add ${GITIGNORE_ENTRY} to .gitignore`,
+      });
+    }
   }
 
   if (scaffoldRules) {
@@ -269,6 +290,17 @@ function applyMcp(target: string, serversKey: ServersKey): ApplyResult {
   return { entry, status: 'written', message: `Wrote ${target}` };
 }
 
+/** Append the skannr cache entry to `.gitignore`, creating the file if needed. */
+function applyGitignore(entry: PlanEntry): ApplyResult {
+  const current = fs.existsSync(entry.target) ? fs.readFileSync(entry.target, 'utf-8') : '';
+  if (gitignoreCovers(current)) {
+    return { entry, status: 'unchanged', message: `Already ignored: ${GITIGNORE_ENTRY}` };
+  }
+  const separator = current === '' || current.endsWith('\n') ? '' : '\n';
+  fs.writeFileSync(entry.target, `${current}${separator}${GITIGNORE_ENTRY}\n`, 'utf-8');
+  return { entry, status: 'written', message: `Added ${GITIGNORE_ENTRY} to ${entry.target}` };
+}
+
 /** Execute a plan. `root` is needed for the hook install. */
 export function applyInit(plan: PlanEntry[], root: string): ApplyResult[] {
   const results: ApplyResult[] = [];
@@ -285,6 +317,8 @@ export function applyInit(plan: PlanEntry[], root: string): ApplyResult[] {
         status: installed ? (message === 'Hook already installed.' ? 'unchanged' : 'written') : 'skipped',
         message,
       });
+    } else if (entry.kind === 'gitignore') {
+      results.push(applyGitignore(entry));
     } else {
       // rules
       if (fs.existsSync(entry.target)) {
@@ -368,6 +402,15 @@ export async function runInit(
   for (const r of results) {
     const mark = r.status === 'written' ? '+' : r.status === 'unchanged' ? '=' : '!';
     process.stdout.write(`  ${mark} ${r.message}\n`);
+  }
+  const localConfigs = results.filter(
+    (r) => r.entry.kind === 'mcp' && r.status !== 'skipped' && r.entry.target.startsWith(root),
+  );
+  if (localConfigs.length > 0) {
+    process.stdout.write(
+      '\nNote: the agent config files above are project-local. Commit them to share skannr with your team,\n' +
+        `or add them to .gitignore yourself. init only ever adds ${GITIGNORE_ENTRY} to .gitignore.\n`,
+    );
   }
   process.stdout.write('\nDone. Say to your agent: "review my staged changes with skannr".\n');
   return 0;

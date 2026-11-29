@@ -8,6 +8,19 @@ function fileBody(file: { skeleton: string }): string {
   return file.skeleton;
 }
 
+/**
+ * Describe the measured skeleton-vs-raw token change for the returned files.
+ * Returns '' when no measurement exists, so no number is ever invented.
+ * Skeletons can be larger than the source (see docs/BENCHMARKS.md), so a
+ * negative reduction is reported as an increase.
+ */
+function describeReduction(reduction: number | undefined): string {
+  if (reduction === undefined) return '';
+  return reduction >= 0
+    ? `${reduction}% fewer tokens than the raw files`
+    : `${-reduction}% more tokens than the raw files`;
+}
+
 export function formatHuman(result: AnalysisResult): string {
   const lines: string[] = [];
   const cyan = (s: string) => `\x1b[36m${s}\x1b[0m`;
@@ -18,7 +31,9 @@ export function formatHuman(result: AnalysisResult): string {
   lines.push(
     bold(`  Ranked ${result.files.length} files`) +
       gray(
-        `  ·  ~${result.tokenReduction ?? 96.5}% token reduction  ·  ${result.executionMs ?? 0}ms`,
+        `  ·  ${[describeReduction(result.tokenReduction), `${result.executionMs ?? 0}ms`]
+          .filter(Boolean)
+          .join('  ·  ')}`,
       ),
   );
   lines.push('');
@@ -55,7 +70,9 @@ export function formatMarkdown(result: AnalysisResult): string {
   lines.push('## Skannr Analysis');
   lines.push('');
   lines.push(
-    `**${result.files.length} files ranked** · ~${result.tokenReduction ?? 96.5}% token reduction · ${result.executionMs ?? 0}ms`,
+    `**${result.files.length} files ranked** · ${[describeReduction(result.tokenReduction), `${result.executionMs ?? 0}ms`]
+      .filter(Boolean)
+      .join(' · ')}`,
   );
   lines.push('');
 
@@ -96,7 +113,7 @@ export function withCliMetrics(
     skel += f.skeletonTokenCount;
   }
   const tokenReduction =
-    orig > 0 ? Math.round((1000 * (1 - skel / orig)) / 10) / 100 : 96.5;
+    orig > 0 ? Math.round(1000 * (1 - skel / orig)) / 10 : undefined;
   return {
     ...result,
     executionMs,

@@ -38,6 +38,7 @@ temp/
 *.tmp
 
 # Cache
+.skannr/cache/
 .code-analyzer-cache/
 
 # Local / generated outputs (keep out of git)

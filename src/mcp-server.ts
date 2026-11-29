@@ -33,7 +33,7 @@ export async function startMcpServer(): Promise<void> {
       {
         name: 'scan_codebase',
         description:
-          'Analyze any codebase to answer questions about structure and architecture. Returns ranked file skeletons with ~96.5% token reduction.',
+          'Analyze any codebase to answer questions about structure and architecture. Returns ranked file skeletons (signatures and types, function bodies elided).',
         inputSchema: {
           type: 'object',
           properties: {

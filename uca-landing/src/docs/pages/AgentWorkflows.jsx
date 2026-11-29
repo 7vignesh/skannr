@@ -41,10 +41,9 @@ export default function AgentWorkflows() {
           <strong><C>root</C> must be an absolute path.</strong> The tool description says so and there is no default.
         </p>
         <p>
-          <strong>The tool description overstates the savings.</strong> It tells the agent that results come &quot;with
-          ~96.5% token reduction&quot;. That figure is not what was measured: see the{' '}
-          <a href="/docs/benchmarks">benchmarks</a>. The result also carries paths and, in some type annotations, the
-          absolute path of your machine (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>); the agent
+          <strong>The result carries local paths.</strong> The tool description makes no savings claim (see the{' '}
+          <a href="/docs/benchmarks">benchmarks</a> for measured figures). Results include file paths and, in some type
+          annotations, the absolute path of your machine (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>); the agent
           and its model provider receive both.
         </p>
       </Callout>
