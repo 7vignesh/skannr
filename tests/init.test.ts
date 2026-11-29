@@ -139,8 +139,8 @@ describe('planInit + applyInit', () => {
       const claude = AGENTS.find((a) => a.key === 'claude-code')!;
 
       const plan1 = planInit([claude], home, root);
-      // mcp + rules (no .git, so no hook)
-      expect(plan1.map((p) => p.kind).sort()).toEqual(['mcp', 'rules']);
+      // mcp + CLAUDE.md routing block + rules (no .git, so no hook)
+      expect(plan1.map((p) => p.kind).sort()).toEqual(['instructions', 'mcp', 'rules']);
 
       const results1 = applyInit(plan1, root);
       expect(results1.every((r) => r.status === 'written')).toBe(true);
@@ -156,11 +156,11 @@ describe('planInit + applyInit', () => {
       // Rules file scaffolded
       expect(fs.existsSync(path.join(root, '.skannr', 'rules.json'))).toBe(true);
 
-      // Re-plan: rules already exists, so only mcp remains; applying is unchanged
+      // Re-plan: rules already exists, so mcp + instructions remain; applying changes nothing
       const plan2 = planInit([claude], home, root);
-      expect(plan2.map((p) => p.kind)).toEqual(['mcp']);
+      expect(plan2.map((p) => p.kind)).toEqual(['mcp', 'instructions']);
       const results2 = applyInit(plan2, root);
-      expect(results2[0].status).toBe('unchanged');
+      expect(results2.map((r) => r.status)).toEqual(['unchanged', 'unchanged']);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
       fs.rmSync(root, { recursive: true, force: true });

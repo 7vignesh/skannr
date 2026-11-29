@@ -531,10 +531,11 @@ program
   .description('Detect coding agents and wire up skannr (MCP server + guard hook)')
   .option('--root <path>', 'project root directory', process.cwd())
   .option('--yes', 'skip the confirmation prompt')
-  .option('--agent <name>', 'configure a single agent (claude-code, cursor, kiro, vscode-copilot, gemini-cli)')
+  .option('--agent <name>', 'configure a single agent (claude-code, cursor, kiro, vscode-copilot, gemini-cli, codex, pi)')
   .option('--global', 'write home-level agent configs instead of project-local')
   .option('--no-rules', 'do not scaffold a default .skannr/rules.json')
-  .action(async (cmdOpts: { root: string; yes?: boolean; agent?: string; rules?: boolean; global?: boolean }) => {
+  .option('--no-agent-rules', 'do not write the skannr routing block into CLAUDE.md, AGENTS.md, GEMINI.md or .cursor/rules')
+  .action(async (cmdOpts: { root: string; yes?: boolean; agent?: string; rules?: boolean; agentRules?: boolean; global?: boolean }) => {
     const { runInit } = await import('./init');
     const confirm = async (plan: Array<{ description: string }>): Promise<boolean> => {
       process.stdout.write('\n  skannr init will:\n');
@@ -557,6 +558,7 @@ program
         yes: cmdOpts.yes,
         agent: cmdOpts.agent,
         noRules: cmdOpts.rules === false,
+        noAgentRules: cmdOpts.agentRules === false,
         global: cmdOpts.global,
       },
       confirm,

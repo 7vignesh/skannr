@@ -23,16 +23,33 @@ npx skannr init     # connect skannr to the coding agents it finds in this proje
 
 `demo` builds a temporary git repo with a hardcoded secret, runs guard on it, and deletes the repo. If no review provider is available it prints a labelled sample instead. Use `--sample` to skip the provider call.
 
-`init` finds Claude Code, Cursor, Kiro, VS Code Copilot and Gemini CLI by their config folders, lists exactly what it will write, and asks once. It adds the skannr MCP server to each agent's **project-local** config, installs the guard pre-commit hook, and creates `.skannr/rules.json` if there is none. It never touches your home directory unless you pass `--global`.
+`init` finds Claude Code, Cursor, Kiro, VS Code Copilot, Gemini CLI, Codex and Pi by their config folders, lists exactly what it will write, and asks once. It adds the skannr MCP server to each agent's **project-local** config, installs the guard pre-commit hook, adds `.skannr/cache` to `.gitignore`, and creates `.skannr/rules.json` if there is none. It never touches your home directory unless you pass `--global`.
+
+It also writes a short routing block that tells the agent to call `get_file_skeleton` and `read_symbol_range` before reading large files in full. The block goes between `<!-- skannr:start -->` and `<!-- skannr:end -->` markers. Re-running `init` replaces only the text between the markers and leaves the rest of the file alone.
+
+| Agent | MCP config (project / `--global`) | Routing block |
+|---|---|---|
+| Claude Code | `.mcp.json` / `~/.claude.json` | `CLAUDE.md` |
+| Cursor | `.cursor/mcp.json` / `~/.cursor/mcp.json` | `.cursor/rules/skannr.mdc` (`alwaysApply: true`) |
+| Gemini CLI | `.gemini/settings.json` / `~/.gemini/settings.json` | `GEMINI.md` |
+| Codex | `.codex/config.toml` / `~/.codex/config.toml` (`[mcp_servers.skannr]`) | `AGENTS.md` |
+| Pi | `.pi/mcp.json` / `~/.pi/agent/mcp.json` | `AGENTS.md` |
+| Kiro | `.kiro/settings/mcp.json` / `~/.kiro/settings/mcp.json` | none |
+| VS Code Copilot | `.vscode/mcp.json` (project only) | none |
+
+Codex and Pi load project config only for projects you have marked as trusted. Routing blocks are written in project scope only.
+
+If `skannr-mcp` is on your `PATH` (`npm install -g skannr`), configs start it directly; otherwise they use `npx -y skannr --mcp`, which resolves the package on every agent start. An existing entry in either form counts as configured, so teammates with and without a global install do not keep rewriting each other's files.
 
 ```bash
 skannr init --yes              # no prompt
-skannr init --agent cursor     # one agent only
+skannr init --agent codex      # one agent only
 skannr init --global           # write home-level configs instead
 skannr init --no-rules         # do not create .skannr/rules.json
+skannr init --no-agent-rules   # do not write routing blocks
 ```
 
-Existing config is merged, not replaced, and running `init` twice changes nothing.
+Existing config is merged, not replaced, and running `init` twice changes nothing. `init` never rewrites a file it cannot edit safely. That includes JSON with comments or trailing commas (JSONC, common in VS Code), TOML that does not parse, a Codex `mcp_servers` defined as an inline table, an existing `skannr` entry with different settings, and unbalanced skannr markers. It reports each such file and, for configs, prints the snippet to paste.
 
 > `init` and `demo` are on `main` but not in the published 0.2.4 package yet. Until the next release, run them from a checkout (`npm install && npm run build && node dist/cli.js init`).
 
@@ -254,7 +271,7 @@ One-time setup for your AI tool:
 }
 ```
 
-Works with Cursor, Claude Code, Gemini CLI, Kiro, VS Code Copilot, and any MCP-compatible tool.
+Works with Cursor, Claude Code, Gemini CLI, Codex, Pi, Kiro, VS Code Copilot, and any MCP-compatible tool.
 
 After setup, just ask your assistant:
 - "How does auth work in this repo?"
