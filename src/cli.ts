@@ -442,6 +442,41 @@ program
   });
 
 // ---------------------------------------------------------------------------
+// Subcommand: skeleton
+// ---------------------------------------------------------------------------
+program
+  .command('skeleton <file>')
+  .description('Print the skeleton and exact symbol line ranges of one file (cached in .skannr/cache)')
+  .option('--root <path>', 'project root directory; <file> is resolved against it', process.cwd())
+  .option('--json', 'output as JSON')
+  .option('--no-cache', 'ignore .skannr/cache and rebuild')
+  .action(async (file: string, cmdOpts: { root: string; json?: boolean; cache?: boolean }) => {
+    const { getFileSkeleton, SkeletonError } = await import('./skeleton-store');
+    try {
+      const sk = await getFileSkeleton(cmdOpts.root, file, { useCache: cmdOpts.cache !== false });
+      if (cmdOpts.json) {
+        console.log(JSON.stringify(sk, null, 2));
+        return;
+      }
+      console.log(
+        `// ${sk.path}  (${sk.adapter}, ${sk.totalLines} lines, ${sk.originalTokenCount} -> ${sk.skeletonTokenCount} tokens, ${sk.cached ? 'cached' : 'built'})`,
+      );
+      console.log(sk.skeleton);
+      if (sk.degraded) {
+        console.error('warning: parser unavailable for this file, showing a raw excerpt (not cached).');
+      }
+      if (sk.lineRanges.length > 0) {
+        console.log('\n// line ranges');
+        for (const r of sk.lineRanges) console.log(`${r.start}-${r.end}\t${r.symbol}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(err instanceof SkeletonError ? `Error: ${msg}` : `Unexpected error: ${msg}`);
+      process.exit(1);
+    }
+  });
+
+// ---------------------------------------------------------------------------
 // Subcommand: agent
 // ---------------------------------------------------------------------------
 program

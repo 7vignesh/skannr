@@ -5,6 +5,7 @@ import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
 
 export class TypeScriptAdapter implements LanguageAdapter {
   name = 'typescript';
+  version = 'ts-1';
   extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 
   canHandle(filePath: string): boolean {
@@ -27,6 +28,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
       return {
         skeleton: `/* Failed to parse file: ${error instanceof Error ? error.message : 'Unknown error'} */`,
         lineRanges: [],
+        degraded: true,
       };
     }
   }

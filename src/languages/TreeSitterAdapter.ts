@@ -186,6 +186,7 @@ function skeletonizeFunction(node: any, lines: string[], config: LangConfig): st
 
 export class TreeSitterAdapter implements LanguageAdapter {
   name: string;
+  version = 'tree-sitter-1';
   extensions: string[];
   private configs: LangConfig[];
   private _initDone = false;
@@ -233,15 +234,15 @@ export class TreeSitterAdapter implements LanguageAdapter {
     const ext = path.extname(filePath).toLowerCase();
     const config = this.ensureReady(ext);
     if (!config) {
-      return { skeleton: content.split('\n').slice(0, 50).join('\n') };
+      return { skeleton: content.split('\n').slice(0, 50).join('\n'), degraded: true };
     }
 
     try {
       const ctx = getParserSync(config);
-      if (!ctx) return { skeleton: content.split('\n').slice(0, 50).join('\n') };
+      if (!ctx) return { skeleton: content.split('\n').slice(0, 50).join('\n'), degraded: true };
 
       const tree = ctx.parser.parse(content);
-      if (!tree) return { skeleton: content.split('\n').slice(0, 50).join('\n') };
+      if (!tree) return { skeleton: content.split('\n').slice(0, 50).join('\n'), degraded: true };
 
       const lines = content.split(/\r?\n/);
       const skeletonLines: string[] = [];
@@ -272,7 +273,7 @@ export class TreeSitterAdapter implements LanguageAdapter {
 
       return { skeleton: skeletonLines.join('\n').trim() };
     } catch {
-      return { skeleton: content.split('\n').slice(0, 50).join('\n') };
+      return { skeleton: content.split('\n').slice(0, 50).join('\n'), degraded: true };
     }
   }
 

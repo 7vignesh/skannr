@@ -2,6 +2,7 @@ import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
 
 export class GenericAdapter implements LanguageAdapter {
   name = 'generic';
+  version = 'generic-1';
   extensions: string[] = [];
 
   canHandle(): boolean {

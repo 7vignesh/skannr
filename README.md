@@ -82,6 +82,16 @@ skannr "class structure" --lang python
 
 No config needed. Auto-detects language and module structure.
 
+### One file
+
+```bash
+skannr skeleton src/auth/session.ts           # skeleton + exact line ranges per symbol
+skannr skeleton src/auth/session.ts --json
+skannr skeleton src/auth/session.ts --no-cache
+```
+
+Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<adapter version>.json`. Every call hashes the file, so an edit or a skeleton-format change (new adapter version) is a cache miss automatically. Nothing needs to be kept in sync, and no git hooks are involved. Old entries are not pruned; delete `.skannr/cache` to reclaim the space.
+
 ### Risk analysis
 
 Check the downstream impact of your changes before pushing:
@@ -223,7 +233,11 @@ No native build tools required. WASM grammars run everywhere npm runs.
 
 ## MCP Server
 
-Exposes three tools: `scan_codebase`, `blast_radius`, `guard_review`.
+Exposes five tools: `scan_codebase`, `blast_radius`, `guard_review`, `get_file_skeleton` and `read_symbol_range`.
+
+`get_file_skeleton` returns one file's skeleton and the exact 1-based line range of each symbol. `read_symbol_range` returns the source of one symbol (by name) or of an explicit line range, up to 1000 lines, so an agent can read the part it needs instead of the whole file. Both only read inside the `root` you pass. Line ranges are produced for TypeScript and JavaScript today; Python, Go, Rust and Java skeletons have none yet, so use `start_line`/`end_line` there.
+
+> `get_file_skeleton` and `read_symbol_range` are on `main` but not in the published 0.2.4 package yet.
 
 One-time setup for your AI tool:
 

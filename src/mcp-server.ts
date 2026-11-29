@@ -22,7 +22,8 @@ function normalizeModuleKeys(modules: unknown): string[] | undefined {
   return undefined;
 }
 
-export async function startMcpServer(): Promise<void> {
+/** Build the MCP server with all tools registered (no transport attached). */
+export function createMcpServer(): Server {
   const server = new Server(
     { name: 'skannr', version: MCP_VERSION },
     { capabilities: { tools: {} } },
@@ -59,6 +60,56 @@ export async function startMcpServer(): Promise<void> {
             },
           },
           required: ['question', 'root'],
+        },
+      },
+      {
+        name: 'get_file_skeleton',
+        description:
+          'Get the skeleton of one file (signatures and types, bodies elided) with exact 1-based line ranges per symbol. Call this before reading a large file in full, then use read_symbol_range for only the code you need.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            root: {
+              type: 'string',
+              description: 'Absolute path to the repo root',
+            },
+            path: {
+              type: 'string',
+              description: 'File path relative to root',
+            },
+          },
+          required: ['root', 'path'],
+        },
+      },
+      {
+        name: 'read_symbol_range',
+        description:
+          'Read an exact slice of a file: either one symbol by name (as listed in get_file_skeleton line ranges) or an explicit 1-based inclusive start_line/end_line range. Returns at most 1000 lines.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            root: {
+              type: 'string',
+              description: 'Absolute path to the repo root',
+            },
+            path: {
+              type: 'string',
+              description: 'File path relative to root',
+            },
+            symbol: {
+              type: 'string',
+              description: 'Symbol name from the line ranges, e.g. "Foo.bar" or "function baz"',
+            },
+            start_line: {
+              type: 'number',
+              description: 'First line (1-based). Use with end_line instead of symbol.',
+            },
+            end_line: {
+              type: 'number',
+              description: 'Last line (1-based, inclusive).',
+            },
+          },
+          required: ['root', 'path'],
         },
       },
       {
@@ -147,6 +198,28 @@ export async function startMcpServer(): Promise<void> {
       };
     }
 
+    if (toolName === 'get_file_skeleton' || toolName === 'read_symbol_range') {
+      const store = await import('./skeleton-store');
+      try {
+        const root = String(args.root ?? '');
+        const file = String(args.path ?? '');
+        const payload =
+          toolName === 'get_file_skeleton'
+            ? await store.getFileSkeleton(root, file)
+            : await store.readSymbolRange(root, file, {
+                symbol: typeof args.symbol === 'string' && args.symbol !== '' ? args.symbol : undefined,
+                startLine: args.start_line as number | undefined,
+                endLine: args.end_line as number | undefined,
+              });
+        return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
+      } catch (err) {
+        if (err instanceof store.SkeletonError) {
+          return { isError: true, content: [{ type: 'text', text: err.message }] };
+        }
+        throw err;
+      }
+    }
+
     if (toolName === 'blast_radius') {
       const { computeBlastRadius } = await import('./blast-radius');
       const root = String(args.root ?? '');
@@ -195,6 +268,11 @@ export async function startMcpServer(): Promise<void> {
     throw new Error(`Unknown tool: ${toolName}`);
   });
 
+  return server;
+}
+
+export async function startMcpServer(): Promise<void> {
+  const server = createMcpServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
