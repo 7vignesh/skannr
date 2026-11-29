@@ -351,7 +351,7 @@ Measured on Windows x64 (i5-1135G7, 16 GB), Node 22, cold cache. Full method and
 | `skannr risk`, one file changed, this repo | about 1.4 seconds |
 | Peak memory, one query | about 280 to 290 MB |
 | Guard review | depends on the provider (an LLM round trip) |
-| Package size (0.3.0) | 459 KB packed, 2.9 MB unpacked, 209 files |
+| Package size (0.3.0) | 470 kB packed, 3.0 MB unpacked, 209 files |
 
 Cold queries on large modules are slow. This is tracked in [#16](https://github.com/7vignesh/skannr/issues/16). Timings on this machine varied by several times between identical runs (see [Benchmarks](#benchmarks)), so read the times in this table as rough. This table measures ranked queries; [Benchmarks](#benchmarks) measures skeleton building on whole directories.
 
