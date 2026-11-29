@@ -21,6 +21,8 @@ export const DEFAULT_EXCLUDES = [
   '**/target/**',
   '**/*.pyc',
   '**/.cache/**',
+  // skannr's own per-file skeleton store; never source
+  '**/.skannr/cache/**',
 ];
 
 const SRC_CANDIDATES = ['src', 'lib', 'packages', 'apps', 'modules'];
@@ -210,6 +212,7 @@ function shouldExclude(fullPath: string, rootDir: string, excludes: string[]): b
     if (pattern.includes('/.nuxt/') && hasSegment('.nuxt')) return true;
     if (pattern.includes('/target/') && hasSegment('target')) return true;
     if (pattern.includes('/.cache/') && hasSegment('.cache')) return true;
+    if (pattern.includes('/.skannr/cache/') && hasSegment('.skannr/cache')) return true;
     if (pattern.endsWith('*.min.js') && rel.endsWith('.min.js')) return true;
     if (pattern.endsWith('*.bundle.js') && rel.endsWith('.bundle.js')) return true;
     if (pattern.endsWith('*.pyc') && rel.endsWith('.pyc')) return true;

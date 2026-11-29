@@ -19,6 +19,7 @@
     "benchmark": "npm run build && node dist/benchmark.js",
     "bench:tokens": "tsx benchmarks/token-bench.ts",
     "bench:eval": "tsx benchmarks/accuracy-eval.ts",
+    "bench:tools": "tsx benchmarks/tool-call-bench.ts",
     "prepublishOnly": "npm run build"
   },
   "keywords": [

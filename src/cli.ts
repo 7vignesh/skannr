@@ -435,12 +435,53 @@ riskOptions(program.command('blast-radius').description('Alias for "risk"'))
 // ---------------------------------------------------------------------------
 program
   .command('report')
-  .description('Print repository health summary (JSON)')
+  .description('Repository health summary (JSON), or a Token Diet Report with --format md|html')
   .option('--root <path>', 'project root directory', process.cwd())
   .option('--lang <mode>', 'language filter', 'auto')
-  .action((cmdOpts: { root: string; lang?: string }) => {
+  .option('--format <fmt>', 'md or html: write a Token Diet Report (skeleton vs source tokens per directory)')
+  .option('-o, --output <file>', 'output file (default: skannr-report.md / skannr-report.html in the current directory; "-" for stdout)')
+  .option('--redact', 'replace the project name, directories and file paths with pseudonyms')
+  .option('--include-tests', 'also measure test files (excluded by default because their bodies inflate the savings)')
+  .action(async (cmdOpts: { root: string; lang?: string; format?: string; output?: string; redact?: boolean; includeTests?: boolean }) => {
     const lang = resolveLangFlag(cmdOpts.lang);
-    runReport(cmdOpts.root, lang);
+    if (cmdOpts.format === undefined) {
+      if (cmdOpts.redact || cmdOpts.output || cmdOpts.includeTests) {
+        console.error('  ✗ --redact, --output and --include-tests need --format md or --format html.');
+        process.exit(1);
+      }
+      runReport(cmdOpts.root, lang);
+      return;
+    }
+    const format = cmdOpts.format.toLowerCase();
+    if (format !== 'md' && format !== 'markdown' && format !== 'html') {
+      console.error(`  ✗ Invalid --format "${cmdOpts.format}" for report. Use md or html.`);
+      process.exit(1);
+    }
+    const absoluteRoot = path.resolve(cmdOpts.root);
+    assertRootExists(absoluteRoot);
+    const { buildTokenReport, renderHtml, renderMarkdown } = await import('./token-report');
+    const report = await buildTokenReport(absoluteRoot, {
+      extensions: resolveExtensionsForLanguage(lang),
+      redact: cmdOpts.redact === true,
+      includeTests: cmdOpts.includeTests === true,
+    });
+    if (report.totals.files === 0) {
+      printNoFilesError();
+      process.exit(1);
+    }
+    const text = format === 'html' ? renderHtml(report) : renderMarkdown(report);
+    const output = cmdOpts.output ?? (format === 'html' ? 'skannr-report.html' : 'skannr-report.md');
+    if (output === '-') {
+      process.stdout.write(text);
+      return;
+    }
+    fs.writeFileSync(output, text, 'utf-8');
+    const t = report.totals;
+    console.log(
+      `Wrote ${output}: ${t.rawTokens.toLocaleString('en-US')} -> ${t.skeletonTokens.toLocaleString('en-US')} tokens ` +
+        `(${t.reductionPct ?? 'n/a'}% saved, ${report.tokenizer.exact ? 'o200k_base' : 'approximate'}) across ${t.files} files` +
+        `${report.redacted ? ', paths redacted' : ''}.`,
+    );
   });
 
 // ---------------------------------------------------------------------------
