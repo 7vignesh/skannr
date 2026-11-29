@@ -4,18 +4,30 @@
  * the appropriate grammar at runtime. No native compilation required.
  */
 
+import * as fs from 'fs';
 import * as path from 'path';
 import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
 import { LangConfig, getLangConfigForExt } from './lang-config';
+import type { SymbolLineRange } from '../types';
+import type { Node as TSNode } from 'web-tree-sitter';
 
 // web-tree-sitter types (loaded dynamically to avoid ESM/CJS issues)
+// `Parser` is the Parser class; `Language` is the Language class (static `load`).
 let Parser: any = null;
+let Language: any = null;
 let initPromise: Promise<void> | null = null;
 const loadedLanguages = new Map<string, any>();
 
 /** Resolve path to a bundled .wasm grammar file. */
 function grammarPath(filename: string): string {
   return path.join(__dirname, 'grammars', filename);
+}
+
+/** Print why tree-sitter could not load, when SKANNR_DEBUG is set. Failures otherwise degrade silently to the raw-excerpt fallback. */
+function debugLog(message: string, error: unknown): void {
+  if (process.env.SKANNR_DEBUG) {
+    process.stderr.write(`[skannr] ${message}: ${error instanceof Error ? error.message || error.name : String(error)}\n`);
+  }
 }
 
 /** Initialize the WASM parser (once). */
@@ -28,11 +40,18 @@ async function ensureInit(): Promise<boolean> {
   initPromise = (async () => {
     try {
       const mod = require('web-tree-sitter');
-      const P = mod.default ?? mod;
+      // web-tree-sitter >= 0.25 exports named `Parser` and `Language` classes
+      // and puts `init` on Parser. Older releases exported the Parser class as
+      // the default export with `Parser.Language`. Support both.
+      const P = mod.Parser ?? mod.default ?? mod;
+      const L = mod.Language ?? P.Language;
       await P.init();
       Parser = P;
-    } catch {
+      Language = L;
+    } catch (err) {
+      debugLog('web-tree-sitter init failed', err);
       Parser = null;
+      Language = null;
     }
   })();
   await initPromise;
@@ -46,10 +65,13 @@ async function loadLanguage(config: LangConfig): Promise<any | null> {
   }
   try {
     const wasmPath = grammarPath(config.grammarFile);
-    const lang = await Parser.Language.load(wasmPath);
+    // Pass bytes, not a path: for paths, web-tree-sitter reads the file via a
+    // dynamic `import('fs/promises')`, which fails in VM-based hosts (e.g. Jest).
+    const lang = await Language.load(new Uint8Array(fs.readFileSync(wasmPath)));
     loadedLanguages.set(config.id, lang);
     return lang;
-  } catch {
+  } catch (err) {
+    debugLog(`failed to load grammar ${config.grammarFile}`, err);
     return null;
   }
 }
@@ -184,9 +206,169 @@ function skeletonizeFunction(node: any, lines: string[], config: LangConfig): st
   return out;
 }
 
+/** 1-based inclusive line span of a node. */
+function span(node: TSNode): { start: number; end: number } {
+  const start = node.startPosition.row + 1;
+  // A node ending at column 0 of a row stops at the end of the previous line.
+  const endRow = node.endPosition.column === 0 && node.endPosition.row > node.startPosition.row
+    ? node.endPosition.row - 1
+    : node.endPosition.row;
+  return { start, end: endRow + 1 };
+}
+
+type RangeSink = (symbol: string, node: TSNode) => void;
+
+/** Python: decorators are part of the declaration's range. */
+function pythonRanges(nodes: TSNode[], owner: string | null, add: RangeSink): void {
+  for (const n of nodes) {
+    const def = n.type === 'decorated_definition' ? n.childForFieldName('definition') : n;
+    if (!def) continue;
+    const name = fieldText(def, 'name');
+    if (!name) continue;
+    if (def.type === 'class_definition') {
+      const qualified = owner ? `${owner}.${name}` : name;
+      add(`class ${qualified}`, n);
+      const body = def.childForFieldName('body');
+      if (body) pythonRanges(body.namedChildren, qualified, add);
+    } else if (def.type === 'function_definition') {
+      add(owner ? `${owner}.${name}` : `function ${name}`, n);
+    }
+  }
+}
+
+/** Go: types (struct/interface/alias), functions, and methods qualified by receiver type. */
+function goRanges(nodes: TSNode[], add: RangeSink): void {
+  for (const n of nodes) {
+    if (n.type === 'function_declaration') {
+      const name = fieldText(n, 'name');
+      if (name) add(`function ${name}`, n);
+    } else if (n.type === 'method_declaration') {
+      const name = fieldText(n, 'name');
+      const receiver = n.childForFieldName('receiver');
+      // `(p *Point)` / `(p Point[T])` -> `Point`
+      const recvType = receiver?.text.match(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])?\s*\)\s*$/)?.[1];
+      if (name) add(recvType ? `${recvType}.${name}` : `function ${name}`, n);
+    } else if (n.type === 'type_declaration') {
+      const specs = n.namedChildren.filter((c: TSNode) => c.type === 'type_spec' || c.type === 'type_alias');
+      for (const spec of specs) {
+        const name = fieldText(spec, 'name');
+        if (!name) continue;
+        const kind = spec.childForFieldName('type')?.type;
+        const label = kind === 'struct_type' ? 'struct' : kind === 'interface_type' ? 'interface' : 'type';
+        // A single-spec declaration includes the `type` keyword line.
+        add(`${label} ${name}`, specs.length === 1 ? n : spec);
+      }
+    }
+  }
+}
+
+const RUST_KINDS: Record<string, string> = {
+  struct_item: 'struct',
+  enum_item: 'enum',
+  trait_item: 'trait',
+  type_item: 'type',
+  union_item: 'union',
+  mod_item: 'mod',
+  const_item: 'const',
+  static_item: 'static',
+  macro_definition: 'macro',
+};
+
+/**
+ * Rust: items, plus methods inside `impl` and `trait` blocks qualified by their type.
+ * Items inside `mod m { ... }` are prefixed with the module path (`function m::helper`).
+ */
+function rustRanges(nodes: TSNode[], mod: string, add: RangeSink): void {
+  for (const n of nodes) {
+    if (n.type === 'function_item') {
+      const name = fieldText(n, 'name');
+      if (name) add(`function ${mod}${name}`, n);
+    } else if (n.type === 'impl_item') {
+      const typeNode = n.childForFieldName('type');
+      // `Point<T>` -> `Point`, `crate::a::Point` -> `Point`
+      const typeName = typeNode?.text.replace(/<[\s\S]*$/, '').split('::').pop()?.trim();
+      const traitName = n.childForFieldName('trait')?.text.replace(/<[\s\S]*$/, '').split('::').pop()?.trim();
+      if (!typeName) continue;
+      const owner = `${mod}${typeName}`;
+      add(traitName ? `impl ${traitName} for ${owner}` : `impl ${owner}`, n);
+      const body = n.childForFieldName('body');
+      for (const m of body?.namedChildren ?? []) {
+        if (m.type !== 'function_item') continue;
+        const name = fieldText(m, 'name');
+        if (name) add(`${owner}.${name}`, m);
+      }
+    } else if (RUST_KINDS[n.type]) {
+      const name = fieldText(n, 'name');
+      if (!name) continue;
+      const qualified = `${mod}${name}`;
+      add(`${RUST_KINDS[n.type]} ${qualified}`, n);
+      if (n.type === 'trait_item') {
+        const body = n.childForFieldName('body');
+        for (const m of body?.namedChildren ?? []) {
+          if (m.type !== 'function_item' && m.type !== 'function_signature_item') continue;
+          const mName = fieldText(m, 'name');
+          if (mName) add(`${qualified}.${mName}`, m);
+        }
+      } else if (n.type === 'mod_item') {
+        const body = n.childForFieldName('body');
+        if (body) rustRanges(body.namedChildren, `${qualified}::`, add);
+      }
+    }
+  }
+}
+
+const JAVA_KINDS: Record<string, string> = {
+  class_declaration: 'class',
+  interface_declaration: 'interface',
+  enum_declaration: 'enum',
+  record_declaration: 'record',
+  annotation_type_declaration: 'annotation',
+};
+
+/** Java: types (nested types qualified by their owner), methods and constructors. */
+function javaRanges(nodes: TSNode[], owner: string | null, add: RangeSink): void {
+  for (const n of nodes) {
+    const kind = JAVA_KINDS[n.type];
+    if (kind) {
+      const name = fieldText(n, 'name');
+      if (!name) continue;
+      const qualified = owner ? `${owner}.${name}` : name;
+      add(`${kind} ${qualified}`, n);
+      const body = n.childForFieldName('body');
+      if (!body) continue;
+      // enum bodies keep members inside an enum_body_declarations node
+      const members = body.namedChildren.flatMap((c: TSNode) =>
+        c.type === 'enum_body_declarations' ? c.namedChildren : [c],
+      );
+      javaRanges(members, qualified, add);
+    } else if (owner && (n.type === 'method_declaration' || n.type === 'constructor_declaration' || n.type === 'compact_constructor_declaration')) {
+      const name = fieldText(n, 'name');
+      if (name) add(`${owner}.${name}`, n);
+    }
+  }
+}
+
+/**
+ * Collect `SymbolLineRange`s for a parsed tree, using the same naming contract
+ * as `TypeScriptAdapter`: `class X`, `function f`, `X.method`, `interface I`, ...
+ * Ranges are 1-based, inclusive, and cover the whole declaration (including
+ * Python decorators and Java/Rust attributes/annotations that are part of the node).
+ * Overloads that share a name keep one entry each, in source order.
+ */
+export function collectLineRanges(root: TSNode, langId: string): SymbolLineRange[] {
+  const out: SymbolLineRange[] = [];
+  const add: RangeSink = (symbol, node) => out.push({ symbol, ...span(node) });
+  const top = root.namedChildren;
+  if (langId === 'python') pythonRanges(top, null, add);
+  else if (langId === 'go') goRanges(top, add);
+  else if (langId === 'rust') rustRanges(top, '', add);
+  else if (langId === 'java') javaRanges(top, null, add);
+  return out;
+}
+
 export class TreeSitterAdapter implements LanguageAdapter {
   name: string;
-  version = 'tree-sitter-1';
+  version = 'tree-sitter-2';
   extensions: string[];
   private configs: LangConfig[];
   private _initDone = false;
@@ -246,6 +428,7 @@ export class TreeSitterAdapter implements LanguageAdapter {
 
       const lines = content.split(/\r?\n/);
       const skeletonLines: string[] = [];
+      const lineRanges = collectLineRanges(tree.rootNode, config.id);
 
       skeletonLines.push(`/* Skeleton of ${path.basename(filePath)} */`);
       skeletonLines.push('');
@@ -271,7 +454,7 @@ export class TreeSitterAdapter implements LanguageAdapter {
       tree.delete();
       ctx.parser.delete();
 
-      return { skeleton: skeletonLines.join('\n').trim() };
+      return { skeleton: skeletonLines.join('\n').trim(), lineRanges };
     } catch {
       return { skeleton: content.split('\n').slice(0, 50).join('\n'), degraded: true };
     }
