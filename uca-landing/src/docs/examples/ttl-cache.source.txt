@@ -1,0 +1,50 @@
+import { readFileSync } from 'fs';
+
+/** A single cached lookup result. */
+export interface CacheEntry {
+  key: string;
+  value: string;
+  expiresAt: number;
+}
+
+/** Time source, in milliseconds. */
+export type Clock = () => number;
+
+/**
+ * Keeps recent lookups in memory and drops them after a time-to-live.
+ */
+export class TtlCache {
+  private entries = new Map<string, CacheEntry>();
+
+  constructor(private ttlMs: number) {}
+
+  /** Return the cached value, or undefined if it is missing or expired. */
+  get(key: string, now: number): string | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= now) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+
+  set(key: string, value: string, now: number): void {
+    this.entries.set(key, { key, value, expiresAt: now + this.ttlMs });
+  }
+}
+
+/** Load key=value lines from a file into a cache. */
+export function loadFromFile(path: string, cache: TtlCache, now: number): number {
+  const lines = readFileSync(path, 'utf-8').split('\n');
+  let loaded = 0;
+  for (const line of lines) {
+    const [key, value] = line.split('=');
+    if (!key || value === undefined) continue;
+    cache.set(key.trim(), value.trim(), now);
+    loaded++;
+  }
+  return loaded;
+}
+
+export const DEFAULT_TTL_MS = 60 * 1000;

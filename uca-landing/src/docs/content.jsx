@@ -1,8 +1,11 @@
 import CodeBlock from './CodeBlock'
+import Introduction from './pages/Introduction'
+import Quickstart from './pages/Quickstart'
+import AstSkeletonCompression from './pages/AstSkeletonCompression'
+import RelevanceRanking from './pages/RelevanceRanking'
+import AgentWorkflows from './pages/AgentWorkflows'
 
-// Placeholder bodies. The real pages replace these in the content sub-issues.
-// Each one says plainly that it is a placeholder, so nobody mistakes it for documentation.
-
+// Pages that are still placeholders. They say so on the page, so nobody mistakes them for documentation.
 function Placeholder({ children }) {
   return (
     <>
@@ -12,22 +15,23 @@ function Placeholder({ children }) {
   )
 }
 
+// One component per page, keyed by the slug in pages.js.
 const bodies = {
-  introduction: () => (
-    <>
-      <Placeholder>Introduction to Skannr.</Placeholder>
-      <CodeBlock language="text" filename="example.txt">{`Placeholder text.
-The real commands arrive with the content pages.`}</CodeBlock>
-    </>
-  ),
-  quickstart: () => <Placeholder>Install Skannr and run it on a TypeScript project.</Placeholder>,
-  'ast-skeleton-compression': () => <Placeholder>How AST skeletons are built.</Placeholder>,
-  'relevance-ranking': () => <Placeholder>How files are ranked for a question.</Placeholder>,
-  'agent-workflows': () => <Placeholder>Using Skannr with coding agents.</Placeholder>,
+  introduction: Introduction,
+  quickstart: Quickstart,
+  'ast-skeleton-compression': AstSkeletonCompression,
+  'relevance-ranking': RelevanceRanking,
+  'agent-workflows': AgentWorkflows,
   cli: () => <Placeholder>Every command and flag.</Placeholder>,
   api: () => <Placeholder>The programmatic API.</Placeholder>,
   benchmarks: () => <Placeholder>Measured token and latency results.</Placeholder>,
-  limitations: () => <Placeholder>When raw files are the better choice.</Placeholder>,
+  limitations: () => (
+    <>
+      <Placeholder>When raw files are the better choice.</Placeholder>
+      <CodeBlock language="text" filename="example.txt">{`Placeholder text.
+The real content arrives with the benchmarks page.`}</CodeBlock>
+    </>
+  ),
 }
 
 /** The component that renders the body of the page with this slug. */

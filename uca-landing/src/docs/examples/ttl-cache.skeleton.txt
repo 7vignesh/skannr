@@ -1,0 +1,47 @@
+/* Skeleton of ttl-cache.ts */
+
+import { readFileSync } from 'fs';
+
+/**
+ * Keeps recent lookups in memory and drops them after a time-to-live.
+ */
+// src/ttl-cache.ts:16-35
+export class TtlCache {
+  private entries: any;
+
+  /** Return the cached value, or undefined if it is missing or expired. */
+  // src/ttl-cache.ts:22-30
+  get(key: string, now: number): string {
+    /* trimmed */
+  }
+
+  // src/ttl-cache.ts:32-34
+  set(key: string, value: string, now: number): void {
+    /* trimmed */
+  }
+
+  // src/ttl-cache.ts:19
+  constructor(private ttlMs: number) {
+    /* trimmed */
+  }
+
+}
+
+// src/ttl-cache.ts:4-8
+export interface CacheEntry {
+  key: string;
+  value: string;
+  expiresAt: number;
+}
+
+// src/ttl-cache.ts:11
+export type Clock = () => number;
+
+/** Load key=value lines from a file into a cache. */
+// src/ttl-cache.ts:38-48
+export function loadFromFile(path: string, cache: import("<project>/src/ttl-cache").TtlCache, now: number): number {
+  /* trimmed */
+}
+
+// src/ttl-cache.ts:50
+export const DEFAULT_TTL_MS: number = 60 * 1000;
