@@ -4,6 +4,8 @@ import Quickstart from './pages/Quickstart'
 import AstSkeletonCompression from './pages/AstSkeletonCompression'
 import RelevanceRanking from './pages/RelevanceRanking'
 import AgentWorkflows from './pages/AgentWorkflows'
+import Cli from './pages/Cli'
+import Api from './pages/Api'
 
 // Pages that are still placeholders. They say so on the page, so nobody mistakes them for documentation.
 function Placeholder({ children }) {
@@ -22,8 +24,8 @@ const bodies = {
   'ast-skeleton-compression': AstSkeletonCompression,
   'relevance-ranking': RelevanceRanking,
   'agent-workflows': AgentWorkflows,
-  cli: () => <Placeholder>Every command and flag.</Placeholder>,
-  api: () => <Placeholder>The programmatic API.</Placeholder>,
+  cli: Cli,
+  api: Api,
   benchmarks: () => <Placeholder>Measured token and latency results.</Placeholder>,
   limitations: () => (
     <>
