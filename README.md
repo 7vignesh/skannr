@@ -113,6 +113,8 @@ Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<ad
 
 ### Keep the cache warm from git (opt-in)
 
+> `skannr hooks` is on `main` and ships in the next npm release; it is not in 0.3.0.
+
 ```bash
 skannr hooks install          # add skannr to post-commit and post-checkout
 skannr hooks uninstall        # remove it again
@@ -246,7 +248,7 @@ Behavior to know:
 
 ```bash
 skannr report --format html                 # writes skannr-report.html
-skannr report --format md -o -              # Markdown to stdout
+skannr report --format md -o -              # Markdown to stdout (-o, --output <file> writes elsewhere)
 skannr report --format html --redact        # pseudonyms instead of paths, safe to share
 skannr report --format md --include-tests   # also measure test files
 ```

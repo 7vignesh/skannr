@@ -10,8 +10,9 @@ export default function Cli() {
       <p>
         The package installs four commands: <C>skannr</C> (everything below), <C>skannr-benchmark</C>, <C>skannr-agent</C>{' '}
         and <C>skannr-mcp</C>. Run <C>skannr --help</C> or <C>skannr &lt;command&gt; --help</C> for the same text. This
-        page describes <C>skannr@0.3.0</C>. New in 0.3.0: <C>skeleton</C>, <C>report --format</C>, <C>init</C>,{' '}
-        <C>demo</C>, <C>cache clear --root</C>, and the <C>guard</C> flags <C>--base</C> and <C>--no-scanners</C>.
+        page describes <C>skannr@0.3.0</C> and the <C>main</C> branch. New in 0.3.0: <C>skeleton</C>,{' '}
+        <C>report --format</C>, <C>init</C>, <C>demo</C>, <C>cache clear --root</C>, and the <C>guard</C> flags{' '}
+        <C>--base</C> and <C>--no-scanners</C>. On <C>main</C>, after 0.3.0: <C>skannr hooks</C>.
       </p>
 
       <h2>skannr &quot;question&quot;</h2>
@@ -155,6 +156,45 @@ export default function Cli() {
         <C>skannr cache clear</C> deletes the query cache in the current directory and the per-file skeletons in{' '}
         <C>--root</C> (default: the current directory). It only deletes skeleton entries, not other files in the folder.
       </p>
+
+      <h2>skannr hooks</h2>
+      <Callout tone="warn" title="Not in skannr@0.3.0">
+        <p>
+          <C>skannr hooks</C> is on <C>main</C> and ships in the next npm release. With 0.3.0 the command does not exist.
+        </p>
+      </Callout>
+      <p>
+        Opt-in git hooks that keep <C>.skannr/cache</C> warm. A stale cache entry is never served, because every read
+        re-hashes the file. Without the hooks, though, the first skeleton request after a commit or branch switch pays a
+        cold build for each changed file. With them, git starts a refresh of just the changed files in the background.
+      </p>
+      <Table
+        head={['Command', 'What it does']}
+        rows={[
+          ['skannr hooks install', 'Add skannr to post-commit and post-checkout, and add .skannr/cache to .gitignore if nothing covers it.'],
+          ['skannr hooks uninstall', 'Remove the skannr block. Your own hook lines are restored byte for byte; a hook file that only held skannr is deleted.'],
+          ['skannr hooks refresh', 'What the hooks run: re-skeletonize the files changed between --from (default HEAD~1; "none" means every file in --to) and --to (default HEAD). --json prints what was refreshed, skipped and failed.'],
+        ]}
+      />
+      <p>
+        All three take <C>--root</C> (default: the current directory). The hooks only act on commits and branch
+        checkouts; <C>git checkout -- file</C> does nothing. Unsupported files, <C>node_modules</C> and{' '}
+        <C>.skannr/</C> itself are skipped.
+      </p>
+      <Callout title="They never block or fail git">
+        <p>
+          The refresh runs detached, with its output discarded, so <C>git commit</C> returns at once (about a quarter of a
+          second in tests, with the refresh finishing a couple of seconds later). If the skannr that installed the hook
+          has since been removed, the hook falls back to <C>npx --no-install skannr</C>. If that fails too, the commit or
+          checkout is not affected.
+        </p>
+        <p>
+          The block sits between <C># &gt;&gt;&gt; skannr-cache-hooks start &gt;&gt;&gt;</C> and{' '}
+          <C># &lt;&lt;&lt; skannr-cache-hooks end &lt;&lt;&lt;</C>, right after the shebang, so an <C>exit</C> later in your
+          own hook cannot skip it. Hooks are found with <C>git rev-parse --git-path hooks</C>, so{' '}
+          <C>core.hooksPath</C> and worktrees work. <C>skannr init</C> does not install these hooks.
+        </p>
+      </Callout>
 
       <h2>skannr init</h2>
       <p>

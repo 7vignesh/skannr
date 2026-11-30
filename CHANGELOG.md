@@ -2,6 +2,23 @@
 
 All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **`skannr hooks install | uninstall | refresh`**: opt-in `post-commit` and `post-checkout` hooks that re-skeletonize the files a commit or branch checkout changed, in the background, so `.skannr/cache` is warm. They never block or fail git, and they keep existing hook content. Uninstall restores it byte for byte. Hooks are found with `git rev-parse --git-path hooks`, so `core.hooksPath` and worktrees work ([#66](https://github.com/7vignesh/skannr/issues/66)).
+- `npm run bench:tools -- --baseline <old results.json>` prints a before/after timing table.
+
+### Fixed
+
+- **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
+- **Skeletons print TypeScript types as the source wrote them.** Imported unions and intersections no longer collapse to `any`, and `| null` / `| undefined` are kept. Over skannr's own `src/`: 6 named types printed as `any` became 0, and 48 of 49 nullable annotations losing the null became 0 ([#29](https://github.com/7vignesh/skannr/issues/29)).
+
+### Changed
+
+- **The enhanced ranker and skeleton building no longer build the TypeScript type checker per file** ([#30](https://github.com/7vignesh/skannr/issues/30)). This affects the MCP `scan_codebase` tool, `skannr benchmark`, and `analyzeProject({ enhancedRanking: true })`. Cold ranking on the six benchmark scenarios went from 24-227 s to 0.4-7.4 s, with identical results. Skeletons for this repository's `src/` went from about 7.5 s to under 1 s, with byte-identical output.
+- Skeleton cache entries from 0.3.0 are rebuilt once: the TypeScript adapter version is now `ts-3`.
+
 ## 0.3.0
 
 ### Added

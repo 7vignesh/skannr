@@ -30,6 +30,9 @@ skannr skeleton src/auth/session.ts
 # What skeletons save on this project (shareable)
 skannr report --format html --redact
 
+# Opt-in: keep the skeleton cache warm after commits and checkouts (main; next release)
+skannr hooks install
+
 # Interactive agent mode
 skannr agent`,
   npx: `# Run without installing
