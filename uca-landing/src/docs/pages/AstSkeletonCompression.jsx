@@ -48,7 +48,7 @@ export default function AstSkeletonCompression() {
 
       <h2>How much it saves, honestly</h2>
       <p>
-        For the file above, the displayed source is 344 tokens and the displayed skeleton is 294, which is 14.5% smaller
+        For the file above, the displayed source is 344 tokens and the displayed skeleton is 285, which is 17.2% smaller
         (<C>o200k_base</C>, counted on exactly the text shown). A short file with short bodies saves little because the
         skeleton adds a header and a comment per declaration. The saving grows when functions are long.
       </p>
@@ -57,7 +57,7 @@ export default function AstSkeletonCompression() {
         in one ranking test they were 4.3% <em>larger</em>. See <a href="/docs/benchmarks">Token &amp; Latency Benchmarks</a>.
       </p>
 
-      <Callout tone="warn" title="Four defects you can see in the skeleton above">
+      <Callout tone="warn" title="Three defects you can see in the skeleton above">
         <p>
           <strong>A named type became <C>any</C>.</strong> The source says{' '}
           <C>private entries = new Map&lt;string, CacheEntry&gt;()</C>. The skeleton says <C>private entries: any</C>. Types
@@ -68,12 +68,6 @@ export default function AstSkeletonCompression() {
           <strong><C>| undefined</C> was dropped.</strong> <C>get</C> returns <C>string | undefined</C> in the source and{' '}
           <C>string</C> in the skeleton. An agent reading only the skeleton would believe <C>get</C> never returns nothing
           (<a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
-        </p>
-        <p>
-          <strong>Your local path appears in the type of <C>cache</C>.</strong> It is printed as{' '}
-          <C>import(&quot;&lt;project&gt;/src/ttl-cache&quot;).TtlCache</C>, where <C>&lt;project&gt;</C> stands in for the
-          real absolute path on your machine. That path goes to whatever receives the skeleton, and it makes the skeleton
-          longer the deeper your project sits (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>).
         </p>
         <p>
           <strong>The logic of <C>loadFromFile</C> is gone,</strong> as intended. You can see that it takes a path, a cache

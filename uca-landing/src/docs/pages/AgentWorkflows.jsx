@@ -43,10 +43,12 @@ export default function AgentWorkflows() {
           <strong><C>root</C> must be an absolute path.</strong> The tool descriptions say so and there is no default.
         </p>
         <p>
-          <strong>The result carries local paths.</strong> The tool descriptions make no savings claim (see the{' '}
-          <a href="/docs/benchmarks">benchmarks</a> for measured figures). Results include file paths and, in some type
-          annotations, the absolute path of your machine (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>); the agent
-          and its model provider receive both.
+          <strong>The result carries file paths.</strong> The tool descriptions make no savings claim (see the{' '}
+          <a href="/docs/benchmarks">benchmarks</a> for measured figures). Each file&apos;s path is relative to the
+          project, but <C>scan_codebase</C> also returns the project&apos;s absolute <C>root</C>, which is the path you passed
+          in. The agent and its model provider receive both. Since the fix for{' '}
+          <a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>, type annotations in skeletons no longer
+          contain the absolute path of your machine.
         </p>
       </Callout>
 

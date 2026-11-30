@@ -5,7 +5,7 @@ import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
 
 export class TypeScriptAdapter implements LanguageAdapter {
   name = 'typescript';
-  version = 'ts-1';
+  version = 'ts-2';
   extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 
   canHandle(filePath: string): boolean {
@@ -270,7 +270,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
     for (const prop of properties) {
       const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
       const propName = prop.getName();
-      const propType = prop.getType().getText();
+      const propType = prop.getType().getText(prop);
       const propLine = propModifiers
         ? `  ${propModifiers} ${propName}: ${propType};`
         : `  ${propName}: ${propType};`;
@@ -318,12 +318,12 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const modifiers = method.getModifiers().map((m: any) => m.getText()).join(' ');
     const params = method.getParameters().map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     }).join(', ');
 
-    const returnType = method.getReturnType().getText();
+    const returnType = method.getReturnType().getText(method);
 
     let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
     signature += `(${params}): ${returnType} {`;
@@ -357,7 +357,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const params = ctor.getParameters().map((p: any) => {
       const pModifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       const paramStr = `${pName}${optional}: ${pType}`;
       return pModifiers ? `${pModifiers} ${paramStr}` : paramStr;
@@ -392,12 +392,12 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const modifiers = func.getModifiers().map((m: any) => m.getText()).join(' ');
     const params = func.getParameters().map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     }).join(', ');
 
-    const returnType = func.getReturnType().getText();
+    const returnType = func.getReturnType().getText(func);
 
     let signature = modifiers ? `${modifiers} function` : 'function';
     signature += ` ${name}(${params}): ${returnType} {`;
@@ -431,7 +431,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
       this.recordRange(lineRanges, `${declarationKind} ${name}`, ds, de);
       lines.push(this.annotatedLine(filePath, rootDir, ds, de, 0));
 
-      const type = decl.getType().getText();
+      const type = decl.getType().getText(decl);
       const initializer = decl.getInitializer();
 
       let value = '';

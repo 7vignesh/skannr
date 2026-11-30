@@ -184,7 +184,7 @@ function processClassWithMapping(
   for (const prop of properties) {
     const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
     const propName = prop.getName();
-    const propType = prop.getType().getText();
+    const propType = prop.getType().getText(prop);
     const propLine = propModifiers
       ? `  ${propModifiers} ${propName}: ${propType};`
       : `  ${propName}: ${propType};`;
@@ -258,12 +258,12 @@ function processMethodSignature(method: any, symbolId: string): string {
   const params = method.getParameters()
     .map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     })
     .join(', ');
-  const returnType = method.getReturnType().getText();
+  const returnType = method.getReturnType().getText(method);
 
   let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
   signature += `(${params}): ${returnType} {`;
@@ -285,7 +285,7 @@ function processConstructorSignature(ctor: any, symbolId: string): string {
     .map((p: any) => {
       const modifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       const paramStr = `${pName}${optional}: ${pType}`;
       return modifiers ? `${modifiers} ${paramStr}` : paramStr;
@@ -330,12 +330,12 @@ function processFunctionWithMapping(
   const params = func.getParameters()
     .map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText();
+      const pType = p.getType().getText(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     })
     .join(', ');
-  const returnType = func.getReturnType().getText();
+  const returnType = func.getReturnType().getText(func);
 
   let signature = modifiers ? `${modifiers} function` : 'function';
   signature += ` ${funcName}(${params}): ${returnType} {`;
@@ -363,7 +363,7 @@ function processVariableStatementWithMapping(
 
   for (const decl of declarations) {
     const name = decl.getName();
-    const type = decl.getType().getText();
+    const type = decl.getType().getText(decl);
     const initializer = decl.getInitializer();
 
     if (initializer) {
