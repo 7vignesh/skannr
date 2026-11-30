@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "environment": {
-    "generatedAt": "2026-11-30T11:57:47.444Z",
-    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
+    "generatedAt": "2026-11-30T12:31:20.782Z",
+    "skannrCommit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
     "skannrSourceModified": true,
     "node": "v22.21.1",
     "platform": "win32 x64",
@@ -27,22 +27,22 @@
       "rawChars": 72275,
       "rawTokens": 18375,
       "rawSha256": "79c474a9e33972ec",
-      "skeletonChars": 23204,
-      "skeletonTokens": 5812,
-      "reductionPct": 68.37006802721089,
-      "costSavedUsd": 0.0314075,
+      "skeletonChars": 23263,
+      "skeletonTokens": 5826,
+      "reductionPct": 68.29387755102042,
+      "costSavedUsd": 0.0313725,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          3454.0872999999992,
-          3210.4206000000013,
-          5260.1721,
-          3915.6448999999993,
-          3732.144199999999
+          4154.150799999999,
+          3280.9215000000004,
+          3330.184000000001,
+          3885.690899999998,
+          2985.8282
         ],
-        "medianMs": 3732.144199999999,
-        "medianPerFileMs": 207.3413444444444
+        "medianMs": 3330.184000000001,
+        "medianPerFileMs": 185.0102222222223
       },
       "parseFailures": 0,
       "skeletonStable": true
@@ -50,27 +50,27 @@
     {
       "label": "skannr `src` (medium)",
       "path": "src",
-      "files": 50,
-      "lines": 10757,
-      "rawChars": 350781,
-      "rawTokens": 86781,
-      "rawSha256": "9c213dbaa203ed07",
-      "skeletonChars": 100754,
-      "skeletonTokens": 25088,
-      "reductionPct": 71.09044606538298,
-      "costSavedUsd": 0.1542325,
+      "files": 51,
+      "lines": 10850,
+      "rawChars": 354218,
+      "rawTokens": 87655,
+      "rawSha256": "98aacd9e366ff726",
+      "skeletonChars": 103063,
+      "skeletonTokens": 25598,
+      "reductionPct": 70.7968741087217,
+      "costSavedUsd": 0.15514250000000002,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          12565.735400000005,
-          18975.980599999995,
-          11685.233500000002,
-          15775.247300000003,
-          13203.731100000005
+          8757.5127,
+          6225.180899999999,
+          6025.715499999998,
+          7457.705399999999,
+          8296.564299999998
         ],
-        "medianMs": 13203.731100000005,
-        "medianPerFileMs": 264.0746220000001
+        "medianMs": 7457.705399999999,
+        "medianPerFileMs": 146.2295176470588
       },
       "parseFailures": 0,
       "skeletonStable": true
@@ -83,22 +83,22 @@
       "rawChars": 526924,
       "rawTokens": 127823,
       "rawSha256": "fb7fe482553fb130",
-      "skeletonChars": 198307,
-      "skeletonTokens": 49298,
-      "reductionPct": 61.43260602551967,
-      "costSavedUsd": 0.1963125,
+      "skeletonChars": 199889,
+      "skeletonTokens": 49656,
+      "reductionPct": 61.15253123459784,
+      "costSavedUsd": 0.1954175,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          39687.239,
-          24823.237400000013,
-          18423.9455,
-          19627.946999999986,
-          18213.63459999999
+          18999.0968,
+          24498.695199999987,
+          24284.37909999999,
+          24080.05800000002,
+          21926.924100000004
         ],
-        "medianMs": 19627.946999999986,
-        "medianPerFileMs": 178.43588181818168
+        "medianMs": 24080.05800000002,
+        "medianPerFileMs": 218.90961818181836
       },
       "parseFailures": 0,
       "skeletonStable": true

@@ -90,7 +90,9 @@ export default function Benchmarks() {
       <p>
         Skeleton size does not depend on where the project is checked out. Before the fix for{' '}
         <a href={ISSUE + '28'}>#28</a>, absolute paths leaked into some types, and the same files gave a larger skeleton
-        in a deeper directory. That fix alone made the tRPC skeletons 3.1% smaller (50,879 to 49,298 tokens).
+        in a deeper directory. That fix alone made the tRPC skeletons 3.1% smaller (50,879 to 49,298 tokens). Copying
+        written types as written (<a href={ISSUE + '29'}>#29</a>) then made them 0.7% larger again, to the 49,656 in the
+        table.
       </p>
 
       <h2>Ranking benchmark: skannr benchmark</h2>

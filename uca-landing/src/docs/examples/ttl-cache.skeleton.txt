@@ -7,11 +7,11 @@ import { readFileSync } from 'fs';
  */
 // src/ttl-cache.ts:16-35
 export class TtlCache {
-  private entries: any;
+  private entries: Map<string, CacheEntry>;
 
   /** Return the cached value, or undefined if it is missing or expired. */
   // src/ttl-cache.ts:22-30
-  get(key: string, now: number): string {
+  get(key: string, now: number): string | undefined {
     /* trimmed */
   }
 

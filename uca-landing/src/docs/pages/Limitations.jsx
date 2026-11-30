@@ -87,13 +87,14 @@ export default function Limitations() {
       <h2>Types are not always exact</h2>
       <ul className="my-4 list-disc space-y-3 pl-6">
         <li>
-          <strong>Named types can become <C>any</C>, and <C>| null</C> can disappear</strong> (
-          <a href={ISSUE + '29'}>#29</a>). Skeletons print types from the type checker instead of copying what the source
-          says, and a skeleton is built from one file alone, so imports do not resolve. A parameter written as{' '}
-          <C>AnalyzeOptions &amp; {'{ skipCache?: boolean }'}</C> prints as <C>any</C>. A return type written as{' '}
-          <C>CacheEntry | null</C> prints as <C>CacheEntry</C>, which says the function always returns a value. In
-          Skannr&apos;s own <C>src/</C> the issue measured 6 named types printed as <C>any</C> and 38 of 41 nullable
-          annotations printed without the null.
+          <strong>Written types are printed as written</strong> (<a href={ISSUE + '29'}>#29</a>, fixed). A skeleton is built
+          from one file alone, so imports do not resolve and the type checker cannot see imported types. Skannr therefore
+          copies the annotation the source wrote: <C>AnalyzeOptions &amp; {'{ skipCache?: boolean }'}</C> and{' '}
+          <C>CacheEntry | null</C> come out exactly like that. Older versions asked the checker and printed <C>any</C> and{' '}
+          <C>CacheEntry</C>. Where the source wrote no type, the checker is still used, and for a value built from an
+          imported function call (for example <C>z.object(...)</C> or <C>path.join(...)</C>) it can only say <C>any</C>; in
+          Skannr&apos;s own <C>src/</C> that is 9 of 67 unannotated declarations. Copying the annotation verbatim made the
+          tRPC skeletons 0.7% larger.
         </li>
         <li>
           <strong>Your local path used to appear in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>, fixed). Types

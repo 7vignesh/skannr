@@ -7,6 +7,7 @@ import { Project, SourceFile, SyntaxKind } from 'ts-morph';
 import * as path from 'path';
 import * as fs from 'fs';
 import type { SymbolLineRange } from './types';
+import { declaredType, returnType } from './languages/type-text';
 
 export interface SymbolLocation {
   symbolId: string;
@@ -184,7 +185,7 @@ function processClassWithMapping(
   for (const prop of properties) {
     const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
     const propName = prop.getName();
-    const propType = prop.getType().getText(prop);
+    const propType = declaredType(prop);
     const propLine = propModifiers
       ? `  ${propModifiers} ${propName}: ${propType};`
       : `  ${propName}: ${propType};`;
@@ -258,15 +259,15 @@ function processMethodSignature(method: any, symbolId: string): string {
   const params = method.getParameters()
     .map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     })
     .join(', ');
-  const returnType = method.getReturnType().getText(method);
+  const returnTypeText = returnType(method);
 
   let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
-  signature += `(${params}): ${returnType} {`;
+  signature += `(${params}): ${returnTypeText} {`;
   lines.push(signature);
   lines.push(`    /* [SYMBOL:${symbolId}] - Implementation available via get_symbol_details */`);
   lines.push('  }');
@@ -285,7 +286,7 @@ function processConstructorSignature(ctor: any, symbolId: string): string {
     .map((p: any) => {
       const modifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       const paramStr = `${pName}${optional}: ${pType}`;
       return modifiers ? `${modifiers} ${paramStr}` : paramStr;
@@ -330,15 +331,15 @@ function processFunctionWithMapping(
   const params = func.getParameters()
     .map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     })
     .join(', ');
-  const returnType = func.getReturnType().getText(func);
+  const returnTypeText = returnType(func);
 
   let signature = modifiers ? `${modifiers} function` : 'function';
-  signature += ` ${funcName}(${params}): ${returnType} {`;
+  signature += ` ${funcName}(${params}): ${returnTypeText} {`;
   lines.push(signature);
   lines.push(`  /* [SYMBOL:${symbolId}] - Implementation available via get_symbol_details */`);
   lines.push('}');
@@ -363,7 +364,7 @@ function processVariableStatementWithMapping(
 
   for (const decl of declarations) {
     const name = decl.getName();
-    const type = decl.getType().getText(decl);
+    const type = declaredType(decl);
     const initializer = decl.getInitializer();
 
     if (initializer) {
