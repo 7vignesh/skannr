@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:links": "node scripts/check-landing-links.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.525.0",
