@@ -49,7 +49,8 @@ export default function Limitations() {
       <p>
         The same scenario was run again on that commit to see why. The totals differ slightly from the published
         run ({int(totalRaw)} raw and {int(totalSkel)} skeleton tokens, instead of {int(driver.topFilesSkeletonTokens)}),
-        because skeleton size depends on the path of the checkout (<a href={ISSUE + '28'}>#28</a>). The breakdown by file:
+        because at the time skeleton size depended on the path of the checkout (<a href={ISSUE + '28'}>#28</a>, fixed
+        since). The breakdown by file:
       </p>
       <Table
         head={['File', 'Raw tokens', 'Skeleton tokens']}
@@ -64,8 +65,8 @@ export default function Limitations() {
         </li>
         <li>
           <strong>What the skeleton added to that file:</strong> {int(b.importPathWrappers)} <C>import(&quot;...&quot;)</C>{' '}
-          wrappers around type names, which carry your local absolute path ({int(b.importPathWrapperTokens)} tokens,{' '}
-          <a href={ISSUE + '28'}>#28</a>), and {int(b.lineRangeComments)} line-range comments ({int(b.lineRangeCommentTokens)}{' '}
+          wrappers around type names, which carried your local absolute path ({int(b.importPathWrapperTokens)} tokens,{' '}
+          <a href={ISSUE + '28'}>#28</a>; these are no longer printed), and {int(b.lineRangeComments)} line-range comments ({int(b.lineRangeCommentTokens)}{' '}
           tokens). Without both, the skeleton would be {int(b.skeletonWithoutBoth)} tokens, below the source&apos;s{' '}
           {int(b.raw)}.
         </li>
@@ -95,11 +96,10 @@ export default function Limitations() {
           annotations printed without the null.
         </li>
         <li>
-          <strong>Your local path appears in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>). Types declared in
-          another file print as <C>import(&quot;&lt;absolute path&gt;/src/x&quot;).Name</C>. The path is in the JSON that the
-          CLI and the MCP tool return, so it reaches any model provider that receives it. It also makes the size of a
-          skeleton depend on where the project is checked out: the same 48 files gave 21,417 and 22,425 skeleton tokens in
-          two locations, a 4.7% difference.
+          <strong>Your local path used to appear in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>, fixed). Types
+          declared in the same file printed as <C>import(&quot;&lt;absolute path&gt;/src/x&quot;).Name</C>, and the same 48
+          files gave 21,417 and 22,425 skeleton tokens in two locations. Types are now printed as the source names them,
+          and the skeleton is the same wherever the project is checked out.
         </li>
       </ul>
 

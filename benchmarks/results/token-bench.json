@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "environment": {
-    "generatedAt": "2026-11-24T22:40:20.642Z",
-    "skannrCommit": "c5a0edb8eabfbd99b79840d93ec03b5732ed39b7",
-    "skannrSourceModified": false,
+    "generatedAt": "2026-11-30T11:57:47.444Z",
+    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
+    "skannrSourceModified": true,
     "node": "v22.21.1",
     "platform": "win32 x64",
     "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
@@ -27,22 +27,22 @@
       "rawChars": 72275,
       "rawTokens": 18375,
       "rawSha256": "79c474a9e33972ec",
-      "skeletonChars": 23737,
-      "skeletonTokens": 5950,
-      "reductionPct": 67.61904761904762,
-      "costSavedUsd": 0.0310625,
+      "skeletonChars": 23204,
+      "skeletonTokens": 5812,
+      "reductionPct": 68.37006802721089,
+      "costSavedUsd": 0.0314075,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          2014.6147999999998,
-          2038.6602000000003,
-          1987.9004999999997,
-          2022.2386999999999,
-          1989.9806000000008
+          3454.0872999999992,
+          3210.4206000000013,
+          5260.1721,
+          3915.6448999999993,
+          3732.144199999999
         ],
-        "medianMs": 2014.6147999999998,
-        "medianPerFileMs": 111.92304444444443
+        "medianMs": 3732.144199999999,
+        "medianPerFileMs": 207.3413444444444
       },
       "parseFailures": 0,
       "skeletonStable": true
@@ -50,27 +50,27 @@
     {
       "label": "skannr `src` (medium)",
       "path": "src",
-      "files": 48,
-      "lines": 9144,
-      "rawChars": 284265,
-      "rawTokens": 69284,
-      "rawSha256": "3d5e9e01a291d210",
-      "skeletonChars": 82572,
-      "skeletonTokens": 20346,
-      "reductionPct": 70.63391259165175,
-      "costSavedUsd": 0.12234500000000001,
+      "files": 50,
+      "lines": 10757,
+      "rawChars": 350781,
+      "rawTokens": 86781,
+      "rawSha256": "9c213dbaa203ed07",
+      "skeletonChars": 100754,
+      "skeletonTokens": 25088,
+      "reductionPct": 71.09044606538298,
+      "costSavedUsd": 0.1542325,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          5546.862400000002,
-          5601.2664,
-          5520.8874,
-          5605.463099999994,
-          5715.113900000004
+          12565.735400000005,
+          18975.980599999995,
+          11685.233500000002,
+          15775.247300000003,
+          13203.731100000005
         ],
-        "medianMs": 5601.2664,
-        "medianPerFileMs": 116.69305000000001
+        "medianMs": 13203.731100000005,
+        "medianPerFileMs": 264.0746220000001
       },
       "parseFailures": 0,
       "skeletonStable": true
@@ -83,22 +83,22 @@
       "rawChars": 526924,
       "rawTokens": 127823,
       "rawSha256": "fb7fe482553fb130",
-      "skeletonChars": 205008,
-      "skeletonTokens": 50879,
-      "reductionPct": 60.195739420917995,
-      "costSavedUsd": 0.19236,
+      "skeletonChars": 198307,
+      "skeletonTokens": 49298,
+      "reductionPct": 61.43260602551967,
+      "costSavedUsd": 0.1963125,
       "latency": {
         "warmupRuns": 1,
         "timedRuns": 5,
         "runsMs": [
-          9987.561599999994,
-          10320.9326,
-          10161.386700000003,
-          10534.678800000009,
-          10220.843999999997
+          39687.239,
+          24823.237400000013,
+          18423.9455,
+          19627.946999999986,
+          18213.63459999999
         ],
-        "medianMs": 10220.843999999997,
-        "medianPerFileMs": 92.91676363636361
+        "medianMs": 19627.946999999986,
+        "medianPerFileMs": 178.43588181818168
       },
       "parseFailures": 0,
       "skeletonStable": true

@@ -39,7 +39,7 @@ export type Clock = () => number;
 
 /** Load key=value lines from a file into a cache. */
 // src/ttl-cache.ts:38-48
-export function loadFromFile(path: string, cache: import("<project>/src/ttl-cache").TtlCache, now: number): number {
+export function loadFromFile(path: string, cache: TtlCache, now: number): number {
   /* trimmed */
 }
 

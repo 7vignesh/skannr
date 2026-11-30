@@ -59,20 +59,20 @@ The routing block tells agents to read files under about 120 lines directly, and
 
 | Target | Files | Lines | Raw tokens | Skeleton tokens | Token reduction | Input cost saved per query* | Median skeleton time (ms) | Per file (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,950 | 67.6% | $0.0311 | 2,015 | 112 |
-| skannr `src` (medium) | 48 | 9,144 | 69,284 | 20,346 | 70.6% | $0.1223 | 5,601 | 117 |
-| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 50,879 | 60.2% | $0.1924 | 10,221 | 93 |
+| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,812 | 68.4% | $0.0314 | 3,732 | 207 |
+| skannr `src` (medium) | 50 | 10,757 | 86,781 | 25,088 | 71.1% | $0.1542 | 13,204 | 264 |
+| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,298 | 61.4% | $0.1963 | 19,628 | 178 |
 
 \* Assumed reference rate of $2.50 per 1M input tokens, applied to the measured token counts. It is not a measured price.
 
 Tokens: o200k_base (gpt-tokenizer). Time: median of the timed runs for building every skeleton in the target, including reading the files.
 
-Measured at skannr commit `c5a0edb` on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
+Measured at skannr `a018a76` plus the fix for [#28](https://github.com/7vignesh/skannr/issues/28) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
 
 How to read it:
 
-- **Token counts are exact for `o200k_base`** and were identical in all three runs. Other models tokenize differently.
-- **Times are not stable on this machine.** I ran the same code three times. Median skeleton time for skannr `src/guard` (small): 2,036, 2,290, 2,015 ms. For skannr `src` (medium): 18,346, 16,571, 5,601 ms. For trpc/trpc `packages/server/src` @8405090 (large): 32,699, 9,848, 10,221 ms. The table above is the third and last run, not a selection; it was the fastest of the three for two of the three targets. The first run called the script with `npx tsx`, the others with `npm run bench:tokens`. When I checked after the second run the laptop was on battery (34%) with several other programs open, and I did not control for that, so treat the times as rough.
+- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same 50 files of `src` give 25,136 skeleton tokens from a 48-character and from a 149-character path. On tRPC, which did not change, the fix alone took the skeletons from 50,879 to 49,298 tokens (3.1% fewer). `src` itself grew from 48 to 50 files between the two measurements, so its row is not comparable with older numbers. Other models tokenize differently.
+- **Times are not stable on this machine, and this run was slow.** The five timed runs for tRPC were 39,687, 24,823, 18,424, 19,628 and 18,214 ms; an earlier run of the code before this fix gave 10,221 ms. The fix does not add work (it passes the declaration node to the same type lookup), so treat the change in time as noise on a laptop that was not controlled, not as a result. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
 - **The dollar column is an assumption applied to measured tokens.** It is what the token difference would cost at the stated reference rate if you sent the whole directory raw instead of as skeletons. No model was called.
 - **This is a different measurement from [Performance](#performance).** The table compresses every file in a directory and does no ranking. The `skannr benchmark` command (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)) asks a question and returns the 10 best-matching files as skeletons, so its reduction against the whole module also includes the effect of leaving files out. Neither replaces the other.
 - **Only TypeScript was measured**, on three directories, on one machine.

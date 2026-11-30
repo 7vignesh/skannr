@@ -154,8 +154,9 @@ function countTokens(text: string): number`}
       <p>
         <C>buildSkeletonForFile</C> never throws. If the file cannot be read it returns a skeleton that is the comment{' '}
         <C>/* Failed to parse file: ENOENT: no such file or directory, ... */</C>. <C>rootDir</C> is optional. The header
-        reads <C>/* Skeleton of a.ts */</C> either way. Types inferred from imports can still print your absolute path
-        inside <C>import(&quot;...&quot;)</C> (<a href={ISSUE + '28'}>#28</a>), so check a skeleton before you publish it.
+        reads <C>/* Skeleton of a.ts */</C> either way. Types are printed as the source names them, without the{' '}
+        <C>import(&quot;&lt;absolute path&gt;&quot;)</C> wrapper older versions added (<a href={ISSUE + '28'}>#28</a>), so the
+        skeleton does not depend on where the project is checked out.
       </p>
       <p>
         <C>countTokens</C> is a heuristic, not a model tokenizer. It splits on whitespace and punctuation and counts the
