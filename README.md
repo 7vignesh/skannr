@@ -109,7 +109,22 @@ skannr skeleton src/auth/session.ts --json
 skannr skeleton src/auth/session.ts --no-cache
 ```
 
-Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<adapter version>.json`. Every call hashes the file, so an edit or a skeleton-format change (new adapter version) is a cache miss automatically. Nothing needs to be kept in sync, and no git hooks are involved. Old entries are not pruned automatically; `skannr cache clear` removes them.
+Skeletons are stored per file in `.skannr/cache/<sha256 of path and content>+<adapter version>.json`. Every call hashes the file, so an edit or a skeleton-format change (new adapter version) is a cache miss automatically. Nothing needs to be kept in sync for correctness. Old entries are not pruned automatically; `skannr cache clear` removes them.
+
+### Keep the cache warm from git (opt-in)
+
+```bash
+skannr hooks install          # add skannr to post-commit and post-checkout
+skannr hooks uninstall        # remove it again
+skannr hooks refresh --from HEAD~1 --to HEAD   # what the hooks run; usable by hand
+```
+
+A stale cache is never served, but the first skeleton request after a commit or branch switch pays a cold build for each changed file. With the hooks installed, git starts `skannr hooks refresh` in the background after each commit and branch checkout. The refresh re-skeletonizes only the files that changed between the two revisions, so those requests are cache hits. A file checkout (`git checkout -- file`) does nothing.
+
+- **It never blocks or fails git.** The refresh runs detached and its output is discarded. If the skannr that installed the hook is gone, the hook falls back to `npx --no-install skannr`, and if that fails too, the commit or checkout is unaffected.
+- **Existing hooks are kept.** The block goes between `# >>> skannr-cache-hooks start >>>` and `# <<< skannr-cache-hooks end <<<`, right after the shebang so an `exit` later in your hook cannot skip it. `uninstall` restores your file byte for byte, and deletes it only if nothing else was in it.
+- **It finds the hooks directory git uses** (`git rev-parse --git-path hooks`), so `core.hooksPath`, worktrees and submodules work.
+- `install` adds `.skannr/cache` to `.gitignore` if nothing there already covers it. `skannr init` does not install these hooks.
 
 ### Risk analysis
 
