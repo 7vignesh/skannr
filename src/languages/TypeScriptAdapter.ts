@@ -2,10 +2,11 @@ import { Project, SourceFile } from 'ts-morph';
 import * as path from 'path';
 import type { SymbolLineRange } from '../types';
 import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
+import { declaredType, returnType } from './type-text';
 
 export class TypeScriptAdapter implements LanguageAdapter {
   name = 'typescript';
-  version = 'ts-2';
+  version = 'ts-3';
   extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
 
   canHandle(filePath: string): boolean {
@@ -270,7 +271,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
     for (const prop of properties) {
       const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
       const propName = prop.getName();
-      const propType = prop.getType().getText(prop);
+      const propType = declaredType(prop);
       const propLine = propModifiers
         ? `  ${propModifiers} ${propName}: ${propType};`
         : `  ${propName}: ${propType};`;
@@ -318,15 +319,15 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const modifiers = method.getModifiers().map((m: any) => m.getText()).join(' ');
     const params = method.getParameters().map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     }).join(', ');
 
-    const returnType = method.getReturnType().getText(method);
+    const returnTypeText = returnType(method);
 
     let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
-    signature += `(${params}): ${returnType} {`;
+    signature += `(${params}): ${returnTypeText} {`;
     lines.push(signature);
     lines.push('    /* trimmed */');
     lines.push('  }');
@@ -357,7 +358,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const params = ctor.getParameters().map((p: any) => {
       const pModifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       const paramStr = `${pName}${optional}: ${pType}`;
       return pModifiers ? `${pModifiers} ${paramStr}` : paramStr;
@@ -392,15 +393,15 @@ export class TypeScriptAdapter implements LanguageAdapter {
     const modifiers = func.getModifiers().map((m: any) => m.getText()).join(' ');
     const params = func.getParameters().map((p: any) => {
       const pName = p.getName();
-      const pType = p.getType().getText(p);
+      const pType = declaredType(p);
       const optional = p.isOptional() ? '?' : '';
       return `${pName}${optional}: ${pType}`;
     }).join(', ');
 
-    const returnType = func.getReturnType().getText(func);
+    const returnTypeText = returnType(func);
 
     let signature = modifiers ? `${modifiers} function` : 'function';
-    signature += ` ${name}(${params}): ${returnType} {`;
+    signature += ` ${name}(${params}): ${returnTypeText} {`;
     lines.push(signature);
     lines.push('  /* trimmed */');
     lines.push('}');
@@ -431,7 +432,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
       this.recordRange(lineRanges, `${declarationKind} ${name}`, ds, de);
       lines.push(this.annotatedLine(filePath, rootDir, ds, de, 0));
 
-      const type = decl.getType().getText(decl);
+      const type = declaredType(decl);
       const initializer = decl.getInitializer();
 
       let value = '';

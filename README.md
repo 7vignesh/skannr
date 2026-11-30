@@ -59,20 +59,20 @@ The routing block tells agents to read files under about 120 lines directly, and
 
 | Target | Files | Lines | Raw tokens | Skeleton tokens | Token reduction | Input cost saved per query* | Median skeleton time (ms) | Per file (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,812 | 68.4% | $0.0314 | 3,732 | 207 |
-| skannr `src` (medium) | 50 | 10,757 | 86,781 | 25,088 | 71.1% | $0.1542 | 13,204 | 264 |
-| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,298 | 61.4% | $0.1963 | 19,628 | 178 |
+| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,826 | 68.3% | $0.0314 | 3,330 | 185 |
+| skannr `src` (medium) | 51 | 10,850 | 87,655 | 25,598 | 70.8% | $0.1551 | 7,458 | 146 |
+| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,656 | 61.2% | $0.1954 | 24,080 | 219 |
 
 \* Assumed reference rate of $2.50 per 1M input tokens, applied to the measured token counts. It is not a measured price.
 
 Tokens: o200k_base (gpt-tokenizer). Time: median of the timed runs for building every skeleton in the target, including reading the files.
 
-Measured at skannr `a018a76` plus the fix for [#28](https://github.com/7vignesh/skannr/issues/28) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
+Measured at skannr `aac5b28` plus the fix for [#29](https://github.com/7vignesh/skannr/issues/29) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
 
 How to read it:
 
-- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same 50 files of `src` give 25,136 skeleton tokens from a 48-character and from a 149-character path. On tRPC, which did not change, the fix alone took the skeletons from 50,879 to 49,298 tokens (3.1% fewer). `src` itself grew from 48 to 50 files between the two measurements, so its row is not comparable with older numbers. Other models tokenize differently.
-- **Times are not stable on this machine, and this run was slow.** The five timed runs for tRPC were 39,687, 24,823, 18,424, 19,628 and 18,214 ms; an earlier run of the code before this fix gave 10,221 ms. The fix does not add work (it passes the declaration node to the same type lookup), so treat the change in time as noise on a laptop that was not controlled, not as a result. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
+- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same files give the same skeleton from a 48- and a 149-character path. On tRPC, which did not change, that fix took the skeletons from 50,879 to 49,298 tokens. Printing written types as written ([#29](https://github.com/7vignesh/skannr/issues/29)) then added 0.7%, to 49,656: an annotation such as `AnalyzeOptions & { skipCache?: boolean }` is copied instead of collapsing to `any`. `src` itself grows as this repository does (51 files here), so its row is not comparable with older numbers. Other models tokenize differently.
+- **Times are not stable on this machine.** The five timed runs for tRPC were 18,999, 24,499, 24,284, 24,080 and 21,927 ms here, and 10,221 ms in an earlier run of older code. Neither fix adds per-file work, so treat changes in time between runs as noise on a laptop that was not controlled. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
 - **The dollar column is an assumption applied to measured tokens.** It is what the token difference would cost at the stated reference rate if you sent the whole directory raw instead of as skeletons. No model was called.
 - **This is a different measurement from [Performance](#performance).** The table compresses every file in a directory and does no ranking. The `skannr benchmark` command (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)) asks a question and returns the 10 best-matching files as skeletons, so its reduction against the whole module also includes the effect of leaving files out. Neither replaces the other.
 - **Only TypeScript was measured**, on three directories, on one machine.
@@ -84,7 +84,7 @@ Whether a model answers as well from skeletons as from the full source is not me
 When raw files are the better choice:
 
 - You need to know what a function does, not what it is called. Skeletons replace function and method bodies, and most variable initializers, with a placeholder, so logic, error handling and exact constants are gone.
-- You need exact types. In this repository's own skeletons some parameters come out as `any` where the source has a named type (`analyzeProject`'s `options` is one).
+- You need exact types for values with no written annotation. Skeletons copy written annotations exactly, but where the source wrote none and the value comes from an imported function (`z.object(...)`, `path.join(...)`), the type prints as `any`, because each skeleton is built from one file and imports do not resolve.
 - The files are small. Each skeleton adds a header and a comment with source line numbers per declaration, so little is saved, and in one scenario of the ranking benchmark the skeletons were larger than the raw files (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)).
 - Skeleton building is not free: the times above are seconds to tens of seconds for the directories measured. Repeated queries are served from a cache (see [Performance](#performance)).
 

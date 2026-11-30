@@ -48,7 +48,7 @@ export default function AstSkeletonCompression() {
 
       <h2>How much it saves, honestly</h2>
       <p>
-        For the file above, the displayed source is 344 tokens and the displayed skeleton is 285, which is 17.2% smaller
+        For the file above, the displayed source is 344 tokens and the displayed skeleton is 291, which is 15.4% smaller
         (<C>o200k_base</C>, counted on exactly the text shown). A short file with short bodies saves little because the
         skeleton adds a header and a comment per declaration. The saving grows when functions are long.
       </p>
@@ -57,17 +57,14 @@ export default function AstSkeletonCompression() {
         in one ranking test they were 4.3% <em>larger</em>. See <a href="/docs/benchmarks">Token &amp; Latency Benchmarks</a>.
       </p>
 
-      <Callout tone="warn" title="Three defects you can see in the skeleton above">
+      <Callout title="What the skeleton above keeps and what it drops">
         <p>
-          <strong>A named type became <C>any</C>.</strong> The source says{' '}
-          <C>private entries = new Map&lt;string, CacheEntry&gt;()</C>. The skeleton says <C>private entries: any</C>. Types
-          without a written annotation, and some with one, come out as <C>any</C> (
-          <a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
-        </p>
-        <p>
-          <strong><C>| undefined</C> was dropped.</strong> <C>get</C> returns <C>string | undefined</C> in the source and{' '}
-          <C>string</C> in the skeleton. An agent reading only the skeleton would believe <C>get</C> never returns nothing
-          (<a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
+          <strong>Types are printed as the source wrote them.</strong> <C>get</C> returns <C>string | undefined</C> in
+          both, so an agent reading only the skeleton knows it can return nothing. Where the source wrote no type, Skannr
+          asks the type checker, and for <C>private entries = new Map&lt;string, CacheEntry&gt;()</C> it prints the
+          class being constructed, <C>Map&lt;string, CacheEntry&gt;</C>. Versions before the fix for{' '}
+          <a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a> printed <C>any</C> there and dropped the{' '}
+          <C>| undefined</C>.
         </p>
         <p>
           <strong>The logic of <C>loadFromFile</C> is gone,</strong> as intended. You can see that it takes a path, a cache
