@@ -33,11 +33,11 @@ export default function AgentWorkflows() {
       </p>
       <Callout tone="warn" title="Three things to know before you connect an agent">
         <p>
-          <strong><C>scan_codebase</C> uses the slower ranker.</strong> It always uses the enhanced ranker. On a directory
-          of a hundred files that is tens of seconds for the first call (see{' '}
-          <a href="/docs/relevance-ranking">Relevance File Ranking</a>, and{' '}
-          <a href="https://github.com/7vignesh/skannr/issues/30">issue #30</a>). Pass <C>modules</C> to narrow the scan.
-          Agents have timeouts. The two file tools are fast once a file is cached.
+          <strong><C>scan_codebase</C> uses the enhanced ranker.</strong> A cold call over tRPC&apos;s{' '}
+          <C>packages/server</C> (112 files) takes about 2.5 s; over 300 to 500 files, ranking alone takes 2 to 7 s. Before
+          the fix for <a href="https://github.com/7vignesh/skannr/issues/30">issue #30</a> those were tens of seconds to
+          several minutes (see <a href="/docs/relevance-ranking">Relevance File Ranking</a>). Pass <C>modules</C> to
+          narrow the scan. The two file tools are fast once a file is cached.
         </p>
         <p>
           <strong><C>root</C> must be an absolute path.</strong> The tool descriptions say so and there is no default.

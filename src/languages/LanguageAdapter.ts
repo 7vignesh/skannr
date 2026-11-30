@@ -6,6 +6,9 @@ export interface Symbol {
   line: number;
 }
 
+/** Alias of `Symbol` for new code: the name `Symbol` shadows the global and trips `@typescript-eslint/ban-types`. */
+export type CodeSymbol = Symbol;
+
 export interface SkeletonResult {
   skeleton: string;
   lineRanges?: SymbolLineRange[];
@@ -28,4 +31,6 @@ export interface LanguageAdapter {
   generateSkeleton(content: string, filePath: string, rootDir?: string): SkeletonResult;
   extractSymbols(content: string): Symbol[];
   extractImports(content: string): string[];
+  /** Optional: symbols and imports from a single parse, when cheaper than calling both. */
+  extractSymbolsAndImports?(content: string): { symbols: CodeSymbol[]; imports: string[] };
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-29T21:44:12.270Z",
+  "generatedAt": "2026-11-30T13:05:27.531Z",
   "tokenizer": {
     "package": "gpt-tokenizer",
     "version": "4.1.2",
@@ -11,9 +11,18 @@
   "model": "none (scripted)",
   "timing": {
     "rawMs": 1.8,
-    "skannrColdMs": 2652.1,
-    "skannrWarmMs": 11.1,
+    "skannrColdMs": 159.8,
+    "skannrWarmMs": 11.2,
     "runs": 5
+  },
+  "baseline": {
+    "label": "v0.3.0",
+    "timing": {
+      "rawMs": 1.8,
+      "skannrColdMs": 2652.1,
+      "skannrWarmMs": 11.1,
+      "runs": 5
+    }
   },
   "results": [
     {
@@ -41,7 +50,7 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/index.ts",
-            "tokens": 635
+            "tokens": 655
           },
           {
             "tool": "read_symbol_range",
@@ -55,7 +64,7 @@
             "tokens": 200
           }
         ],
-        "tokens": 1934,
+        "tokens": 1954,
         "evidenceCovered": 3,
         "evidenceTotal": 3
       },
@@ -69,7 +78,7 @@
           {
             "tool": "Read",
             "file": "src/cli.ts",
-            "tokens": 6533
+            "tokens": 6556
           },
           {
             "tool": "Read",
@@ -82,7 +91,7 @@
             "tokens": 1436
           }
         ],
-        "tokens": 9336,
+        "tokens": 9359,
         "evidenceCovered": 4,
         "evidenceTotal": 4
       },
@@ -91,7 +100,7 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/cli.ts",
-            "tokens": 1204
+            "tokens": 1149
           },
           {
             "tool": "read_symbol_range",
@@ -102,7 +111,7 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/guard/index.ts",
-            "tokens": 690
+            "tokens": 675
           },
           {
             "tool": "read_symbol_range",
@@ -113,10 +122,10 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/guard/review-runner.ts",
-            "tokens": 770
+            "tokens": 753
           }
         ],
-        "tokens": 3892,
+        "tokens": 3805,
         "evidenceCovered": 4,
         "evidenceTotal": 4
       },
@@ -130,10 +139,10 @@
           {
             "tool": "Read",
             "file": "src/languages/LanguageAdapter.ts",
-            "tokens": 220
+            "tokens": 260
           }
         ],
-        "tokens": 220,
+        "tokens": 260,
         "evidenceCovered": 6,
         "evidenceTotal": 6
       },
@@ -142,10 +151,10 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/languages/LanguageAdapter.ts",
-            "tokens": 499
+            "tokens": 545
           }
         ],
-        "tokens": 499,
+        "tokens": 545,
         "evidenceCovered": 6,
         "evidenceTotal": 6
       },
@@ -159,10 +168,10 @@
           {
             "tool": "Read",
             "file": "src/languages/TypeScriptAdapter.ts",
-            "tokens": 3422
+            "tokens": 4297
           }
         ],
-        "tokens": 3422,
+        "tokens": 4297,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },
@@ -171,16 +180,16 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/languages/TypeScriptAdapter.ts",
-            "tokens": 1325
+            "tokens": 1892
           },
           {
             "tool": "read_symbol_range",
             "file": "src/languages/TypeScriptAdapter.ts",
             "symbol": "TypeScriptAdapter.processFunction",
-            "tokens": 429
+            "tokens": 422
           }
         ],
-        "tokens": 1754,
+        "tokens": 2314,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },
@@ -194,10 +203,10 @@
           {
             "tool": "Read",
             "file": "src/languages/TypeScriptAdapter.ts",
-            "tokens": 3422
+            "tokens": 4297
           }
         ],
-        "tokens": 3422,
+        "tokens": 4297,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },
@@ -206,16 +215,16 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/languages/TypeScriptAdapter.ts",
-            "tokens": 1325
+            "tokens": 1892
           },
           {
             "tool": "read_symbol_range",
             "file": "src/languages/TypeScriptAdapter.ts",
             "symbol": "TypeScriptAdapter.processVariableStatement",
-            "tokens": 474
+            "tokens": 471
           }
         ],
-        "tokens": 1799,
+        "tokens": 2363,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },
@@ -276,7 +285,7 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/languages/registry.ts",
-            "tokens": 657
+            "tokens": 663
           },
           {
             "tool": "read_symbol_range",
@@ -291,7 +300,7 @@
             "tokens": 106
           }
         ],
-        "tokens": 829,
+        "tokens": 835,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },
@@ -317,7 +326,7 @@
           {
             "tool": "get_file_skeleton",
             "file": "src/guard/review-runner.ts",
-            "tokens": 770
+            "tokens": 753
           },
           {
             "tool": "read_symbol_range",
@@ -326,7 +335,7 @@
             "tokens": 102
           }
         ],
-        "tokens": 872,
+        "tokens": 855,
         "evidenceCovered": 2,
         "evidenceTotal": 2
       },

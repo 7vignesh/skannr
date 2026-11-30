@@ -1,0 +1,302 @@
+[
+  {
+    "fixture": "nest",
+    "moduleKey": "packages/core",
+    "query": "dependency injection and module resolution",
+    "limit": 10,
+    "files": 325,
+    "ms": 148353,
+    "ranked": [
+      [
+        "packages/core/injector/injector.ts",
+        0.9035355067
+      ],
+      [
+        "packages/core/errors/messages.ts",
+        0.8473133654
+      ],
+      [
+        "packages/core/test/errors/test/messages.spec.ts",
+        0.6134858004
+      ],
+      [
+        "packages/core/test/injector/injector.spec.ts",
+        0.5391428743
+      ],
+      [
+        "packages/core/test/injector/module-ref.spec.ts",
+        0.4913742559
+      ],
+      [
+        "packages/core/injector/instance-wrapper.ts",
+        0.4820775163
+      ],
+      [
+        "packages/core/middleware/middleware-module.ts",
+        0.4599707578
+      ],
+      [
+        "packages/core/injector/module-ref.ts",
+        0.4587912998
+      ],
+      [
+        "packages/core/injector/module.ts",
+        0.4417021435
+      ],
+      [
+        "packages/core/injector/lazy-module-loader/lazy-module-loader.ts",
+        0.4171303737
+      ]
+    ]
+  },
+  {
+    "fixture": "nest",
+    "moduleKey": "packages/common",
+    "query": "exception handling and http errors",
+    "limit": 10,
+    "files": 300,
+    "ms": 134798,
+    "ranked": [
+      [
+        "packages/common/exceptions/http.exception.ts",
+        0.8726103291
+      ],
+      [
+        "packages/common/interfaces/http/http-server.interface.ts",
+        0.8549638284
+      ],
+      [
+        "packages/common/exceptions/http-version-not-supported.exception.ts",
+        0.6661474928
+      ],
+      [
+        "packages/common/test/exceptions/http.exception.spec.ts",
+        0.6406033598
+      ],
+      [
+        "packages/common/pipes/validation.pipe.ts",
+        0.5901091938
+      ],
+      [
+        "packages/common/exceptions/im-a-teapot.exception.ts",
+        0.5842772017
+      ],
+      [
+        "packages/common/exceptions/bad-gateway.exception.ts",
+        0.5678889415
+      ],
+      [
+        "packages/common/exceptions/bad-request.exception.ts",
+        0.5678889415
+      ],
+      [
+        "packages/common/exceptions/conflict.exception.ts",
+        0.5678889415
+      ],
+      [
+        "packages/common/exceptions/forbidden.exception.ts",
+        0.5678889415
+      ]
+    ]
+  },
+  {
+    "fixture": "trpc",
+    "moduleKey": "packages/server",
+    "query": "router procedure and middleware",
+    "limit": 10,
+    "files": 112,
+    "ms": 48794,
+    "ranked": [
+      [
+        "packages/server/src/unstable-core-do-not-import/router.ts",
+        0.8399636021
+      ],
+      [
+        "packages/server/src/unstable-core-do-not-import/procedureBuilder.ts",
+        0.7371313668
+      ],
+      [
+        "packages/server/src/unstable-core-do-not-import/middleware.ts",
+        0.661574473
+      ],
+      [
+        "packages/server/src/unstable-core-do-not-import/procedure.ts",
+        0.6292720506
+      ],
+      [
+        "packages/server/src/unstable-core-do-not-import/http/types.ts",
+        0.575242043
+      ],
+      [
+        "packages/server/src/unstable-core-do-not-import/initTRPC.ts",
+        0.5525968001
+      ],
+      [
+        "packages/server/src/@trpc/server/index.ts",
+        0.5329847749
+      ],
+      [
+        "packages/server/src/adapters/standalone.ts",
+        0.5289983285
+      ],
+      [
+        "packages/server/src/adapters/ws.ts",
+        0.5280400752
+      ],
+      [
+        "packages/server/src/adapters/node-http/types.ts",
+        0.4988163414
+      ]
+    ]
+  },
+  {
+    "fixture": "trpc",
+    "moduleKey": "packages/client",
+    "query": "http link batching",
+    "limit": 10,
+    "files": 57,
+    "ms": 23959,
+    "ranked": [
+      [
+        "packages/client/src/links/httpBatchStreamLink.ts",
+        0.7175
+      ],
+      [
+        "packages/client/src/links/internals/httpUtils.ts",
+        0.6190921794
+      ],
+      [
+        "packages/client/src/links/httpLink.ts",
+        0.6021797454
+      ],
+      [
+        "packages/client/src/links/httpSubscriptionLink.ts",
+        0.5864997348
+      ],
+      [
+        "packages/client/src/links/httpAbortCleanup.test.ts",
+        0.5315098608
+      ],
+      [
+        "packages/client/src/links/httpBatchLink.ts",
+        0.5211738165
+      ],
+      [
+        "packages/client/src/links/types.ts",
+        0.5211482028
+      ],
+      [
+        "packages/client/src/links/localLink.ts",
+        0.5198830855
+      ],
+      [
+        "packages/client/src/links/HTTPBatchLinkOptions.ts",
+        0.4682784635
+      ],
+      [
+        "packages/client/src/links/wsLink/wsLink.ts",
+        0.4437555453
+      ]
+    ]
+  },
+  {
+    "fixture": "typeorm",
+    "moduleKey": "packages/typeorm/src",
+    "query": "query builder and SQL generation",
+    "limit": 10,
+    "files": 501,
+    "ms": 226911,
+    "ranked": [
+      [
+        "packages/typeorm/src/query-builder/QueryBuilder.ts",
+        0.9032045578
+      ],
+      [
+        "packages/typeorm/src/query-builder/SelectQueryBuilder.ts",
+        0.8973078207
+      ],
+      [
+        "packages/typeorm/src/driver/mysql/MysqlQueryRunner.ts",
+        0.8966192889
+      ],
+      [
+        "packages/typeorm/src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
+        0.8905756017
+      ],
+      [
+        "packages/typeorm/src/query-builder/UpdateQueryBuilder.ts",
+        0.8703413429
+      ],
+      [
+        "packages/typeorm/src/driver/sqlserver/SqlServerQueryRunner.ts",
+        0.8656840678
+      ],
+      [
+        "packages/typeorm/src/query-builder/SoftDeleteQueryBuilder.ts",
+        0.8578456163
+      ],
+      [
+        "packages/typeorm/src/query-builder/InsertQueryBuilder.ts",
+        0.8516833753
+      ],
+      [
+        "packages/typeorm/src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+        0.8472607773
+      ],
+      [
+        "packages/typeorm/src/query-builder/DeleteQueryBuilder.ts",
+        0.8202774413
+      ]
+    ]
+  },
+  {
+    "fixture": "typeorm",
+    "moduleKey": "packages/typeorm/src/driver",
+    "query": "database connection management",
+    "limit": 10,
+    "files": 90,
+    "ms": 43535,
+    "ranked": [
+      [
+        "packages/typeorm/src/driver/mongodb/typings.ts",
+        0.7651756065
+      ],
+      [
+        "packages/typeorm/src/driver/sqlserver/SqlServerConnectionCredentialsOptions.ts",
+        0.4874099106
+      ],
+      [
+        "packages/typeorm/src/driver/Driver.ts",
+        0.4829991136
+      ],
+      [
+        "packages/typeorm/src/driver/sap/SapConnectionCredentialsOptions.ts",
+        0.4621680679
+      ],
+      [
+        "packages/typeorm/src/driver/mysql/MysqlConnectionCredentialsOptions.ts",
+        0.4572736966
+      ],
+      [
+        "packages/typeorm/src/driver/oracle/OracleConnectionCredentialsOptions.ts",
+        0.4561148643
+      ],
+      [
+        "packages/typeorm/src/driver/postgres/PostgresConnectionCredentialsOptions.ts",
+        0.4272069672
+      ],
+      [
+        "packages/typeorm/src/driver/aurora-mysql/AuroraMysqlConnectionCredentialsOptions.ts",
+        0.425531458
+      ],
+      [
+        "packages/typeorm/src/driver/mysql/MysqlDriver.ts",
+        0.4202691162
+      ],
+      [
+        "packages/typeorm/src/driver/postgres/PostgresDriver.ts",
+        0.4146089334
+      ]
+    ]
+  }
+]

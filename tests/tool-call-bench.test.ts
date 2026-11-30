@@ -8,10 +8,12 @@ import * as path from 'path';
 
 import {
   lineOf,
+  loadBaseline,
   mcpText,
   parseArgs,
   realTools,
   renderMarkdown,
+  renderTimingComparison,
   runQuestion,
   runRaw,
   runSkannr,
@@ -85,8 +87,31 @@ describe('helpers', () => {
   it('parseArgs', () => {
     expect(parseArgs([])).toEqual({ runs: 5, help: false });
     expect(parseArgs(['--runs', '3'])).toEqual({ runs: 3, help: false });
+    expect(parseArgs(['--baseline', 'old.json', '--baseline-label', 'v0.3.0'])).toEqual({
+      runs: 5,
+      help: false,
+      baseline: 'old.json',
+      baselineLabel: 'v0.3.0',
+    });
     expect(() => parseArgs(['--runs', '0'])).toThrow(/positive integer/);
+    expect(() => parseArgs(['--baseline'])).toThrow(/needs a value/);
     expect(() => parseArgs(['--x'])).toThrow(/Unknown/);
+  });
+
+  it('renders a before/after timing table and loads a baseline file', () => {
+    const md = renderTimingComparison(
+      { label: 'v0.3.0', timing: { rawMs: 2, skannrColdMs: 2652.1, skannrWarmMs: 11.1, runs: 5 } },
+      { rawMs: 2, skannrColdMs: 154.3, skannrWarmMs: 12.9, runs: 5 },
+    );
+    expect(md).toContain('| skannr, cold | 2652.1 | 154.3 | 17.2x |');
+    expect(md).toContain('| skannr, warm (.skannr/cache) | 11.1 | 12.9 | 0.9x |');
+    const fs = require('fs') as typeof import('fs');
+    const os = require('os') as typeof import('os');
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-bl-')), 'b.json');
+    fs.writeFileSync(file, JSON.stringify({ generatedAt: '2026-11-29T00:00:00Z', timing: { rawMs: 1, skannrColdMs: 2, skannrWarmMs: 3, runs: 5 } }));
+    expect(loadBaseline(file)).toEqual({ label: 'baseline (2026-11-29)', timing: { rawMs: 1, skannrColdMs: 2, skannrWarmMs: 3, runs: 5 } });
+    fs.writeFileSync(file, '{}');
+    expect(() => loadBaseline(file)).toThrow(/no timing block/);
   });
 });
 

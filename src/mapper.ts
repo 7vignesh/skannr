@@ -34,6 +34,17 @@ export interface SymbolMapping {
 }
 
 /**
+ * One project reused by every mapping build. As in TypeScriptAdapter, building
+ * the type checker the first time is the expensive part (#30); each file is
+ * removed again afterwards so it is always alone in the project. Unlike the
+ * plain skeleton, this project reads the real file system, so types from
+ * node_modules resolve (13 of 888 positions in src/ print more precisely, e.g.
+ * Command instead of any). Each file still costs ~200 ms there, because the
+ * checker re-reads the package typings a file imports.
+ */
+let mappingProject: Project | undefined;
+
+/**
  * Build skeleton with symbol mapping for on-demand retrieval
  */
 export function buildSkeletonWithMapping(
@@ -41,17 +52,18 @@ export function buildSkeletonWithMapping(
   rootPath: string
 ): { skeleton: string; symbols: SymbolLocation[]; lineRanges: SymbolLineRange[] } {
   const symbols: SymbolLocation[] = [];
-  
-  try {
-    const project = new Project({
-      skipAddingFilesFromTsConfig: true,
-      compilerOptions: {
-        allowJs: true,
-        checkJs: false,
-      },
-    });
+  mappingProject ??= new Project({
+    skipAddingFilesFromTsConfig: true,
+    compilerOptions: {
+      allowJs: true,
+      checkJs: false,
+    },
+  });
+  const project = mappingProject;
+  let sourceFile: SourceFile | undefined;
 
-    const sourceFile = project.addSourceFileAtPath(filePath);
+  try {
+    sourceFile = project.addSourceFileAtPath(filePath);
     const skeleton = generateSkeletonWithMapping(sourceFile, filePath, symbols, rootPath);
     const lineRanges: SymbolLineRange[] = symbols.map((s) => ({
       symbol: s.symbolId,
@@ -66,6 +78,8 @@ export function buildSkeletonWithMapping(
       symbols: [],
       lineRanges: [],
     };
+  } finally {
+    if (sourceFile && !sourceFile.wasForgotten()) project.removeSourceFile(sourceFile);
   }
 }
 

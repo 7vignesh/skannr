@@ -1,8 +1,59 @@
-import { Project, SourceFile } from 'ts-morph';
+import { Node, Project, SourceFile, SyntaxKind } from 'ts-morph';
+import type { BindingName } from 'ts-morph';
 import * as path from 'path';
 import type { SymbolLineRange } from '../types';
-import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
+import { CodeSymbol, LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
 import { declaredType, returnType } from './type-text';
+
+/** Names bound by a declaration's name: `a`, or every name inside `{ a, b: c }` / `[d, e]`. */
+function boundNames(name: BindingName): string[] {
+  if (Node.isIdentifier(name)) return [name.getText()];
+  const out: string[] = [];
+  for (const el of name.getElements()) {
+    if (Node.isBindingElement(el)) out.push(...boundNames(el.getNameNode()));
+  }
+  return out;
+}
+
+/**
+ * The names a module exports, read from the syntax tree.
+ *
+ * Same result as ts-morph's `getExportedDeclarations()` for every form it
+ * reports (declarations with `export`, `export { a, b as c }` with or without
+ * `from`, `export * as ns`, `export default`, `export import`), without
+ * building the type checker, which costs about 125 ms per file (#30). Two forms
+ * are left out on purpose, as the checker leaves them out: `export * from`
+ * (the names live in another file, which is not loaded) and `export =`.
+ */
+export function exportedNames(sourceFile: SourceFile): Set<string> {
+  const out = new Set<string>();
+  for (const st of sourceFile.getStatements()) {
+    if (Node.isExportDeclaration(st)) {
+      const named = st.getNamedExports();
+      for (const n of named) out.add((n.getAliasNode() ?? n.getNameNode()).getText());
+      const ns = st.getNamespaceExport();
+      if (named.length === 0 && ns) out.add(ns.getName());
+      continue;
+    }
+    if (Node.isExportAssignment(st)) {
+      if (!st.isExportEquals()) out.add('default');
+      continue;
+    }
+    if (!Node.isModifierable(st) || !st.hasModifier(SyntaxKind.ExportKeyword)) continue;
+    if (st.hasModifier(SyntaxKind.DefaultKeyword)) {
+      out.add('default');
+      continue;
+    }
+    if (Node.isVariableStatement(st)) {
+      for (const d of st.getDeclarations()) for (const n of boundNames(d.getNameNode())) out.add(n);
+      continue;
+    }
+    const named = st as unknown as { getName?: () => string | undefined };
+    const name = typeof named.getName === 'function' ? named.getName() : undefined;
+    if (name) out.add(name);
+  }
+  return out;
+}
 
 export class TypeScriptAdapter implements LanguageAdapter {
   name = 'typescript';
@@ -15,8 +66,14 @@ export class TypeScriptAdapter implements LanguageAdapter {
   }
 
   generateSkeleton(content: string, filePath: string, rootDir?: string): SkeletonResult {
+    // One in-memory project is reused for every skeleton: building the type
+    // checker's view of the default lib costs ~125 ms the first time and almost
+    // nothing after (#30). The file is removed again afterwards, so it is always
+    // alone in the project and imports never resolve, exactly as with a fresh
+    // project per file; printed types are unchanged.
+    let sourceFile: SourceFile | undefined;
     try {
-      const sourceFile = this.createSourceFile(content, filePath);
+      sourceFile = this.skeletonProject.createSourceFile(filePath, content, { overwrite: true });
       const lineRanges: SymbolLineRange[] = [];
       const skeleton = this.generateSkeletonFromSourceFile(
         sourceFile,
@@ -31,66 +88,104 @@ export class TypeScriptAdapter implements LanguageAdapter {
         lineRanges: [],
         degraded: true,
       };
+    } finally {
+      if (sourceFile && !sourceFile.wasForgotten()) this.skeletonProject.removeSourceFile(sourceFile);
     }
   }
 
+  private readonly skeletonProject = new Project({
+    useInMemoryFileSystem: true,
+    skipAddingFilesFromTsConfig: true,
+    compilerOptions: {
+      allowJs: true,
+      checkJs: false,
+    },
+  });
+
   extractSymbols(content: string): Symbol[] {
     try {
-      const sourceFile = this.createSourceFile(content, 'memory.ts');
-      const symbols: Symbol[] = [];
-
-      for (const cls of sourceFile.getClasses()) {
-        symbols.push({
-          name: cls.getName() || 'Anonymous',
-          kind: 'class',
-          line: cls.getStartLineNumber(),
-        });
-      }
-
-      for (const func of sourceFile.getFunctions()) {
-        symbols.push({
-          name: func.getName() || 'anonymous',
-          kind: 'function',
-          line: func.getStartLineNumber(),
-        });
-      }
-
-      for (const iface of sourceFile.getInterfaces()) {
-        symbols.push({
-          name: iface.getName(),
-          kind: 'interface',
-          line: iface.getStartLineNumber(),
-        });
-      }
-
-      for (const typeAlias of sourceFile.getTypeAliases()) {
-        symbols.push({
-          name: typeAlias.getName(),
-          kind: 'type',
-          line: typeAlias.getStartLineNumber(),
-        });
-      }
-
-      for (const varStmt of sourceFile.getVariableStatements()) {
-        for (const decl of varStmt.getDeclarations()) {
-          symbols.push({
-            name: decl.getName(),
-            kind: 'variable',
-            line: decl.getStartLineNumber(),
-          });
-        }
-      }
-
-      const exported = new Set<string>();
-      sourceFile.getExportedDeclarations().forEach((_, name) => exported.add(name));
-      for (const name of exported) {
-        symbols.push({ name, kind: 'export', line: 1 });
-      }
-
-      return symbols;
+      return this.symbolsOf(this.createSourceFile(content, 'memory.ts'));
     } catch {
       return [];
     }
+  }
+
+  /**
+   * Symbols and imports from one parse. The ranker needs both for every file in
+   * the scanned directory, and parsing twice doubled that cost.
+   */
+  extractSymbolsAndImports(content: string): { symbols: CodeSymbol[]; imports: string[] } {
+    let sourceFile: SourceFile;
+    try {
+      sourceFile = this.createSourceFile(content, 'memory.ts');
+    } catch {
+      return { symbols: [], imports: [] };
+    }
+    let symbols: CodeSymbol[] = [];
+    let imports: string[] = [];
+    try {
+      symbols = this.symbolsOf(sourceFile);
+    } catch {
+      symbols = [];
+    }
+    try {
+      imports = sourceFile.getImportDeclarations().map((imp) => imp.getModuleSpecifierValue());
+    } catch {
+      imports = [];
+    }
+    return { symbols, imports };
+  }
+
+  private symbolsOf(sourceFile: SourceFile): CodeSymbol[] {
+    const symbols: CodeSymbol[] = [];
+
+    for (const cls of sourceFile.getClasses()) {
+      symbols.push({
+        name: cls.getName() || 'Anonymous',
+        kind: 'class',
+        line: cls.getStartLineNumber(),
+      });
+    }
+
+    for (const func of sourceFile.getFunctions()) {
+      symbols.push({
+        name: func.getName() || 'anonymous',
+        kind: 'function',
+        line: func.getStartLineNumber(),
+      });
+    }
+
+    for (const iface of sourceFile.getInterfaces()) {
+      symbols.push({
+        name: iface.getName(),
+        kind: 'interface',
+        line: iface.getStartLineNumber(),
+      });
+    }
+
+    for (const typeAlias of sourceFile.getTypeAliases()) {
+      symbols.push({
+        name: typeAlias.getName(),
+        kind: 'type',
+        line: typeAlias.getStartLineNumber(),
+      });
+    }
+
+    for (const varStmt of sourceFile.getVariableStatements()) {
+      for (const decl of varStmt.getDeclarations()) {
+        symbols.push({
+          name: decl.getName(),
+          kind: 'variable',
+          line: decl.getStartLineNumber(),
+        });
+      }
+    }
+
+    for (const name of exportedNames(sourceFile)) {
+      symbols.push({ name, kind: 'export', line: 1 });
+    }
+
+    return symbols;
   }
 
   extractImports(content: string): string[] {
