@@ -61,9 +61,12 @@ export default function Introduction() {
 
       <h2>Which version these pages describe</h2>
       <p>
-        These pages describe <C>skannr@0.3.0</C>. The <a href="https://github.com/7vignesh/skannr/blob/main/CHANGELOG.md">changelog</a>{' '}
-        lists what changed since 0.2.4. The most visible changes are multi-language line ranges, the{' '}
-        <C>skeleton</C> and <C>report</C> commands, two new MCP tools, and Codex and Pi support in <C>skannr init</C>.
+        These pages describe <C>skannr@0.3.0</C> and the <C>main</C> branch. The{' '}
+        <a href="https://github.com/7vignesh/skannr/blob/main/CHANGELOG.md">changelog</a> lists what changed. In 0.3.0
+        the most visible changes are multi-language line ranges, the <C>skeleton</C> and <C>report</C> commands, two new
+        MCP tools, and Codex and Pi support in <C>skannr init</C>. On <C>main</C> since then: opt-in{' '}
+        <C>skannr hooks</C>, path-independent skeletons that print types as written, and much faster cold ranking for
+        agents. Those arrive with the next npm release.
       </p>
 
       <CodeBlock language="bash" filename="terminal">

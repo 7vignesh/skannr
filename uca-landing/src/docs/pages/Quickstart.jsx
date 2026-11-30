@@ -121,6 +121,11 @@ skannr skeleton src/billing.py --json`}
         <C>skannr cache clear</C> empties both (use <C>--root</C> for another project), and <C>--skip-cache</C> ignores
         the query cache for one run. Telemetry settings are kept in <C>~/.skannr/config.json</C>.
       </p>
+      <p>
+        To keep the skeleton cache warm as you work, run <C>skannr hooks install</C> once in a git repository. After each
+        commit and branch checkout, git re-skeletonizes the changed files in the background without slowing git down. See{' '}
+        <a href="/docs/cli">the CLI reference</a>.
+      </p>
     </>
   )
 }

@@ -20,6 +20,7 @@ const commands = [
   ['skannr agent', 'Interactive exploration mode'],
   ['skannr cache stats', 'Show cache hit/miss statistics'],
   ['skannr cache clear', 'Clear the query cache and the per-file skeletons (--root)'],
+  ['skannr hooks install', 'Opt-in: refresh .skannr/cache in the background after commits and branch checkouts (uninstall to remove). On main; next release'],
 ]
 
 const flags = [
