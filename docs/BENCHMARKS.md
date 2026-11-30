@@ -43,7 +43,7 @@ Mean top-1 keyword coverage 84.5%, mean top-5 coverage 70.8%, mean path-intent m
 
 - **Against pasting a whole module, the typical saving is about 88%** (72% to 97%). The 96.5% figure that earlier versions of the README and landing page gave as a headline is about the top of this range (96.6%), reached on one of six scenarios. It is not the typical result.
 - **Skeleton generation alone saves less: 43% on average, and it can be negative.** In the TypeORM `driver` scenario the skeletons (50,620 tokens) are larger than the raw files (48,546). Skeletons keep every signature and type, and add a header and line comments, so for files that are mostly declarations they do not shrink. Most of the saving in the headline number comes from returning 10 files instead of the whole directory.
-- **Cold queries are slow on large modules.** 52 to 105 files took 7 to 14 seconds; 294 to 496 files took 64 to 77 seconds. A warm rerun of the `packages/core` query took 104 ms. A `skannr risk` run with one file touched in the full NestJS repo (2,277 TypeScript files) took 19.9 to 23.6 seconds. On this repository (66 files) a cold query takes about 2 seconds (0.6 s warm) and `risk` about 1.4 seconds. Tracked in [#16](https://github.com/7vignesh/skannr/issues/16).
+- **Cold queries were slow on large modules, and that is fixed.** The 7 to 77 second times in the table above were measured with the enhanced ranker, which `skannr benchmark` and the MCP `scan_codebase` tool use. The default CLI ranker never had this cost. The enhanced ranker asked the TypeScript type checker for every file's exports, about 125 ms per file. Since [#30](https://github.com/7vignesh/skannr/issues/30) it reads them from the syntax tree, and the same six rankings take 0.4 to 7.4 s instead of 24 to 227 s, with identical results; see [Ranking latency (#30)](#ranking-latency-30) below. The table's own times are left as measured, since they are the record of that run. A `skannr risk` run with one file touched in the full NestJS repo (2,277 TypeScript files) took 19.9 to 23.6 seconds; `risk` does not use the enhanced ranker and was not re-measured. Tracked in [#16](https://github.com/7vignesh/skannr/issues/16).
 
 ## Reproduce
 
@@ -67,6 +67,37 @@ The repository's own benchmark test (`tests/benchmark.test.ts`) checks that scen
 - Six scenarios across three TypeScript repositories. No Python, Go, Rust or Java repositories were measured.
 - The queries are mine, written before looking at results, and they are not a labelled relevance set. There is no measurement of whether the returned files contain the answer.
 - A reduction in tokens is not a reduction in cost or an improvement in answers. The benchmark does not call a model.
+
+## Ranking latency (#30)
+
+The enhanced ranker (used by `skannr benchmark`, `analyzeProject({ enhancedRanking: true })` and the MCP `scan_codebase` tool) called ts-morph's `getExportedDeclarations()` for every file in the scanned directory. That builds the type checker, about 125 ms per file whatever the file contains. [#30](https://github.com/7vignesh/skannr/issues/30) replaced it with a syntax-only reader of `export` modifiers, `export { ... }`, `export * as`, `export default` and `export import`. It gave the same names as the checker for 14 export forms and for all 156 TypeScript files of skannr's `src/` and tRPC `packages/server`. The ranker now also reads each file once (it read it twice) and parses it once (it parsed it twice).
+
+The ranking step alone (`rankFilesEnhanced`), cold, for every scenario in [`docs/benchmarks/`](./benchmarks/). Each scenario was run once on the code before the change and once after, on the same machine in the same session:
+
+| Scenario | Files | Before | After | Speed-up | Ranked files, order and scores |
+|---|---:|---:|---:|---:|---|
+| nestjs/nest `packages/core` | 325 | 148.4 s | 1.7 s | 88x | identical |
+| nestjs/nest `packages/common` | 300 | 134.8 s | 2.6 s | 51x | identical |
+| trpc/trpc `packages/server` | 112 | 48.8 s | 0.9 s | 52x | identical |
+| trpc/trpc `packages/client` | 57 | 24.0 s | 0.4 s | 58x | identical |
+| typeorm/typeorm `packages/typeorm/src` | 501 | 226.9 s | 7.4 s | 31x | identical |
+| typeorm/typeorm `packages/typeorm/src/driver` | 90 | 43.5 s | 2.2 s | 20x | identical |
+
+"Identical" means the same 10 paths in the same order with scores equal to 10 decimal places; both runs are in [`benchmarks/results/ranking-before-30.json`](../benchmarks/results/ranking-before-30.json) and [`ranking-after-30.json`](../benchmarks/results/ranking-after-30.json). File counts are a few higher than in the table above because this snapshot passes every scanned file to the ranker, as `analyzeProject` does (for `packages/core`: 318 `.ts` files plus 5 `.json` and 2 `.md`), while `skannr benchmark` passes `.ts` files only. Both runs used the same file list. Reproduce with `npx tsx benchmarks/ranking-snapshot.ts out.json` (it needs the three repositories at the pinned commits in `benchmarks/.fixtures/nest`, `trpc` and `typeorm`), and `npx tsx benchmarks/profile-ranker.ts` for a per-step profile of one query.
+
+The issue's own target: a cold "router procedure and middleware" query on tRPC `packages/server` with the enhanced ranker, end to end through `analyzeProject` (scan, rank, 10 skeletons), took 2.5 to 2.7 s in-process. Loading skannr's modules takes another 0.75 to 0.8 s once per Node process, so a one-shot CLI call costs about 3.3 s and an MCP server pays it once at startup.
+
+Skeleton building got the same treatment. One in-memory ts-morph project is reused for every skeleton (each file is added, skeletonized and removed again, so it is still alone and imports still do not resolve). Skeletons and line ranges for 154 files (skannr `src/` and tRPC `packages/server/src`) were byte-identical before and after, and took 1.3 s instead of 11.1 s. All 51 files of skannr's `src/` now take under 0.9 s (7.5 to 7.8 s before the change). The `--with-mapping` build reads the real file system, so it reuses one project too but still costs about 200 ms per file; it went from 41 s to 10 s for `src/`.
+
+`npm run bench:tools -- --baseline <old results>` prints the same comparison for the scripted tool-call routes. Against the 0.3.0 results it gave:
+
+| Route (8 questions, median of 5) | 0.3.0 | after #30 | Speed-up |
+|---|---:|---:|---:|
+| raw | 1.8 ms | 1.8 ms | 1.0x |
+| skannr, cold (every skeleton rebuilt) | 2,652 ms | 160 ms | 16.6x |
+| skannr, warm (`.skannr/cache`) | 11.1 ms | 11.2 ms | 1.0x |
+
+The token columns of that run differ from the table below (21,807 / 13,050 instead of 19,994 / 11,958) because the files the questions read have grown since 0.3.0, not because of this change: the same run on the code before the change gave 20,007 / 11,932.
 
 ## Tool-call comparison (zero-LLM, scripted)
 
@@ -98,7 +129,7 @@ What these numbers say:
 - **Skeleton-first saved 40% of tokens over the 8 questions, and cost more on half of them.** It wins on large files where the answer sits in one or two functions (`entry-guard-command`: 9,336 to 3,892). It loses on small files (143 to 1,436 tokens): the skeleton JSON plus one symbol slice is bigger than the whole file, because the JSON repeats the skeleton header, line ranges and field names. On a file that is mostly declarations (`interface-language-adapter`, 220 tokens) the skeleton alone is 499.
 - **It takes more calls:** 20 against 11. Each extra call is a model round trip in a real agent, which this benchmark does not time.
 - **This is an upper bound for skannr.** The script knows the answer lines and always opens the right symbol. A real agent can open the wrong symbol, or read the whole file anyway. The raw route is also simple: it does not use `offset`/`limit` reads or grep, which real agents do.
-- **Warm calls are fast, cold calls are not.** Serving 20 calls from the cache took about 11 ms. Building the same skeletons cold took about 2.5 s, almost all of it in ts-morph. Node startup and MCP transport are excluded from both.
+- **Warm calls are fast, and cold calls are now fast too.** Serving 20 calls from the cache took about 11 ms. Building the same skeletons cold took about 2.5 s when this table was measured, almost all of it in ts-morph's type checker; after [#30](#ranking-latency-30) it takes about 160 ms. Node startup and MCP transport are excluded from both.
 - Only TypeScript, one repository (this one), 8 questions.
 
 Reproduce: `npm install && npm run bench:tools` (`-- --runs <n>` for more timed runs).

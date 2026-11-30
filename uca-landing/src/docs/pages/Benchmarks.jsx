@@ -134,12 +134,13 @@ export default function Benchmarks() {
         question.
       </p>
       <p>
-        <strong>Why the cold times are long.</strong> They range from {secs(Math.min(...times))} to{' '}
-        {secs(Math.max(...times))}. This benchmark runs the enhanced ranker, which asks the TypeScript compiler about every
-        file in the directory (<C>src/ranker-enhanced.ts</C>). The default CLI uses the plain ranker (<C>src/ranker.ts</C>),
-        which is not slow: a cold query over tRPC&apos;s <C>packages/server</C> (105 files) took 2.4 s through the CLI. The
-        MCP tool uses the enhanced ranker. Details and timings are in <a href={ISSUE + '30'}>#30</a> and{' '}
-        <a href={ISSUE + '16'}>#16</a>, and on the <a href="/docs/relevance-ranking">ranking page</a>.
+        <strong>Why these cold times are long.</strong> They range from {secs(Math.min(...times))} to{' '}
+        {secs(Math.max(...times))}, measured before <a href={ISSUE + '30'}>#30</a> was fixed. This benchmark runs the
+        enhanced ranker, which used to ask the TypeScript type checker about every file in the directory (about 125 ms per
+        file). It now reads exports from the syntax tree: the same six rankings take 0.4 to 7.4 s of ranking time instead
+        of 24 to 227 s, and return the same files, in the same order, with the same scores. The default CLI uses the plain
+        ranker (<C>src/ranker.ts</C>), which never had this cost. The measurements are in <C>docs/BENCHMARKS.md</C>{' '}
+        (&quot;Ranking latency&quot;) and on the <a href="/docs/relevance-ranking">ranking page</a>.
       </p>
 
       <h2 id="tool-calls">Tool calls: bench:tools</h2>

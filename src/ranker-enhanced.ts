@@ -296,18 +296,21 @@ export function calculateEnhancedScore(
 }
 
 /**
- * Extract file metadata using AST analysis
+ * Extract file metadata using AST analysis.
+ * Pass `content` when the caller has already read the file, to avoid reading it again.
  */
-export function extractFileMetadata(filePath: string): FileMetadata | null {
+export function extractFileMetadata(filePath: string, content?: string | null): FileMetadata | null {
   try {
-    const content = readFileContent(filePath);
-    if (!content) return null;
+    const text = content === undefined ? readFileContent(filePath) : content;
+    if (!text) return null;
     const adapter = getAdapter(filePath);
-    const symbols = adapter.extractSymbols(content);
-    const imports = adapter.extractImports(content);
+    // One parse for both when the adapter supports it (TypeScript/JavaScript).
+    const { symbols, imports } = adapter.extractSymbolsAndImports
+      ? adapter.extractSymbolsAndImports(text)
+      : { symbols: adapter.extractSymbols(text), imports: adapter.extractImports(text) };
     const exports = symbols.filter((symbol) => symbol.kind === 'export').map((symbol) => symbol.name);
     const symbolCount = symbols.filter((symbol) => symbol.kind !== 'export').length;
-    const linesOfCode = content.split('\n').length;
+    const linesOfCode = text.split('\n').length;
 
     return {
       imports,
@@ -321,17 +324,19 @@ export function extractFileMetadata(filePath: string): FileMetadata | null {
 }
 
 /**
- * Analyze file dependencies to boost scores of dependent files
+ * Analyze file dependencies to boost scores of dependent files.
+ * `contents` maps a file path to its already-read text; files not in it are read from disk.
  */
 export function analyzeDependencyGraph(
   filePaths: string[],
-  rootPath: string
+  rootPath: string,
+  contents?: Map<string, string | null>,
 ): Map<string, string[]> {
   const dependencyMap = new Map<string, string[]>();
 
   for (const filePath of filePaths) {
     try {
-      const content = readFileContent(filePath);
+      const content = contents?.has(filePath) ? contents.get(filePath) : readFileContent(filePath);
       if (!content) continue;
 
       const dependencies: string[] = [];
@@ -376,11 +381,14 @@ export function rankFilesEnhanced(
   const resolvedRoot = rootPath || process.cwd();
   const expandedTerms = expandQueryTerms(question);
   const records: PreRankRecord[] = [];
+  const contents = new Map<string, string | null>();
 
-  // First pass: collect raw component scores.
+  // First pass: collect raw component scores. Each file is read once.
   for (const filePath of filePaths) {
-    const content = readFileContent(filePath) || '';
-    const metadata = extractFileMetadata(filePath);
+    const raw = readFileContent(filePath);
+    contents.set(filePath, raw);
+    const content = raw || '';
+    const metadata = extractFileMetadata(filePath, raw);
     const enhancedScore = calculateEnhancedScore(filePath, content, question, metadata || undefined);
     const lexicalScore = calculateLexicalScore(filePath, content, expandedTerms);
     const structuralScore = calculateStructuralScore(filePath, question, metadata, expandedTerms);
@@ -442,7 +450,7 @@ export function rankFilesEnhanced(
   }
 
   // Second pass: dependency-aware score contribution.
-  const dependencyMap = analyzeDependencyGraph(filePaths, resolvedRoot);
+  const dependencyMap = analyzeDependencyGraph(filePaths, resolvedRoot, contents);
   const dependencyScores: number[] = [];
 
   for (const record of records) {

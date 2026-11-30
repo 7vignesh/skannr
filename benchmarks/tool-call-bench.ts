@@ -33,6 +33,9 @@ const QUERIES_FILE = path.join(__dirname, 'queries.json');
 const RESULTS_FILE = path.join(__dirname, 'results', 'tool-call-bench.json');
 export const DEFAULT_RUNS = 5;
 
+const USAGE =
+  'Usage: npm run bench:tools [-- --runs <n>] [--baseline <previous tool-call-bench.json> [--baseline-label <name>]]\n';
+
 export type ToolName = 'Read' | 'get_file_skeleton' | 'read_symbol_range';
 
 export interface ToolCall {
@@ -171,6 +174,36 @@ export interface Timing {
   runs: number;
 }
 
+/** Timings from an earlier results file, to show before/after in the same report. */
+export interface Baseline {
+  label: string;
+  timing: Timing;
+}
+
+const ratio = (before: number, after: number): string => (after > 0 ? `${(before / after).toFixed(1)}x` : 'n/a');
+
+/** A before/after table for the in-process times. */
+export function renderTimingComparison(baseline: Baseline, now: Timing, nowLabel = 'this run'): string {
+  const row = (name: string, b: number, a: number): string => `| ${name} | ${b} | ${a} | ${ratio(b, a)} |`;
+  return [
+    `| Route (all questions, median) | ${baseline.label} (ms) | ${nowLabel} (ms) | Speed-up |`,
+    '|---|---:|---:|---:|',
+    row('raw', baseline.timing.rawMs, now.rawMs),
+    row('skannr, cold', baseline.timing.skannrColdMs, now.skannrColdMs),
+    row('skannr, warm (.skannr/cache)', baseline.timing.skannrWarmMs, now.skannrWarmMs),
+  ].join('\n');
+}
+
+/** Read a previous tool-call-bench.json for --baseline. */
+export function loadBaseline(file: string, label?: string): Baseline {
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { timing?: Timing; generatedAt?: string };
+  const t = parsed.timing;
+  if (!t || typeof t.skannrColdMs !== 'number' || typeof t.skannrWarmMs !== 'number' || typeof t.rawMs !== 'number') {
+    throw new Error(`${file} has no timing block`);
+  }
+  return { label: label ?? `baseline${parsed.generatedAt ? ` (${parsed.generatedAt.slice(0, 10)})` : ''}`, timing: t };
+}
+
 /** Median wall time of replaying each route's calls, in-process. */
 export async function timeRoutes(queries: Query[], root: string, runs: number, now: () => number = () => performance.now()): Promise<Timing> {
   const count = (): number => 0;
@@ -226,10 +259,18 @@ export function renderMarkdown(results: QuestionResult[], timing?: Timing): stri
 export interface CliArgs {
   runs: number;
   help: boolean;
+  /** A previous tool-call-bench.json whose timings are shown next to this run's. */
+  baseline?: string;
+  baselineLabel?: string;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = { runs: DEFAULT_RUNS, help: false };
+  const value = (i: number, flag: string): string => {
+    const v = argv[i];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return v;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') args.help = true;
@@ -238,7 +279,9 @@ export function parseArgs(argv: string[]): CliArgs {
       const n = Number(v);
       if (!Number.isInteger(n) || n < 1) throw new Error('--runs needs a positive integer');
       args.runs = n;
-    } else throw new Error(`Unknown argument: ${a}`);
+    } else if (a === '--baseline') args.baseline = value(++i, a);
+    else if (a === '--baseline-label') args.baselineLabel = value(++i, a);
+    else throw new Error(`Unknown argument: ${a}`);
   }
   return args;
 }
@@ -248,12 +291,22 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   try {
     args = parseArgs(argv);
   } catch (e) {
-    process.stderr.write(`${e instanceof Error ? e.message : e}\nUsage: npm run bench:tools [-- --runs <n>]\n`);
+    process.stderr.write(`${e instanceof Error ? e.message : e}\n${USAGE}`);
     return 2;
   }
   if (args.help) {
-    process.stdout.write('Usage: npm run bench:tools [-- --runs <n>]\n');
+    process.stdout.write(USAGE);
     return 0;
+  }
+  // Read the baseline before this run overwrites the results file it may point at.
+  let baseline: Baseline | undefined;
+  if (args.baseline) {
+    try {
+      baseline = loadBaseline(args.baseline, args.baselineLabel);
+    } catch (e) {
+      process.stderr.write(`${e instanceof Error ? e.message : e}\n`);
+      return 2;
+    }
   }
 
   const queries = loadQueries(QUERIES_FILE);
@@ -268,6 +321,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const timing = await timeRoutes(queries, REPO_ROOT, args.runs);
 
   process.stdout.write(renderMarkdown(results, timing) + '\n');
+  if (baseline) process.stdout.write('\n' + renderTimingComparison(baseline, timing) + '\n');
   fs.mkdirSync(path.dirname(RESULTS_FILE), { recursive: true });
   fs.writeFileSync(
     RESULTS_FILE,
@@ -280,6 +334,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         platform: `${process.platform} ${process.arch}`,
         model: 'none (scripted)',
         timing,
+        ...(baseline ? { baseline } : {}),
         results,
       },
       null,

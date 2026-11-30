@@ -86,7 +86,7 @@ When raw files are the better choice:
 - You need to know what a function does, not what it is called. Skeletons replace function and method bodies, and most variable initializers, with a placeholder, so logic, error handling and exact constants are gone.
 - You need exact types for values with no written annotation. Skeletons copy written annotations exactly, but where the source wrote none and the value comes from an imported function (`z.object(...)`, `path.join(...)`), the type prints as `any`, because each skeleton is built from one file and imports do not resolve.
 - The files are small. Each skeleton adds a header and a comment with source line numbers per declaration, so little is saved, and in one scenario of the ranking benchmark the skeletons were larger than the raw files (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)).
-- Skeleton building is not free: the times above are seconds to tens of seconds for the directories measured. Repeated queries are served from a cache (see [Performance](#performance)).
+- Skeleton building is not free, but it is fast after the first file: under a second for the 51 files of this repository's `src/`. The times in the table above are for building every skeleton in a directory and were measured on a laptop whose times varied run to run. Repeated queries are served from a cache (see [Performance](#performance)).
 
 ## Usage
 
@@ -337,14 +337,17 @@ Override with `SKANNR_GUARD_PROVIDER` env var or `.skannr/guard.json`.
 
 ## Performance
 
-Measured on Windows x64 (i5-1135G7, 16 GB), Node 22, cold cache. Full method and per-scenario numbers in [docs/BENCHMARKS.md](./docs/BENCHMARKS.md).
+Measured on Windows x64 (i5-1135G7, 16 GB), Node 22, cold cache. Full method and per-scenario numbers in [docs/BENCHMARKS.md](./docs/BENCHMARKS.md). The default CLI uses the plain ranker; `skannr benchmark`, `analyzeProject({ enhancedRanking: true })` and the MCP `scan_codebase` tool use the enhanced ranker, which was the slow path before [#30](https://github.com/7vignesh/skannr/issues/30).
 
 | Metric | Result |
 |---|---|
 | Token reduction vs the whole module | 87.7% mean, 72.1% to 96.6% (6 queries, 3 repos) |
 | Token reduction vs the same top 10 files unskeletonized | 42.7% mean, -4.3% to 70.7% |
-| Query, 52 to 105 files, cold | 7 to 14 seconds |
-| Query, 294 to 496 files, cold | 64 to 77 seconds |
+| Enhanced ranking, cold, 57 to 112 files | 0.4 to 2.2 seconds (24 to 49 s before #30) |
+| Enhanced ranking, cold, 300 to 501 files | 1.7 to 7.4 seconds (135 to 227 s before #30) |
+| Enhanced query end to end, tRPC `packages/server` (112 files), in-process | 2.5 to 2.7 seconds, plus about 0.8 s to load skannr once per process |
+| CLI query (plain ranker), tRPC `packages/server`, cold | 2.6 to 3.4 seconds |
+| Skeletons for all 51 files of this repo's `src/` | under 0.9 seconds (7.5 to 7.8 s before #30) |
 | Query, repeated (cache hit) | about 0.1 seconds |
 | Query on this repo (66 files), cold / warm | about 2.0 / 0.6 seconds |
 | `skannr risk`, one file changed, 2,277-file repo | 20 to 24 seconds |
@@ -353,7 +356,7 @@ Measured on Windows x64 (i5-1135G7, 16 GB), Node 22, cold cache. Full method and
 | Guard review | depends on the provider (an LLM round trip) |
 | Package size (0.3.0) | 470 kB packed, 3.0 MB unpacked, 209 files |
 
-Cold queries on large modules are slow. This is tracked in [#16](https://github.com/7vignesh/skannr/issues/16). Timings on this machine varied by several times between identical runs (see [Benchmarks](#benchmarks)), so read the times in this table as rough. This table measures ranked queries; [Benchmarks](#benchmarks) measures skeleton building on whole directories.
+The enhanced ranker used to ask the TypeScript type checker for every file's exports, about 125 ms per file, which made cold MCP queries on large modules take a minute or more. Since [#30](https://github.com/7vignesh/skannr/issues/30) it reads exports from the syntax tree, with identical rankings on all six benchmark scenarios. `skannr risk` was not re-measured. Timings on this machine varied by several times between identical runs (see [Benchmarks](#benchmarks)), so read the times in this table as rough. This table measures ranked queries; [Benchmarks](#benchmarks) measures skeleton building on whole directories.
 
 ## Interactive Agent
 

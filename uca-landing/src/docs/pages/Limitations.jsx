@@ -114,11 +114,12 @@ export default function Limitations() {
 
       <h2>Speed</h2>
       <p>
-        Building skeletons is not free: 93 to 117 ms per file in the directory benchmark. Ranking with the enhanced ranker
-        asks the TypeScript compiler about every file in the directory, which costs about 125 ms per file (
-        <a href={ISSUE + '30'}>#30</a>). A cold MCP query over a directory of a few hundred files can take a minute (
-        <a href={ISSUE + '16'}>#16</a>). Repeated queries are answered from a cache. The default CLI ranker does not have
-        this cost.
+        Building skeletons is fast after the first file: the 51 files of Skannr&apos;s own <C>src/</C> take under a
+        second, because one in-memory project is reused and the type checker is set up once (<a href={ISSUE + '30'}>#30</a>,
+        fixed; it was about 125 ms per file). The enhanced ranker no longer asks the type checker either, so a cold MCP
+        query over a few hundred files takes seconds, not minutes. The <C>--with-mapping</C> mode still costs about
+        200 ms per file, because it reads the real file system and resolves package typings. Repeated queries are
+        answered from a cache.
       </p>
 
       <h2>Small files</h2>

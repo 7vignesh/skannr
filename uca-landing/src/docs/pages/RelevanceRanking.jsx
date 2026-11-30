@@ -30,18 +30,18 @@ export default function RelevanceRanking() {
           ],
           [
             'Cost',
-            '26 ms for 105 files on a laptop',
-            'About 23 s for the same 105 files, because it asks ts-morph for each file\u2019s exports (issue #30)',
+            '20 to 54 ms for 112 files on a laptop',
+            'About 0.3 to 0.9 s for the same 112 files. It was about 23 s before it stopped asking ts-morph\u2019s type checker for each file\u2019s exports (issue #30)',
           ],
         ]}
       />
-      <Callout tone="warn" title="Which ranker you get depends on how you call it">
+      <Callout title="Which ranker you get depends on how you call it">
         <p>
-          The command line uses the plain ranker. An agent connected through MCP gets the enhanced one, and on a directory
-          of a hundred files or more a cold MCP query can take tens of seconds. The 7 to 77 second timings quoted in the
-          project&apos;s benchmark notes are the enhanced ranker; the same query through the CLI took 2.4 s. Details and the
-          measurements are in <a href="https://github.com/7vignesh/skannr/issues/30">issue #30</a> and on the{' '}
-          <a href="/docs/benchmarks">benchmarks page</a>.
+          The command line uses the plain ranker. An agent connected through MCP gets the enhanced one. The enhanced
+          ranker used to make cold MCP queries on large directories take tens of seconds to minutes; the 7 to 77 second
+          timings in the project&apos;s older benchmark notes are that. Since the fix for{' '}
+          <a href="https://github.com/7vignesh/skannr/issues/30">issue #30</a> the same six rankings take 0.4 to 7.4
+          seconds and return identical results. See the <a href="/docs/benchmarks">benchmarks page</a>.
         </p>
       </Callout>
 
