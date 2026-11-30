@@ -566,6 +566,74 @@ cacheCommand
   });
 
 // ---------------------------------------------------------------------------
+// Subcommand: hooks (opt-in git hooks that refresh .skannr/cache)
+// ---------------------------------------------------------------------------
+const hooksCommand = program
+  .command('hooks')
+  .description('Opt-in git hooks that refresh .skannr/cache after commits and checkouts');
+
+hooksCommand
+  .command('install')
+  .description('Add skannr to post-commit and post-checkout (runs in the background; never blocks git)')
+  .option('--root <path>', 'git repository root', process.cwd())
+  .action(async (cmdOpts: { root: string }) => {
+    const { installCacheHooks, ensureCacheIgnored } = await import('./cache-hooks');
+    try {
+      const root = path.resolve(cmdOpts.root);
+      for (const r of installCacheHooks(root)) {
+        console.log(`  ${r.change === 'unchanged' ? '=' : '+'} ${r.hook}: ${r.change} (${r.path})`);
+      }
+      if (ensureCacheIgnored(root)) console.log('  + .gitignore: added .skannr/cache');
+      console.log('\nAfter each commit and branch checkout, changed files are re-skeletonized in the background.');
+      console.log('Remove with: skannr hooks uninstall');
+    } catch (err) {
+      console.error(`  ✗ ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  });
+
+hooksCommand
+  .command('uninstall')
+  .description('Remove the skannr block from post-commit and post-checkout (other hook content is kept)')
+  .option('--root <path>', 'git repository root', process.cwd())
+  .action(async (cmdOpts: { root: string }) => {
+    const { uninstallCacheHooks } = await import('./cache-hooks');
+    try {
+      for (const r of uninstallCacheHooks(path.resolve(cmdOpts.root))) {
+        const what = r.change === 'deleted' ? 'removed (file deleted, nothing else was in it)' : r.change === 'absent' ? 'not installed' : r.change;
+        console.log(`  ${r.change === 'absent' ? '=' : '-'} ${r.hook}: ${what}`);
+      }
+    } catch (err) {
+      console.error(`  ✗ ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  });
+
+hooksCommand
+  .command('refresh')
+  .description('Re-skeletonize files changed between two revisions into .skannr/cache (what the hooks run)')
+  .option('--root <path>', 'git repository root', process.cwd())
+  .option('--from <rev>', 'old revision, or "none" for every file in --to', 'HEAD~1')
+  .option('--to <rev>', 'new revision', 'HEAD')
+  .option('--json', 'output as JSON')
+  .action(async (cmdOpts: { root: string; from: string; to: string; json?: boolean }) => {
+    const { refreshChanged } = await import('./cache-hooks');
+    try {
+      const r = await refreshChanged(path.resolve(cmdOpts.root), cmdOpts.from, cmdOpts.to);
+      if (cmdOpts.json) {
+        console.log(JSON.stringify(r, null, 2));
+        return;
+      }
+      console.log(`Refreshed ${r.refreshed.length} skeleton(s); skipped ${r.skipped.length}; failed ${r.failed.length}.`);
+      for (const f of r.failed) console.log(`  ! ${f}`);
+      if (r.failed.length > 0) process.exitCode = 1;
+    } catch (err) {
+      console.error(`  ✗ ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  });
+
+// ---------------------------------------------------------------------------
 // Subcommand: init
 // ---------------------------------------------------------------------------
 program
