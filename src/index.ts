@@ -87,7 +87,8 @@ export async function analyzeProject(
       limit
     );
     if (cachedResult) {
-      console.log('📦 Cache hit! Using cached analysis result');
+      // Stdout is the CLI JSON output and the MCP stdio channel, so this notice stays on stderr.
+      console.error('📦 Cache hit! Using cached analysis result');
       return cachedResult;
     }
   }
