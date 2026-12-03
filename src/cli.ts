@@ -525,10 +525,34 @@ program
 // ---------------------------------------------------------------------------
 program
   .command('agent')
-  .description('Interactive exploration mode')
+  .description('AI exploration with Gemini (interactive unless --question is provided)')
   .option('--root <path>', 'project root directory', process.cwd())
-  .action(async (cmdOpts: { root: string }) => {
-    process.argv = ['node', 'skannr-agent', '--root', cmdOpts.root];
+  .option('--question <text>', 'ask a single question instead of starting chat')
+  .option('-i, --interactive', 'start interactive chat even with --question')
+  .option('-n, --limit <number>', 'number of top files to analyze', (value: string) => {
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || n < 1) {
+      throw new InvalidArgumentError('must be a positive integer');
+    }
+    return n;
+  })
+  .option('--model <name>', 'Gemini model name')
+  .option('--api-key <key>', 'Gemini API key (or set GEMINI_API_KEY)')
+  .action(async (cmdOpts: {
+    root: string;
+    question?: string;
+    interactive?: boolean;
+    limit?: number;
+    model?: string;
+    apiKey?: string;
+  }) => {
+    const args = ['--root', cmdOpts.root];
+    if (cmdOpts.question !== undefined) args.push('--question', cmdOpts.question);
+    if (cmdOpts.interactive || !cmdOpts.question) args.push('--interactive');
+    if (cmdOpts.limit !== undefined) args.push('--limit', String(cmdOpts.limit));
+    if (cmdOpts.model !== undefined) args.push('--model', cmdOpts.model);
+    if (cmdOpts.apiKey !== undefined) args.push('--api-key', cmdOpts.apiKey);
+    process.argv = [process.execPath, 'skannr-agent', ...args];
     await import('./agent-cli');
   });
 
