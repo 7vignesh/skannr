@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { rankFilesEnhanced } from '../src/ranker-enhanced';
+import { calculateEnhancedScore, rankFilesEnhanced } from '../src/ranker-enhanced';
 
 describe('rankFilesEnhanced hybrid retrieval', () => {
   let tempDir: string;
@@ -66,5 +66,34 @@ describe('rankFilesEnhanced hybrid retrieval', () => {
 
     expect(ranked.length).toBe(2);
     expect(ranked[0].path <= ranked[1].path).toBe(true);
+  });
+});
+
+describe('enhanced ranker with regular-expression characters in the question', () => {
+  const METACHARS = ['[', '(', ')', '{', '}', '*', '+', '?', '.', '^', '$', '|', '\\'];
+
+  it.each(METACHARS)('calculateEnhancedScore does not throw on %s', (ch) => {
+    expect(() =>
+      calculateEnhancedScore('/src/foo.ts', 'export function foo() {}', `what does foo${ch} do`),
+    ).not.toThrow();
+  });
+
+  it.each(METACHARS)('rankFilesEnhanced does not throw on %s', (ch) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ranker-meta-'));
+    try {
+      const file = path.join(dir, 'foo.ts');
+      fs.writeFileSync(file, 'export function foo() { return 1; }\n', 'utf-8');
+      const ranked = rankFilesEnhanced([file], `what does foo${ch} do`, 5, dir);
+      expect(ranked.map((r) => r.path)).toEqual([file]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts a term ending in a symbol, such as foo(, as a literal match', () => {
+    const withCall = calculateEnhancedScore('/src/x.ts', 'foo(); foo(); foo();', 'call foo(');
+    const without = calculateEnhancedScore('/src/x.ts', 'food; foobar;', 'call foo(');
+    expect(withCall.reasons.some((r) => r.includes('"foo("'))).toBe(true);
+    expect(without.reasons.some((r) => r.includes('"foo("'))).toBe(false);
   });
 });

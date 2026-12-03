@@ -46,7 +46,7 @@ export default function Api() {
         head={['Option', 'Type', 'Default', 'Notes']}
         rows={[
           ['root', 'string', 'required', 'Project directory.'],
-          ['question', 'string', 'required', <>Natural language. Regular-expression characters crash the rankers (<a href={ISSUE + '38'}>#38</a>).</>],
+          ['question', 'string', 'required', 'Natural language. Punctuation is matched literally.'],
           ['limit', 'number', '10', 'Files to return. The CLI also uses 10; the MCP tool uses 8.'],
           ['moduleKeys', 'string[]', 'auto-discovered', <>Directories to scan, relative to root or to src, lib, packages, apps, modules. An unknown key throws "No matching modules found for keys: ...". Files directly under src/ need a key such as "src" (<a href={ISSUE + '40'}>#40</a>).</>],
           ['moduleDefinitions', 'Record<string, string[]>', 'none', 'A module name mapped to directories. This is what "modules" in code-analyzer.config.json becomes.'],

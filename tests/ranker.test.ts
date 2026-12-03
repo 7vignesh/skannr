@@ -77,3 +77,20 @@ describe('rankFiles', () => {
     }
   });
 });
+
+describe('questions with regular-expression characters', () => {
+  const METACHARS = ['[', '(', ')', '{', '}', '*', '+', '?', '.', '^', '$', '|', '\\'];
+
+  it.each(METACHARS)('does not throw on %s', (ch) => {
+    expect(() =>
+      calculateRelevanceScore('/src/foo.ts', 'const foo = 1;', `what does foo${ch} do`),
+    ).not.toThrow();
+  });
+
+  it('matches the characters literally', () => {
+    const literal = calculateRelevanceScore('/src/a.ts', 'price is $500 + more', '$500');
+    const absent = calculateRelevanceScore('/src/a.ts', 'price is 500 more', '$500');
+    expect(literal).toBeGreaterThan(absent);
+    expect(absent).toBe(0);
+  });
+});

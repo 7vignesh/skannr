@@ -12,6 +12,17 @@ import {
   questionTerms,
 } from './why';
 
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** `\b` only on edges that are word characters, so `foo(` still matches `foo()`. */
+export function wholeWordPattern(term: string): string {
+  const start = /^\w/.test(term) ? '\\b' : '';
+  const end = /\w$/.test(term) ? '\\b' : '';
+  return `${start}${escapeRegExp(term)}${end}`;
+}
+
 /**
  * Simple keyword-based relevance scoring
  * Returns a score between 0 and 1
@@ -56,7 +67,7 @@ export function calculateRelevanceScore(
     }
 
     // Content match (lower weight, but counted)
-    const contentMatches = (contentLower.match(new RegExp(word, 'g')) || []).length;
+    const contentMatches = (contentLower.match(new RegExp(escapeRegExp(word), 'g')) || []).length;
     // Cap content matches contribution
     score += Math.min(contentMatches * 0.1, 2);
   }
