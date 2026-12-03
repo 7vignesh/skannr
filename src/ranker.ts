@@ -12,6 +12,26 @@ import {
   questionTerms,
 } from './why';
 
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** `\b` only on edges that are word characters, so `foo(` still matches `foo()`. */
+export function wholeWordPattern(term: string): string {
+  const start = /^\w/.test(term) ? '\\b' : '';
+  const end = /\w$/.test(term) ? '\\b' : '';
+  return `${start}${escapeRegExp(term)}${end}`;
+}
+
+/** Lowercased words of the question, without sentence punctuation at their edges ("work?" -> "work"). */
+export function splitQuestionWords(question: string): string[] {
+  return question
+    .toLowerCase()
+    .split(/\s+/)
+    .map(word => word.replace(/^[?!.,;:"'`]+|[?!.,;:"'`]+$/g, ''))
+    .filter(word => word.length > 2);
+}
+
 /**
  * Simple keyword-based relevance scoring
  * Returns a score between 0 and 1
@@ -25,10 +45,7 @@ export function calculateRelevanceScore(
     return 0;
   }
 
-  const questionLower = question.toLowerCase();
-  const questionWords = questionLower
-    .split(/\s+/)
-    .filter(word => word.length > 2); // Ignore very short words
+  const questionWords = splitQuestionWords(question); // Ignores very short words
 
   if (questionWords.length === 0) {
     return 0.5; // Neutral score if no meaningful words
@@ -56,7 +73,7 @@ export function calculateRelevanceScore(
     }
 
     // Content match (lower weight, but counted)
-    const contentMatches = (contentLower.match(new RegExp(word, 'g')) || []).length;
+    const contentMatches = (contentLower.match(new RegExp(escapeRegExp(word), 'g')) || []).length;
     // Cap content matches contribution
     score += Math.min(contentMatches * 0.1, 2);
   }

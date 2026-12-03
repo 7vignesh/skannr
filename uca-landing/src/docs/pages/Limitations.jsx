@@ -135,10 +135,6 @@ export default function Limitations() {
       <h2>Inputs that break it</h2>
       <ul className="my-4 list-disc space-y-2 pl-6">
         <li>
-          A question containing regular-expression characters such as <C>(</C> or <C>[</C> crashes both rankers and exits
-          with code 1 (<a href={ISSUE + '38'}>#38</a>).
-        </li>
-        <li>
           Files directly under <C>src/</C> are not scanned unless you pass <C>--modules src</C> (
           <a href={ISSUE + '40'}>#40</a>).
         </li>

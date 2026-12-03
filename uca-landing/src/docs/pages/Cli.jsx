@@ -64,8 +64,7 @@ export default function Cli() {
         <p>
           Two notices can be printed before the JSON and make it invalid: the first-run telemetry banner (
           <a href={ISSUE + '39'}>#39</a>; run <C>skannr --telemetry-off</C> once) and a &quot;Cache hit&quot; line on a repeated
-          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>). A question containing regular-expression
-          characters such as <C>(</C> or <C>[</C> crashes the ranker (<a href={ISSUE + '38'}>#38</a>).
+          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>).
         </p>
       </Callout>
       <p>

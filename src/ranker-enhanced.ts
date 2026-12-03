@@ -7,6 +7,7 @@ import { readFileContent } from './scanner';
 import { RankedFile } from './types';
 import { getAdapter } from './languages/registry';
 import { buildWhyString } from './why';
+import { splitQuestionWords, wholeWordPattern } from './ranker';
 
 export interface EnhancedRankedFile extends RankedFile {
   reasons: string[];
@@ -156,7 +157,7 @@ function calculateCrossRerankScore(filePath: string, content: string, question: 
     if (pathLower.includes(term)) {
       score += 0.1;
     }
-    const termRegex = new RegExp(`\\b${term}\\b`, 'g');
+    const termRegex = new RegExp(wholeWordPattern(term), 'g');
     const occurrences = (contentLower.match(termRegex) || []).length;
     if (occurrences > 0) {
       score += Math.min(occurrences * 0.03, 0.2);
@@ -190,10 +191,7 @@ export function calculateEnhancedScore(
   }
 
   const reasons: string[] = [];
-  const questionLower = question.toLowerCase();
-  const questionWords = questionLower
-    .split(/\s+/)
-    .filter(word => word.length > 2);
+  const questionWords = splitQuestionWords(question);
 
   if (questionWords.length === 0) {
     return { score: 0.5, reasons: ['No meaningful keywords'] };
@@ -236,7 +234,7 @@ export function calculateEnhancedScore(
 
   // 3. Content frequency analysis
   for (const word of questionWords) {
-    const regex = new RegExp(`\\b${word}\\b`, 'gi');
+    const regex = new RegExp(wholeWordPattern(word), 'gi');
     const matches = contentLower.match(regex) || [];
     const frequency = matches.length;
     

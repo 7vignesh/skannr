@@ -57,14 +57,11 @@ export default function RelevanceRanking() {
         many times. That works well for questions that name a concept the code is organized around, and badly for a
         question whose words only appear inside function bodies.
       </p>
-      <Callout tone="warn" title="Punctuation in the question can crash the plain ranker">
-        <p>
-          The words are put into a regular expression without escaping. A question containing <C>[</C> or <C>(</C> (for
-          example <C>skannr &quot;what does foo[ do&quot;</C>) exits with <C>Invalid regular expression</C> and status 1 (
-          <a href="https://github.com/7vignesh/skannr/issues/38">issue #38</a>). The enhanced ranker has the same defect.
-          Leave brackets and parentheses out of the question for now.
-        </p>
-      </Callout>
+      <p>
+        Punctuation in the question is matched literally: <C>foo(</C> counts occurrences of <C>foo(</C>, and characters
+        such as <C>[</C>, <C>$</C> or <C>+</C> have no special meaning. Sentence punctuation at the start or end of a word
+        (<C>? ! . , ; :</C> and quotes) is dropped, so <C>work?</C> is matched as <C>work</C>.
+      </p>
 
       <h2>The enhanced ranker</h2>
       <p>It computes three scores for every file and blends them:</p>

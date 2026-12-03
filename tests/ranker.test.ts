@@ -2,7 +2,7 @@
  * Tests for file ranking functionality
  */
 
-import { calculateRelevanceScore, rankFiles } from '../src/ranker';
+import { calculateRelevanceScore, rankFiles, splitQuestionWords } from '../src/ranker';
 
 describe('calculateRelevanceScore', () => {
   it('should return 0 for null content', () => {
@@ -75,5 +75,37 @@ describe('rankFiles', () => {
     for (let i = 1; i < ranked.length; i++) {
       expect(ranked[i - 1].score).toBeGreaterThanOrEqual(ranked[i].score);
     }
+  });
+});
+
+describe('questions with regular-expression characters', () => {
+  const METACHARS = ['[', '(', ')', '{', '}', '*', '+', '?', '.', '^', '$', '|', '\\'];
+
+  it.each(METACHARS)('does not throw on %s', (ch) => {
+    expect(() =>
+      calculateRelevanceScore('/src/foo.ts', 'const foo = 1;', `what does foo${ch} do`),
+    ).not.toThrow();
+  });
+
+  it.each(METACHARS)('matches %s literally inside a word', (ch) => {
+    const question = `what does foo${ch}bar do`;
+    const literal = calculateRelevanceScore('/src/a.ts', `x foo${ch}bar y`, question);
+    const other = calculateRelevanceScore('/src/a.ts', 'x fooXbar y', question);
+    expect(literal).toBeGreaterThan(other);
+  });
+
+  it('matches the characters literally', () => {
+    const literal = calculateRelevanceScore('/src/a.ts', 'price is $500 + more', '$500');
+    const absent = calculateRelevanceScore('/src/a.ts', 'price is 500 more', '$500');
+    expect(literal).toBeGreaterThan(absent);
+    expect(absent).toBe(0);
+  });
+
+  it('ignores sentence punctuation at the end of a word', () => {
+    const content = 'the cache will work, and work again';
+    expect(calculateRelevanceScore('/src/cache.ts', content, 'how does the cache work?')).toBe(
+      calculateRelevanceScore('/src/cache.ts', content, 'how does the cache work'),
+    );
+    expect(splitQuestionWords('"Where" is rankFiles() used? (really).')).toEqual(['where', 'rankfiles()', 'used', '(really)']);
   });
 });
