@@ -54,6 +54,32 @@ describe('skannr question flow (end to end)', () => {
     fs.rmSync(path.dirname(sb.home), { recursive: true, force: true });
   });
 
+  it.each(['--json', '--format=json', '--format=markdown'])('keeps first-run %s output free of the telemetry banner', (format) => {
+    const r = runCli(sb, ['permission', '--root', FIXTURE_ROOT, format, '--skip-cache']);
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain('Help improve Skannr?');
+    expect(r.stdout).not.toContain('Help improve Skannr?');
+    if (format.includes('markdown')) {
+      expect(r.stdout.startsWith('## Skannr Analysis\n')).toBe(true);
+    } else {
+      expect(JSON.parse(r.stdout).files.length).toBeGreaterThan(0);
+    }
+    const config = JSON.parse(fs.readFileSync(path.join(sb.home, '.skannr', 'config.json'), 'utf-8'));
+    expect(config.enabled).toBe(false);
+  });
+
+  it('only shows the first-run notice once', () => {
+    const args = ['permission', '--root', FIXTURE_ROOT, '--json', '--skip-cache'];
+    const first = runCli(sb, args);
+    const second = runCli(sb, args);
+    expect(first.status).toBe(0);
+    expect(second.status).toBe(0);
+    expect(first.stderr).toContain('Help improve Skannr?');
+    expect(second.stderr).not.toContain('Help improve Skannr?');
+    expect(JSON.parse(first.stdout).files.length).toBeGreaterThan(0);
+    expect(JSON.parse(second.stdout).files.length).toBeGreaterThan(0);
+  });
+
   it('answers a question containing regular-expression characters', () => {
     optOutOfTelemetry(sb);
     const r = runCli(sb, ['what does permission[ (do) $ +?', '--root', FIXTURE_ROOT, '--json', '--skip-cache']);

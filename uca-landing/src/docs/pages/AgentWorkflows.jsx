@@ -146,11 +146,9 @@ args = [ "-y", "skannr", "--mcp" ]`}
       <h2>2. From a script or a custom pipeline</h2>
       <p>
         If your agent does not speak MCP, call Skannr from the shell and paste the result into the prompt. Use{' '}
-        <C>--json</C> so you get the whole skeleton (the terminal and Markdown formats cut each one). Two notices can
-        otherwise end up in front of the JSON and break parsing: the first-run telemetry banner (run{' '}
-        <C>skannr --telemetry-off</C> once;{' '}
-        <a href="https://github.com/7vignesh/skannr/issues/39">issue #39</a>) and a &quot;Cache hit&quot; line on a
-        repeated query (add <C>--skip-cache</C>; <a href="https://github.com/7vignesh/skannr/issues/41">issue #41</a>).
+        <C>--json</C> so you get the whole skeleton (the terminal and Markdown formats cut each one). The first-run
+        telemetry banner goes to stderr. A &quot;Cache hit&quot; line can still break parsing on a repeated query (add{' '}
+        <C>--skip-cache</C>; <a href="https://github.com/7vignesh/skannr/issues/41">issue #41</a>).
       </p>
       <CodeBlock language="bash" filename="terminal">
         {`skannr "retry link options" --root . --modules packages/client --limit 3 --json --skip-cache \\

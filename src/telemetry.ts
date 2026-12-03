@@ -65,7 +65,7 @@ export async function askTelemetryConsent(): Promise<void> {
     return;
   }
 
-  console.log(`
+  console.error(`
   \x1b[90m─────────────────────────────────────────────────────\x1b[0m
   \x1b[1mHelp improve Skannr?\x1b[0m
 
