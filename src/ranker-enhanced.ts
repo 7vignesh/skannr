@@ -7,7 +7,7 @@ import { readFileContent } from './scanner';
 import { RankedFile } from './types';
 import { getAdapter } from './languages/registry';
 import { buildWhyString } from './why';
-import { wholeWordPattern } from './ranker';
+import { splitQuestionWords, wholeWordPattern } from './ranker';
 
 export interface EnhancedRankedFile extends RankedFile {
   reasons: string[];
@@ -191,10 +191,7 @@ export function calculateEnhancedScore(
   }
 
   const reasons: string[] = [];
-  const questionLower = question.toLowerCase();
-  const questionWords = questionLower
-    .split(/\s+/)
-    .filter(word => word.length > 2);
+  const questionWords = splitQuestionWords(question);
 
   if (questionWords.length === 0) {
     return { score: 0.5, reasons: ['No meaningful keywords'] };

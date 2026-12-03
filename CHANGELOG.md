@@ -13,7 +13,7 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
 - **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
 - **Skeletons print TypeScript types as the source wrote them.** Imported unions and intersections no longer collapse to `any`, and `| null` / `| undefined` are kept. Over skannr's own `src/`: 6 named types printed as `any` became 0, and 48 of 49 nullable annotations losing the null became 0 ([#29](https://github.com/7vignesh/skannr/issues/29)).
-- **A question containing `[`, `(`, `?`, `+` or another regular-expression character no longer exits with `Invalid regular expression`.** Both rankers now match the question's punctuation literally ([#38](https://github.com/7vignesh/skannr/issues/38)).
+- **A question containing `[`, `(`, `?`, `+` or another regular-expression character no longer exits with `Invalid regular expression`.** Both rankers now match the question's punctuation literally, and drop sentence punctuation (`? ! . , ; :` and quotes) from the ends of words, so `work?` still matches `work` ([#38](https://github.com/7vignesh/skannr/issues/38)).
 
 ### Changed
 

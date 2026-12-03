@@ -59,7 +59,8 @@ export default function RelevanceRanking() {
       </p>
       <p>
         Punctuation in the question is matched literally: <C>foo(</C> counts occurrences of <C>foo(</C>, and characters
-        such as <C>[</C>, <C>$</C> or <C>+</C> have no special meaning.
+        such as <C>[</C>, <C>$</C> or <C>+</C> have no special meaning. Sentence punctuation at the start or end of a word
+        (<C>? ! . , ; :</C> and quotes) is dropped, so <C>work?</C> is matched as <C>work</C>.
       </p>
 
       <h2>The enhanced ranker</h2>

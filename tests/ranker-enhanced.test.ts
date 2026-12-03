@@ -90,6 +90,20 @@ describe('enhanced ranker with regular-expression characters in the question', (
     }
   });
 
+  it.each(METACHARS)('calculateEnhancedScore matches %s literally inside a word', (ch) => {
+    const question = `what does foo${ch}bar do`;
+    const literal = calculateEnhancedScore('/src/x.ts', `x foo${ch}bar y`, question);
+    const other = calculateEnhancedScore('/src/x.ts', 'x fooXbar y', question);
+    expect(literal.score).toBeGreaterThan(other.score);
+  });
+
+  it('ignores sentence punctuation at the end of a word', () => {
+    const content = 'export function work() {}\n// the cache will work';
+    expect(calculateEnhancedScore('/src/cache.ts', content, 'how does the cache work?').score).toBe(
+      calculateEnhancedScore('/src/cache.ts', content, 'how does the cache work').score,
+    );
+  });
+
   it('counts a term ending in a symbol, such as foo(, as a literal match', () => {
     const withCall = calculateEnhancedScore('/src/x.ts', 'foo(); foo(); foo();', 'call foo(');
     const without = calculateEnhancedScore('/src/x.ts', 'food; foobar;', 'call foo(');

@@ -23,6 +23,15 @@ export function wholeWordPattern(term: string): string {
   return `${start}${escapeRegExp(term)}${end}`;
 }
 
+/** Lowercased words of the question, without sentence punctuation at their edges ("work?" -> "work"). */
+export function splitQuestionWords(question: string): string[] {
+  return question
+    .toLowerCase()
+    .split(/\s+/)
+    .map(word => word.replace(/^[?!.,;:"'`]+|[?!.,;:"'`]+$/g, ''))
+    .filter(word => word.length > 2);
+}
+
 /**
  * Simple keyword-based relevance scoring
  * Returns a score between 0 and 1
@@ -36,10 +45,7 @@ export function calculateRelevanceScore(
     return 0;
   }
 
-  const questionLower = question.toLowerCase();
-  const questionWords = questionLower
-    .split(/\s+/)
-    .filter(word => word.length > 2); // Ignore very short words
+  const questionWords = splitQuestionWords(question); // Ignores very short words
 
   if (questionWords.length === 0) {
     return 0.5; // Neutral score if no meaningful words
