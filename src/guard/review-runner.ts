@@ -21,8 +21,6 @@ export interface RunOptions {
   diffContent?: string;
   /** Skip cross-file caller/callee context (faster, cheaper). */
   diffOnly?: boolean;
-  /** Skip symbol cache. */
-  noCache?: boolean;
   /** Base ref the `diffContent` was measured from (for example `origin/main`). */
   baseRef?: string;
   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
