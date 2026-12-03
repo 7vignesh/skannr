@@ -350,9 +350,9 @@ export default function Cli() {
         A chat session that answers questions about your project using the Gemini API. It needs <C>GEMINI_API_KEY</C> or{' '}
         <C>--api-key</C> and sends the skeletons it retrieves to Google. Options: <C>--root</C>, <C>--question &quot;...&quot;</C>,{' '}
         <C>--interactive</C> (<C>-i</C>), <C>--limit</C>, <C>--model</C> (default <C>gemini-2.0-flash-exp</C>) and{' '}
-        <C>--api-key</C>. It writes <C>code-analyzer.mapping.json</C> into the project before it asks anything.
+        <C>--api-key</C>. It writes <C>code-analyzer.mapping.json</C> into the project before it asks anything.{' '}
         <C>skannr agent</C> starts interactive chat by default; <C>skannr agent --question &quot;...&quot;</C> answers one
-        question. Pass <C>--interactive</C> to force chat mode when a question is also supplied. The standalone
+        question. Pass <C>--interactive</C> to force chat mode when a question is also supplied. The standalone{' '}
         <C>skannr-agent</C> still requires either <C>--question</C> or <C>--interactive</C>.
       </p>
 

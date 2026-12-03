@@ -531,7 +531,7 @@ program
   .option('-i, --interactive', 'start interactive chat even with --question')
   .option('-n, --limit <number>', 'number of top files to analyze', (value: string) => {
     const n = Number(value);
-    if (!Number.isInteger(n) || n < 1) {
+    if (!Number.isSafeInteger(n) || n < 1) {
       throw new InvalidArgumentError('must be a positive integer');
     }
     return n;

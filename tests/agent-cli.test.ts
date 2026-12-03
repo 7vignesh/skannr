@@ -88,7 +88,7 @@ describe('skannr agent subcommand', () => {
     expect(r.stderr).not.toContain('Provide --question');
   });
 
-  it.each(['0', '-1', 'abc', '1.5', '2oops'])('rejects invalid --limit %s', (limit) => {
+  it.each(['0', '-1', 'abc', '1.5', '2oops', '1e21'])('rejects invalid --limit %s', (limit) => {
     const r = run(['--limit', limit]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('must be a positive integer');
