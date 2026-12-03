@@ -18,7 +18,6 @@ export interface GuardCliOptions {
   /** Base ref for --pr-mode (e.g. origin/develop). Implies prMode. */
   base?: string;
   diffOnly?: boolean;
-  noCache?: boolean;
   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
   noScanners?: boolean;
   json?: boolean;
@@ -29,7 +28,7 @@ export interface GuardCliOptions {
  * Exit codes: 0 = pass, 1 = fail (violations), 2 = tool error.
  */
 export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {
-  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noCache = false, noScanners = false } = options;
+  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false } = options;
   const absoluteRoot = path.resolve(root);
 
   // Get PR diff if in --pr-mode
@@ -70,7 +69,6 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     diffContent,
     baseRef,
     diffOnly,
-    noCache,
     noScanners,
   });
 

@@ -709,7 +709,6 @@ const guardCommand = program
   .option('--pr-mode', 'review full PR diff vs base branch')
   .option('--base <ref>', 'base ref for the PR diff (implies --pr-mode, default: origin/main)')
   .option('--diff-only', 'skip cross-file context (faster, cheaper)')
-  .option('--no-cache', 'ignore symbol cache')
   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
   .option('--json', 'output as JSON')
   .action(async (cmdOpts: {
@@ -719,7 +718,6 @@ const guardCommand = program
     prMode?: boolean;
     base?: string;
     diffOnly?: boolean;
-    noCache?: boolean;
     scanners?: boolean;
     json?: boolean;
   }) => {
@@ -732,7 +730,6 @@ const guardCommand = program
         prMode: cmdOpts.prMode,
         base: cmdOpts.base,
         diffOnly: cmdOpts.diffOnly,
-        noCache: cmdOpts.noCache,
         noScanners: cmdOpts.scanners === false,
         json: cmdOpts.json,
       });

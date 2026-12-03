@@ -20,6 +20,10 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 - **The enhanced ranker and skeleton building no longer build the TypeScript type checker per file** ([#30](https://github.com/7vignesh/skannr/issues/30)). This affects the MCP `scan_codebase` tool, `skannr benchmark`, and `analyzeProject({ enhancedRanking: true })`. Cold ranking on the six benchmark scenarios went from 24-227 s to 0.4-7.4 s, with identical results. Skeletons for this repository's `src/` went from about 7.5 s to under 1 s, with byte-identical output.
 - Skeleton cache entries from 0.3.0 are rebuilt once: the TypeScript adapter version is now `ts-3`.
 
+### Removed
+
+- **Breaking (CLI): `skannr guard --no-cache` is removed.** It never had an effect: guard has no symbol cache, and the CLI read the wrong property. Passing it is now an `unknown option` error instead of being silently ignored ([#43](https://github.com/7vignesh/skannr/issues/43)).
+
 ## 0.3.0
 
 ### Added

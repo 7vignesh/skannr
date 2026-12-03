@@ -261,7 +261,6 @@ export default function Cli() {
           ['--pr-mode', 'Review the whole PR diff against the base branch instead of staged changes.'],
           ['--base <ref>', 'The base for the PR diff. Implies --pr-mode. Default: origin/main.'],
           ['--diff-only', 'Skip the cross-file context. Faster and cheaper.'],
-          ['--no-cache', <>Listed in --help, but it has no effect (<a href={ISSUE + '43'}>issue #43</a>).</>],
           ['--no-scanners', 'Skip gitleaks, semgrep and osv-scanner. A scanner that is not installed is skipped and reported, not an error.'],
           ['--json', 'JSON output: status, summary, violations, symbolsReviewed, rulesUsed, durationMs and, when scanners ran, scanners.'],
         ]}
