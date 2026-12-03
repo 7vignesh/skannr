@@ -84,11 +84,10 @@ skannr "retry link options" --modules packages/client --limit 3 --format markdow
         {jsonShape}
       </CodeBlock>
 
-      <Callout tone="warn" title="The first run prints a banner before the JSON">
+      <Callout title="First-run telemetry notice">
         <p>
-          On a machine that has never run Skannr, the first <C>--json</C> run writes a telemetry notice to standard output
-          ahead of the JSON, so the output does not parse (<a href="https://github.com/7vignesh/skannr/issues/39">issue #39</a>).
-          Run <C>skannr --telemetry-off</C> once before scripting it. That also turns telemetry off for good. See the{' '}
+          The first run writes its telemetry notice to stderr, keeping JSON output parseable. Run{' '}
+          <C>skannr --telemetry-off</C> to turn telemetry off for good. See the{' '}
           <a href="/docs/cli">CLI reference</a> for what telemetry sends.
         </p>
       </Callout>

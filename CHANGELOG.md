@@ -11,6 +11,7 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
 ### Fixed
 
+- **The first-run telemetry banner goes to stderr instead of stdout**, keeping `--json` and `--format markdown` output free of the notice ([#39](https://github.com/7vignesh/skannr/issues/39)).
 - **`skannr agent` starts interactive chat instead of exiting with a missing-question error.** It also forwards `--question`, `--interactive`, `--limit`, `--model` and `--api-key` to the standalone agent CLI ([#44](https://github.com/7vignesh/skannr/issues/44)).
 - **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
 - **Skeletons print TypeScript types as the source wrote them.** Imported unions and intersections no longer collapse to `any`, and `| null` / `| undefined` are kept. Over skannr's own `src/`: 6 named types printed as `any` became 0, and 48 of 49 nullable annotations losing the null became 0 ([#29](https://github.com/7vignesh/skannr/issues/29)).

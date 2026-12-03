@@ -139,8 +139,8 @@ export default function Limitations() {
           <a href={ISSUE + '40'}>#40</a>).
         </li>
         <li>
-          With <C>--json</C>, a first-run banner or a &quot;Cache hit&quot; line can precede the JSON (
-          <a href={ISSUE + '39'}>#39</a>, <a href={ISSUE + '41'}>#41</a>).
+          With <C>--json</C>, a &quot;Cache hit&quot; line can precede the JSON (
+          <a href={ISSUE + '41'}>#41</a>).
         </li>
       </ul>
 

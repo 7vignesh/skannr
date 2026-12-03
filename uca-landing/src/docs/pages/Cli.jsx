@@ -62,9 +62,9 @@ export default function Cli() {
       </Callout>
       <Callout tone="warn" title="Output you can parse">
         <p>
-          Two notices can be printed before the JSON and make it invalid: the first-run telemetry banner (
-          <a href={ISSUE + '39'}>#39</a>; run <C>skannr --telemetry-off</C> once) and a &quot;Cache hit&quot; line on a repeated
-          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>).
+          The first-run telemetry notice goes to stderr and does not affect JSON or Markdown output. A &quot;Cache
+          hit&quot; line on a repeated query can still precede the JSON (<a href={ISSUE + '41'}>#41</a>; add{' '}
+          <C>--skip-cache</C>).
         </p>
       </Callout>
       <p>
