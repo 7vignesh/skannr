@@ -16,9 +16,10 @@ export default function Api() {
       </p>
       <Callout tone="warn" title="Read these before relying on it">
         <p>
-          <strong>Printing.</strong> <C>analyzeProject</C> writes to stdout: &quot;Cache hit&quot; on a cached result (
-          <a href={ISSUE + '41'}>#41</a>) and &quot;Symbol mapping saved to&quot; when it writes a mapping. Do not print JSON
-          to stdout from the same process without <C>skipCache: true</C>.
+          <strong>Printing.</strong> In the updated source (unreleased), cached results are returned without a notice.
+          Published 0.3.0 still prints &quot;Cache hit&quot;; use <C>skipCache: true</C> there. <C>analyzeProject</C> still
+          writes &quot;Symbol mapping saved to&quot; to stdout when it writes a mapping, so enabling{' '}
+          <C>generateMapping</C> can interfere with JSON printed to stdout from the same process.
         </p>
         <p>
           <strong>Options that do nothing.</strong> <C>cacheConfig</C> is accepted and ignored, and a custom{' '}

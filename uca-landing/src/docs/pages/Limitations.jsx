@@ -139,8 +139,9 @@ export default function Limitations() {
           <a href={ISSUE + '40'}>#40</a>).
         </li>
         <li>
-          With <C>--json</C>, a &quot;Cache hit&quot; line can precede the JSON (
-          <a href={ISSUE + '41'}>#41</a>).
+          With <C>--json --with-mapping</C>, a &quot;Symbol mapping saved to&quot; message can precede the JSON when a
+          mapping is written. In the updated source (unreleased), plain JSON queries no longer print the cache-hit
+          notice (<a href={ISSUE + '41'}>#41</a>, fixed). Published 0.3.0 still needs <C>--skip-cache</C>.
         </li>
       </ul>
 

@@ -87,7 +87,6 @@ export async function analyzeProject(
       limit
     );
     if (cachedResult) {
-      console.log('📦 Cache hit! Using cached analysis result');
       return cachedResult;
     }
   }

@@ -60,11 +60,13 @@ export default function Cli() {
           <C>skannr init</C> adds <C>.skannr/cache</C> to <C>.gitignore</C>; add the mapping file yourself.
         </p>
       </Callout>
-      <Callout tone="warn" title="Output you can parse">
+      <Callout title="Output you can parse">
         <p>
-          The first-run telemetry notice goes to stderr and does not affect JSON or Markdown output. A &quot;Cache
-          hit&quot; line on a repeated query can still precede the JSON (<a href={ISSUE + '41'}>#41</a>; add{' '}
-          <C>--skip-cache</C>).
+          In the updated source (unreleased), the first-run telemetry notice goes to stderr and cached results no longer
+          print a &quot;Cache hit&quot; line. JSON and Markdown reports remain parseable on repeated queries without{' '}
+          <C>--skip-cache</C>. Published 0.3.0 still needs <C>--skip-cache</C> and <C>skannr --telemetry-off</C> before
+          scripting. With <C>--with-mapping</C>, a &quot;Symbol mapping saved to&quot; message can still be printed to stdout
+          when a mapping is written.
         </p>
       </Callout>
       <p>
