@@ -146,9 +146,11 @@ args = [ "-y", "skannr", "--mcp" ]`}
       <h2>2. From a script or a custom pipeline</h2>
       <p>
         If your agent does not speak MCP, call Skannr from the shell and paste the result into the prompt. Use{' '}
-        <C>--json</C> so you get the whole skeleton (the terminal and Markdown formats cut each one). The first-run
-        telemetry banner goes to stderr. A &quot;Cache hit&quot; line can still break parsing on a repeated query (add{' '}
-        <C>--skip-cache</C>; <a href="https://github.com/7vignesh/skannr/issues/41">issue #41</a>).
+        <C>--json</C> so you get the whole skeleton (the terminal and Markdown formats cut each one). In the updated
+        source (unreleased), the telemetry banner goes to stderr and cached queries no longer print a notice before the
+        JSON. Published 0.3.0 still needs <C>--skip-cache</C>, kept in the recipes below, and{' '}
+        <C>skannr --telemetry-off</C> once before scripting. Avoid <C>--with-mapping</C> in this pipeline: writing a mapping
+        still prints a message to stdout.
       </p>
       <CodeBlock language="bash" filename="terminal">
         {`skannr "retry link options" --root . --modules packages/client --limit 3 --json --skip-cache \\

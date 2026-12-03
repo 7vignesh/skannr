@@ -11,6 +11,7 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
 ### Fixed
 
+- **Cached queries no longer print a "Cache hit" message to stdout**, so repeated `--json` and `--format markdown` reports stay parseable without `--skip-cache`. Cache reads and writes are unchanged ([#41](https://github.com/7vignesh/skannr/issues/41)).
 - **The first-run telemetry banner goes to stderr instead of stdout**, keeping `--json` and `--format markdown` output free of the notice ([#39](https://github.com/7vignesh/skannr/issues/39)).
 - **`skannr agent` starts interactive chat instead of exiting with a missing-question error.** It also forwards `--question`, `--interactive`, `--limit`, `--model` and `--api-key` to the standalone agent CLI ([#44](https://github.com/7vignesh/skannr/issues/44)).
 - **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
