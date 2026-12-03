@@ -37,8 +37,8 @@ describe('skannr guard options', () => {
   });
 
   it('rejects guard --no-cache instead of accepting and ignoring it', () => {
-    const r = runCli(['guard', '--no-cache', '--root', dir], dir);
-    expect(r.status).not.toBe(0);
+    const r = runCli(['guard', '--no-cache'], dir);
+    expect(r.status).toBe(1);
     expect(r.stderr).toContain("unknown option '--no-cache'");
   });
 });
