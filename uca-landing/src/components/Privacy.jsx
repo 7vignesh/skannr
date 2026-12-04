@@ -28,10 +28,10 @@ export default function Privacy() {
           <div className="flex justify-center">
             <Lock size={28} className="text-accent" aria-hidden />
           </div>
-          <h2 className="mt-4 text-3xl md:text-5xl font-bold text-center tracking-tight">
+          <h2 className="glitch mt-4 text-3xl md:text-5xl font-semibold text-center tracking-tight">
             What leaves your machine.
           </h2>
-          <p className="mt-4 text-center text-[#888] max-w-2xl mx-auto">
+          <p className="mt-4 text-center text-muted-fg max-w-2xl mx-auto">
             skannr runs locally. This is the complete list of what it can send, and when.
           </p>
         </Reveal>
@@ -39,17 +39,17 @@ export default function Privacy() {
         <Reveal delay={80}>
           <div className="mt-10 overflow-hidden rounded-xl border border-border bg-card">
             <table className="w-full text-left">
-              <thead className="border-b border-white/5">
-                <tr className="text-[#888] text-sm">
+              <thead className="border-b border-fg/5">
+                <tr className="text-muted-fg text-sm">
                   <th className="px-6 py-4 font-medium">When</th>
                   <th className="px-6 py-4 font-medium">What is sent</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(({ when, sent }) => (
-                  <tr key={when} className="border-b border-white/5 last:border-b-0 align-top">
+                  <tr key={when} className="border-b border-fg/5 last:border-b-0 align-top">
                     <td className="px-6 py-4 font-mono text-sm text-accent whitespace-nowrap">{when}</td>
-                    <td className="px-6 py-4 text-[#d0d0d0]">{sent}</td>
+                    <td className="px-6 py-4 text-fg/80">{sent}</td>
                   </tr>
                 ))}
               </tbody>
@@ -58,7 +58,7 @@ export default function Privacy() {
         </Reveal>
 
         <Reveal delay={160}>
-          <p className="mt-6 text-center text-sm text-[#888]">
+          <p className="mt-6 text-center text-sm text-muted-fg">
             Open source under the MIT license.{' '}
             <a
               href="https://github.com/7vignesh/skannr#privacy"
