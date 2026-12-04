@@ -9,7 +9,7 @@ export default function Pagination({ slug }) {
   return (
     <nav
       aria-label="Pagination"
-      className="mt-16 grid grid-cols-1 gap-4 border-t border-white/5 pt-8 sm:grid-cols-2"
+      className="mt-16 grid grid-cols-1 gap-4 border-t border-fg/5 pt-8 sm:grid-cols-2"
     >
       {prev ? (
         <a
@@ -17,10 +17,10 @@ export default function Pagination({ slug }) {
           rel="prev"
           className="group rounded-xl border border-border bg-card p-4 transition-colors hover:border-accent/40 hover:bg-card-hover"
         >
-          <span className="flex items-center gap-1.5 text-xs text-[#888]">
+          <span className="flex items-center gap-1.5 text-xs text-muted-fg">
             <ArrowLeft size={14} aria-hidden /> Previous
           </span>
-          <span className="mt-1 block font-medium text-white group-hover:text-accent">{prev.title}</span>
+          <span className="mt-1 block font-medium text-fg group-hover:text-accent">{prev.title}</span>
         </a>
       ) : (
         <span aria-hidden className="hidden sm:block" />
@@ -31,10 +31,10 @@ export default function Pagination({ slug }) {
           rel="next"
           className="group rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-accent/40 hover:bg-card-hover sm:text-right"
         >
-          <span className="flex items-center gap-1.5 text-xs text-[#888] sm:justify-end">
+          <span className="flex items-center gap-1.5 text-xs text-muted-fg sm:justify-end">
             Next <ArrowRight size={14} aria-hidden />
           </span>
-          <span className="mt-1 block font-medium text-white group-hover:text-accent">{next.title}</span>
+          <span className="mt-1 block font-medium text-fg group-hover:text-accent">{next.title}</span>
         </a>
       ) : null}
     </nav>

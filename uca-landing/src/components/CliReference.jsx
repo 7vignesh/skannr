@@ -42,15 +42,15 @@ export default function CliReference() {
     <section className="py-24 px-5">
       <div className="max-w-5xl mx-auto">
         <Reveal>
-          <h2 className="text-3xl md:text-5xl font-bold text-center tracking-tight">Commands & options.</h2>
+          <h2 className="glitch text-3xl md:text-5xl font-semibold text-center tracking-tight">Commands & options.</h2>
         </Reveal>
 
         <Reveal delay={80}>
-          <h3 className="mt-12 mb-4 text-xl font-semibold text-white/80">Commands</h3>
-          <div className="overflow-hidden rounded-xl border border-border bg-card transition-colors duration-300 hover:border-white/10">
+          <h3 className="mt-12 mb-4 text-xl font-semibold text-fg/80">Commands</h3>
+          <div className="overflow-hidden rounded-xl border border-border bg-card transition-colors duration-300 hover:border-fg/10">
             <table className="w-full text-left">
-              <thead className="border-b border-white/5">
-                <tr className="text-[#888] text-sm">
+              <thead className="border-b border-fg/5">
+                <tr className="text-muted-fg text-sm">
                   <th className="px-6 py-4 font-medium">Command</th>
                   <th className="px-6 py-4 font-medium">Description</th>
                 </tr>
@@ -59,10 +59,10 @@ export default function CliReference() {
                 {commands.map(([cmd, description]) => (
                   <tr
                     key={cmd}
-                    className="border-b border-white/5 transition-colors duration-200 last:border-b-0 hover:bg-white/[0.03]"
+                    className="border-b border-fg/5 transition-colors duration-200 last:border-b-0 hover:bg-fg/[0.03]"
                   >
                     <td className="px-6 py-4 font-mono text-accent">{cmd}</td>
-                    <td className="px-6 py-4 text-[#d0d0d0]">{description}</td>
+                    <td className="px-6 py-4 text-fg/80">{description}</td>
                   </tr>
                 ))}
               </tbody>
@@ -71,11 +71,11 @@ export default function CliReference() {
         </Reveal>
 
         <Reveal delay={160}>
-          <h3 className="mt-10 mb-4 text-xl font-semibold text-white/80">Options</h3>
-          <div className="overflow-hidden rounded-xl border border-border bg-card transition-colors duration-300 hover:border-white/10">
+          <h3 className="mt-10 mb-4 text-xl font-semibold text-fg/80">Options</h3>
+          <div className="overflow-hidden rounded-xl border border-border bg-card transition-colors duration-300 hover:border-fg/10">
             <table className="w-full text-left">
-              <thead className="border-b border-white/5">
-                <tr className="text-[#888] text-sm">
+              <thead className="border-b border-fg/5">
+                <tr className="text-muted-fg text-sm">
                   <th className="px-6 py-4 font-medium">Flag</th>
                   <th className="px-6 py-4 font-medium">Description</th>
                 </tr>
@@ -84,10 +84,10 @@ export default function CliReference() {
                 {flags.map(([flag, description]) => (
                   <tr
                     key={flag}
-                    className="border-b border-white/5 transition-colors duration-200 last:border-b-0 hover:bg-white/[0.03]"
+                    className="border-b border-fg/5 transition-colors duration-200 last:border-b-0 hover:bg-fg/[0.03]"
                   >
                     <td className="px-6 py-4 font-mono text-accent">{flag}</td>
-                    <td className="px-6 py-4 text-[#d0d0d0]">{description}</td>
+                    <td className="px-6 py-4 text-fg/80">{description}</td>
                   </tr>
                 ))}
               </tbody>

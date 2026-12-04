@@ -11,8 +11,8 @@ export function Callout({ tone = 'info', title, children }) {
       }`}
     >
       <Icon size={18} aria-hidden className={`mt-0.5 shrink-0 ${warn ? 'text-yellow' : 'text-accent'}`} />
-      <div className="min-w-0 text-[#d0d0d0] [&_p]:mt-2 [&_p:first-child]:mt-0">
-        {title ? <p className="font-semibold text-white">{title}</p> : null}
+      <div className="min-w-0 text-fg/80 [&_p]:mt-2 [&_p:first-child]:mt-0">
+        {title ? <p className="font-semibold text-fg">{title}</p> : null}
         {children}
       </div>
     </aside>
@@ -22,7 +22,7 @@ export function Callout({ tone = 'info', title, children }) {
 /** A small badge, for example "main only". */
 export function Badge({ tone = 'neutral', children }) {
   const tones = {
-    neutral: 'border-white/15 text-[#b0b0b0]',
+    neutral: 'border-fg/15 text-fg/80',
     warn: 'border-yellow/40 text-yellow',
     ok: 'border-green/40 text-green',
   }
@@ -38,7 +38,7 @@ export function Table({ head, rows }) {
   return (
     <div className="my-6 overflow-x-auto rounded-xl border border-border">
       <table className="w-full min-w-[32rem] text-left text-sm">
-        <thead className="border-b border-white/5 bg-card text-[#888]">
+        <thead className="border-b border-fg/5 bg-card text-muted-fg">
           <tr>
             {head.map((h) => (
               <th key={h} className="px-4 py-3 font-medium">
@@ -49,9 +49,9 @@ export function Table({ head, rows }) {
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i} className="border-b border-white/5 align-top last:border-b-0">
+            <tr key={i} className="border-b border-fg/5 align-top last:border-b-0">
               {row.map((cell, j) => (
-                <td key={j} className={`px-4 py-3 ${j === 0 ? 'font-mono text-accent' : 'text-[#d0d0d0]'}`}>
+                <td key={j} className={`px-4 py-3 ${j === 0 ? 'font-mono text-accent' : 'text-fg/80'}`}>
                   {cell}
                 </td>
               ))}
@@ -65,5 +65,5 @@ export function Table({ head, rows }) {
 
 /** Inline code. */
 export function C({ children }) {
-  return <code className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[0.9em] text-[#e8e8e8]">{children}</code>
+  return <code className="rounded bg-fg/[0.07] px-1.5 py-0.5 font-mono text-[0.9em] text-fg/80">{children}</code>
 }

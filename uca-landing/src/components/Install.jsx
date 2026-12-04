@@ -93,7 +93,7 @@ export default function Install() {
     <section id="install" className="py-24 px-5">
       <div className="max-w-5xl mx-auto">
         <Reveal>
-          <h2 className="text-3xl md:text-5xl font-bold text-center tracking-tight">Up in 30 seconds.</h2>
+          <h2 className="glitch text-3xl md:text-5xl font-semibold text-center tracking-tight">Up in 30 seconds.</h2>
         </Reveal>
 
         <div className="mt-10 flex flex-wrap justify-center gap-2">
@@ -103,8 +103,8 @@ export default function Install() {
               onClick={() => setActive(tab)}
               className={`rounded-lg border px-4 py-2 text-sm transition-all duration-300 ${
                 active === tab
-                  ? 'border-accent bg-accent/10 text-accent shadow-[0_0_24px_-8px_rgba(0,212,255,0.35)]'
-                  : 'border-white/10 text-[#888] hover:border-white/25 hover:text-white'
+                  ? 'border-accent bg-accent/10 text-accent '
+                  : 'border-fg/10 text-muted-fg hover:border-fg/25 hover:text-fg'
               }`}
             >
               {tab}
@@ -116,24 +116,24 @@ export default function Install() {
           key={active}
           className="mt-8 overflow-hidden rounded-xl border border-border bg-card motion-safe:animate-fade-in motion-reduce:animate-none"
         >
-          <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
             <div className="flex gap-2">
-              <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
-              <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
-              <span className="h-3 w-3 rounded-full bg-[#28c840]" />
+              <span className="h-3 w-3 rounded-full bg-fg/15" />
+              <span className="h-3 w-3 rounded-full bg-fg/15" />
+              <span className="h-3 w-3 rounded-full bg-fg/15" />
             </div>
             <button
               onClick={doCopy}
-              className="rounded-md border border-white/15 px-3 py-1 text-sm transition-all duration-300 hover:border-accent hover:text-accent hover:shadow-[0_0_16px_-4px_rgba(0,212,255,0.4)] active:scale-95"
+              className="rounded-md border border-fg/15 px-3 py-1 text-sm transition-all duration-300 hover:border-accent hover:text-accent  active:scale-95"
             >
               {copied ? 'Copied!' : 'Copy'}
             </button>
           </div>
-          <pre className="overflow-x-auto p-5 font-mono text-sm text-[#e8e8e8]">{snippets[active]}</pre>
+          <pre className="overflow-x-auto p-5 font-mono text-sm text-fg/80">{snippets[active]}</pre>
         </div>
 
         {active === 'MCP Server' && (
-          <p className="mt-4 text-sm text-[#888]">
+          <p className="mt-4 text-sm text-muted-fg">
             Or run skannr init to write this for the agents it finds in your project: Claude Code, Cursor, Kiro, VS Code,
             Gemini CLI, Codex (as TOML) and Pi. By hand, add it to .mcp.json (Claude Code), .cursor/mcp.json, .pi/mcp.json,
             or your agent's MCP config.
@@ -141,7 +141,7 @@ export default function Install() {
         )}
 
         {active === 'GitHub Action' && (
-          <p className="mt-4 text-sm text-[#888]">
+          <p className="mt-4 text-sm text-muted-fg">
             Add GEMINI_API_KEY (or OPENAI_API_KEY) as a repository secret. Without a key the action skips the review and
             passes. Use @v0.3.0 for a fixed version or @main for the latest code.
           </p>

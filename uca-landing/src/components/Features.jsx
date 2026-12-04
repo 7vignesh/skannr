@@ -70,20 +70,20 @@ export default function Features() {
     <section id="features" className="py-24 px-5">
       <div className="max-w-6xl mx-auto">
         <Reveal>
-          <h2 className="text-3xl md:text-5xl font-bold text-center tracking-tight">
+          <h2 className="glitch text-3xl md:text-5xl font-semibold text-center tracking-tight">
             Everything you need. Nothing you don't.
           </h2>
         </Reveal>
         <div className="mt-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {features.map(({ icon: Icon, title, body }, i) => (
             <Reveal key={title} delay={i * 70} className="h-full">
-              <article className="group h-full rounded-xl border border-border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:border-accent/40 hover:bg-card-hover hover:shadow-[0_0_36px_rgba(0,212,255,0.12)]">
+              <article className="group h-full rounded-xl border border-border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:border-accent/40 hover:bg-card-hover ">
                 <Icon
                   size={24}
                   className="mb-4 text-accent transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3"
                 />
                 <h3 className="mb-2 text-xl font-semibold">{title}</h3>
-                <p className="text-[#888]">{body}</p>
+                <p className="text-muted-fg">{body}</p>
               </article>
             </Reveal>
           ))}

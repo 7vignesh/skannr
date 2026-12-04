@@ -52,11 +52,11 @@ export default function CodeBlock({ language, filename, children }) {
 
   return (
     <figure className="my-6 overflow-hidden rounded-xl border border-border bg-card">
-      <figcaption className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-2">
-        <span className="min-w-0 truncate font-mono text-xs text-[#888]">
+      <figcaption className="flex items-center justify-between gap-3 border-b border-fg/5 px-4 py-2">
+        <span className="min-w-0 truncate font-mono text-xs text-muted-fg">
           {filename ? (
             <>
-              <span className="text-[#d0d0d0]">{filename}</span>
+              <span className="text-fg/80">{filename}</span>
               {language ? <span className="ml-2 uppercase tracking-wide">{language}</span> : null}
             </>
           ) : (
@@ -70,14 +70,14 @@ export default function CodeBlock({ language, filename, children }) {
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
             state === 'failed'
               ? 'border-yellow/40 text-yellow'
-              : 'border-white/15 text-[#d0d0d0] hover:border-accent hover:text-accent'
+              : 'border-fg/15 text-fg/80 hover:border-accent hover:text-accent'
           }`}
         >
           {state === 'copied' ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
           <span aria-live="polite">{label}</span>
         </button>
       </figcaption>
-      <pre className="overflow-x-auto p-4 font-mono text-sm leading-6 text-[#e8e8e8]">
+      <pre className="overflow-x-auto p-4 font-mono text-sm leading-6 text-fg/80">
         <code>{code}</code>
       </pre>
     </figure>
