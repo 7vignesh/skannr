@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { useScrollNav } from '../hooks/useScrollNav'
+import ThemeToggle from './ThemeToggle'
 
 const links = [
   { label: 'How it works', href: '#how-it-works' },
@@ -18,7 +19,7 @@ export default function Navbar() {
   return (
     <nav
       className={`fixed top-0 z-50 w-full transition-all duration-300 ${
-        scrolled ? 'backdrop-blur-md bg-black/60 border-b border-white/5' : ''
+        scrolled ? 'backdrop-blur-md bg-bg/85 border-b border-fg/5' : ''
       }`}
     >
       <div className="mx-auto max-w-6xl px-5 py-4">
@@ -36,27 +37,32 @@ export default function Navbar() {
               <a
                 key={link.label}
                 href={link.href}
-                className="group relative py-1 text-sm text-[#888] transition-colors hover:text-white"
+                className="group relative py-1 text-sm text-muted-fg transition-colors hover:text-fg"
               >
                 {link.label}
                 <span className="absolute bottom-0 left-0 h-[2px] w-0 bg-accent transition-all duration-300 ease-out group-hover:w-full" />
               </a>
             ))}
+            <ThemeToggle />
             <a
               href="https://github.com/7vignesh/skannr"
-              className="border border-white/20 text-sm px-4 py-1.5 rounded-lg transition-all duration-300 hover:border-accent hover:text-accent hover:shadow-[0_0_20px_-6px_rgba(0,212,255,0.45)] hover:-translate-y-px"
+              className="border border-fg/20 text-sm px-4 py-1.5 rounded-lg transition-all duration-300 hover:border-accent hover:text-accent  hover:-translate-y-px"
             >
               GitHub
             </a>
           </div>
 
-          <button
-            className="md:hidden text-white/80 hover:text-accent transition-colors"
-            onClick={() => setOpen((v) => !v)}
-            aria-label="Toggle menu"
-          >
-            {open ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <ThemeToggle />
+            <button
+              className="text-fg/80 hover:text-accent transition-colors"
+              onClick={() => setOpen((v) => !v)}
+              aria-label="Toggle menu"
+              aria-expanded={open}
+            >
+              {open ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </div>
 
         {open && (
@@ -66,7 +72,7 @@ export default function Navbar() {
                 <a
                   key={link.label}
                   href={link.href}
-                  className="text-sm text-[#888] hover:text-white transition-colors"
+                  className="text-sm text-muted-fg hover:text-fg transition-colors"
                   onClick={() => setOpen(false)}
                 >
                   {link.label}
@@ -74,7 +80,7 @@ export default function Navbar() {
               ))}
               <a
                 href="https://github.com/7vignesh/skannr"
-                className="mt-1 w-fit border border-white/20 text-sm px-4 py-1.5 rounded-lg hover:border-accent hover:text-accent transition-all"
+                className="mt-1 w-fit border border-fg/20 text-sm px-4 py-1.5 rounded-lg hover:border-accent hover:text-accent transition-all"
                 onClick={() => setOpen(false)}
               >
                 GitHub

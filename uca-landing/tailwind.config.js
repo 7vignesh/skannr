@@ -3,20 +3,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: '#0a0a0a',
-        card: '#111111',
-        'card-hover': '#161616',
-        accent: '#00d4ff',
-        purple: '#a855f7',
-        green: '#22c55e',
-        yellow: '#eab308',
-        border: 'rgba(255,255,255,0.07)',
+        bg: 'rgb(var(--bg) / <alpha-value>)',
+        fg: 'rgb(var(--fg) / <alpha-value>)',
+        card: 'rgb(var(--card) / <alpha-value>)',
+        'card-hover': 'rgb(var(--card-hover) / <alpha-value>)',
+        'muted-fg': 'rgb(var(--muted-fg) / <alpha-value>)',
+        accent: 'rgb(var(--fg) / <alpha-value>)',
+        purple: 'rgb(var(--purple) / <alpha-value>)',
+        green: 'rgb(var(--green) / <alpha-value>)',
+        yellow: 'rgb(var(--yellow) / <alpha-value>)',
+        border: 'rgb(var(--fg) / 0.12)',
+      },
+      borderRadius: {
+        lg: '4px',
+        xl: '6px',
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
-        mono: ['JetBrains Mono', 'monospace'],
+        sans: ['Geist', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        display: ['"Bricolage Grotesque"', 'Geist', 'ui-sans-serif', 'sans-serif'],
       },
       keyframes: {
+        marquee: {
+          '0%': { transform: 'translateX(0)' },
+          '100%': { transform: 'translateX(-50%)' },
+        },
         fadeInUp: {
           '0%': { opacity: '0', transform: 'translateY(28px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
@@ -40,12 +51,12 @@ export default {
         },
         pulseGlow: {
           '0%, 100%': {
-            boxShadow: '0 0 0 0 rgba(0, 212, 255, 0)',
-            borderColor: 'rgba(255, 255, 255, 0.07)',
+            boxShadow: '0 0 0 0 rgba(10, 10, 10, 0)',
+            borderColor: 'rgba(10, 10, 10, 0.12)',
           },
           '50%': {
-            boxShadow: '0 0 56px -8px rgba(0, 212, 255, 0.45)',
-            borderColor: 'rgba(0, 212, 255, 0.35)',
+            boxShadow: '0 0 56px -8px rgba(10, 10, 10, 0.18)',
+            borderColor: 'rgba(10, 10, 10, 0.4)',
           },
         },
         barGrow: {
@@ -54,6 +65,7 @@ export default {
         },
       },
       animation: {
+        marquee: 'marquee 34s linear infinite',
         'fade-in-up': 'fadeInUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards',
         'fade-in': 'fadeIn 0.45s ease-out forwards',
         'scale-in': 'scaleIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards',

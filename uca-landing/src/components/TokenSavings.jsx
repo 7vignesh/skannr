@@ -40,10 +40,10 @@ export default function TokenSavings() {
     <section className="py-24 px-5">
       <div className="max-w-5xl mx-auto">
         <Reveal>
-          <h2 className="text-3xl md:text-5xl font-bold text-center tracking-tight">
+          <h2 className="glitch text-3xl md:text-5xl font-semibold text-center tracking-tight">
             Stop burning tokens on full file reads.
           </h2>
-          <p className="mt-4 text-center text-[#888] max-w-2xl mx-auto">
+          <p className="mt-4 text-center text-muted-fg max-w-2xl mx-auto">
             Every time your AI reads a file, you pay for every line — including the function bodies
             it doesn't need. Skannr strips the noise and returns only structure.
           </p>
@@ -56,27 +56,27 @@ export default function TokenSavings() {
               <article
                 className={`group h-full rounded-xl border p-6 transition-all duration-300 ${
                   item.highlight
-                    ? 'border-accent/40 bg-accent/[0.04] hover:border-accent/60 hover:shadow-[0_0_36px_rgba(0,212,255,0.12)]'
-                    : 'border-border bg-card hover:border-white/10 hover:bg-card-hover'
+                    ? 'border-accent/40 bg-accent/[0.04] hover:border-accent/60 '
+                    : 'border-border bg-card hover:border-fg/10 hover:bg-card-hover'
                 }`}
               >
-                <h3 className={`text-lg font-semibold mb-3 ${item.highlight ? 'text-accent' : 'text-white'}`}>
+                <h3 className={`text-lg font-semibold mb-3 ${item.highlight ? 'text-accent' : 'text-fg'}`}>
                   {item.label}
                 </h3>
-                <p className="text-[#888] text-sm mb-4">{item.scenario}</p>
+                <p className="text-muted-fg text-sm mb-4">{item.scenario}</p>
                 <div className="space-y-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-[#888]">Files processed</span>
-                    <span className="font-mono text-[#d0d0d0]">{item.files}</span>
+                    <span className="text-muted-fg">Files processed</span>
+                    <span className="font-mono text-fg/80">{item.files}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-[#888]">Tokens in context</span>
+                    <span className="text-muted-fg">Tokens in context</span>
                     <span className={`font-mono font-semibold ${item.highlight ? 'text-accent' : 'text-yellow'}`}>
                       {item.tokens}
                     </span>
                   </div>
-                  <div className="pt-2 border-t border-white/5">
-                    <span className={`text-sm font-medium ${item.highlight ? 'text-green' : 'text-[#888]'}`}>
+                  <div className="pt-2 border-t border-fg/5">
+                    <span className={`text-sm font-medium ${item.highlight ? 'text-green' : 'text-muted-fg'}`}>
                       {item.cost}
                     </span>
                   </div>
@@ -107,7 +107,7 @@ export default function TokenSavings() {
                 <code className="block w-fit rounded-lg border border-border px-3 py-1.5 font-mono text-xs text-accent mb-3">
                   {command}
                 </code>
-                <p className="text-[#888] text-sm">{desc}</p>
+                <p className="text-muted-fg text-sm">{desc}</p>
               </article>
             </Reveal>
           ))}
@@ -115,12 +115,12 @@ export default function TokenSavings() {
 
         {/* Clarification */}
         <Reveal delay={200}>
-          <p className="mt-10 text-center text-sm text-[#888] max-w-xl mx-auto">
+          <p className="mt-10 text-center text-sm text-muted-fg max-w-xl mx-auto">
             Skeletons show structure: signatures, types, imports, and the line range of every symbol in six languages.
             If you need a function body, read_symbol_range (or skannr skeleton plus a line read) returns just that one
             implementation. Run skannr report --format html to see the saving on your own project.
           </p>
-          <p className="mt-4 text-center text-sm text-[#888] max-w-xl mx-auto">
+          <p className="mt-4 text-center text-sm text-muted-fg max-w-xl mx-auto">
             Token counts are approximate (skannr's own counter). Across six queries on NestJS,
             TypeORM and tRPC the reduction ranged from 72% to 97%, 88% on average, and in one
             case skeletons were larger than the source. In a scripted tool-call benchmark,

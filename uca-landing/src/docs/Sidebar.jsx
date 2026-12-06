@@ -21,7 +21,7 @@ function Group({ group, currentSlug, onNavigate }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={id}
-        className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-[#888] transition-colors hover:text-white"
+        className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-muted-fg transition-colors hover:text-fg"
       >
         {group.name}
         <ChevronDown
@@ -43,7 +43,7 @@ function Group({ group, currentSlug, onNavigate }) {
                   className={`block rounded-md border-l-2 px-3 py-1.5 text-sm transition-colors ${
                     active
                       ? 'border-accent bg-accent/10 text-accent'
-                      : 'border-transparent text-[#b0b0b0] hover:bg-white/[0.04] hover:text-white'
+                      : 'border-transparent text-fg/80 hover:bg-fg/[0.04] hover:text-fg'
                   }`}
                 >
                   {page.title}
@@ -107,7 +107,7 @@ export default function Sidebar({ currentSlug }) {
         onClick={() => setDrawer(true)}
         aria-label="Open documentation menu"
         aria-expanded={drawer}
-        className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full border border-white/15 bg-card px-4 py-2.5 text-sm text-white shadow-lg shadow-black/50 md:hidden"
+        className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full border border-fg/15 bg-card px-4 py-2.5 text-sm text-fg shadow-lg shadow-fg/10 md:hidden"
       >
         <Menu size={16} aria-hidden /> Menu
       </button>
@@ -124,16 +124,16 @@ export default function Sidebar({ currentSlug }) {
             type="button"
             aria-label="Close documentation menu"
             onClick={() => setDrawer(false)}
-            className="absolute inset-0 bg-black/70"
+            className="absolute inset-0 bg-bg/85"
           />
           <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border bg-bg">
-            <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
               <span className="font-mono text-sm text-accent">skannr docs</span>
               <button
                 type="button"
                 onClick={() => setDrawer(false)}
                 aria-label="Close documentation menu"
-                className="text-white/80 transition-colors hover:text-accent"
+                className="text-fg/80 transition-colors hover:text-accent"
               >
                 <X size={18} aria-hidden />
               </button>

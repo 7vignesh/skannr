@@ -2,12 +2,96 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg: 255 255 255;
+  --fg: 10 10 10;
+  --card: 255 255 255;
+  --card-hover: 246 246 246;
+  --muted-fg: 102 102 102;
+  --green: 14 122 68;
+  --yellow: 180 83 9;
+  --purple: 82 82 82;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: 10 10 10;
+  --fg: 242 242 242;
+  --card: 18 18 18;
+  --card-hover: 27 27 27;
+  --muted-fg: 163 163 163;
+  --green: 52 211 153;
+  --yellow: 251 191 36;
+  --purple: 163 163 163;
+  color-scheme: dark;
+}
+
 html {
   scroll-behavior: smooth;
 }
 
 body {
-  background-color: #0a0a0a;
-  color: #f0f0f0;
-  font-family: 'Inter', sans-serif;
+  background-color: rgb(var(--bg));
+  color: rgb(var(--fg));
+  font-family: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: 'ss01', 'cv01', 'cv03';
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+::selection {
+  background: rgb(var(--fg));
+  color: rgb(var(--bg));
+}
+
+h1,
+h2 {
+  font-family: 'Bricolage Grotesque', 'Geist', ui-sans-serif, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+/* Film grain overlay, as on graphify.com */
+.site-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.03;
+  mix-blend-mode: multiply;
+  background-size: 150px 150px;
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/></filter><rect width='150' height='150' filter='url(%23g)'/></svg>");
+}
+
+:root[data-theme='dark'] .site-grain {
+  filter: invert(1);
+  mix-blend-mode: screen;
+  opacity: 0.025;
+}
+
+/* Mono uppercase label */
+.eyebrow {
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgb(var(--muted-fg));
+}
+
+/* Short RGB-split glitch on hover, used on headings */
+@keyframes glitch-fx {
+  0%, 100% { text-shadow: none; transform: translate(0); }
+  20% { text-shadow: 2px 0 #ff005a99, -2px 0 #00dcff99; transform: translate(-2px, 1px); }
+  40% { text-shadow: -2px 0 #ff005a99, 2px 0 #00dcff99; transform: translate(2px, -1px); }
+  60% { text-shadow: 1px 0 #ff005a80, -1px 0 #00dcff80; transform: translate(-1px, 0); }
+}
+
+.glitch:hover {
+  animation: glitch-fx 0.5s steps(2, end) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glitch:hover {
+    animation: none;
+  }
 }

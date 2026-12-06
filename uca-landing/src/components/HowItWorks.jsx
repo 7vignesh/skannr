@@ -36,7 +36,7 @@ export default function HowItWorks() {
     <section id="how-it-works" className="py-24 px-5">
       <div className="max-w-5xl mx-auto">
         <Reveal>
-          <h2 className="text-3xl md:text-5xl font-bold text-center tracking-tight">
+          <h2 className="glitch text-3xl md:text-5xl font-semibold text-center tracking-tight">
             Simple to use. Sophisticated underneath.
           </h2>
         </Reveal>
@@ -45,21 +45,21 @@ export default function HowItWorks() {
           {steps.map((step, idx) => (
             <Reveal key={step.title} delay={idx * 100} className="w-full">
               <div
-                className={`group grid gap-6 py-10 md:grid-cols-[120px,1fr] ${idx < steps.length - 1 ? 'border-b border-white/5' : ''}`}
+                className={`group grid gap-6 py-10 md:grid-cols-[120px,1fr] ${idx < steps.length - 1 ? 'border-b border-fg/5' : ''}`}
               >
-                <span className="font-mono text-7xl font-bold leading-none text-white/5 transition-colors duration-500 group-hover:text-accent/25">
+                <span className="font-mono text-7xl font-bold leading-none text-fg/5 transition-colors duration-500 group-hover:text-accent/25">
                   {String(idx + 1).padStart(2, '0')}
                 </span>
                 <div>
-                  <h3 className="text-2xl font-semibold transition-colors duration-300 group-hover:text-white">
+                  <h3 className="text-2xl font-semibold transition-colors duration-300 group-hover:text-fg">
                     {step.title}
                   </h3>
                   {step.code && (
-                    <code className="mt-4 block w-fit rounded-lg border border-border px-3 py-2 font-mono text-sm text-accent transition-all duration-300 group-hover:border-accent/30 group-hover:shadow-[0_0_20px_-8px_rgba(0,212,255,0.35)]">
+                    <code className="mt-4 block w-fit rounded-lg border border-border px-3 py-2 font-mono text-sm text-accent transition-all duration-300 group-hover:border-accent/30 ">
                       {step.code}
                     </code>
                   )}
-                  <p className="mt-4 text-[#888]">{step.desc}</p>
+                  <p className="mt-4 text-muted-fg">{step.desc}</p>
                 </div>
               </div>
             </Reveal>
