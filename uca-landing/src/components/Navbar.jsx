@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { useScrollNav } from '../hooks/useScrollNav'
+import ThemeToggle from './ThemeToggle'
 
 const links = [
   { label: 'How it works', href: '#how-it-works' },
@@ -42,6 +43,7 @@ export default function Navbar() {
                 <span className="absolute bottom-0 left-0 h-[2px] w-0 bg-accent transition-all duration-300 ease-out group-hover:w-full" />
               </a>
             ))}
+            <ThemeToggle />
             <a
               href="https://github.com/7vignesh/skannr"
               className="border border-fg/20 text-sm px-4 py-1.5 rounded-lg transition-all duration-300 hover:border-accent hover:text-accent  hover:-translate-y-px"
@@ -50,13 +52,17 @@ export default function Navbar() {
             </a>
           </div>
 
-          <button
-            className="md:hidden text-fg/80 hover:text-accent transition-colors"
-            onClick={() => setOpen((v) => !v)}
-            aria-label="Toggle menu"
-          >
-            {open ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <ThemeToggle />
+            <button
+              className="text-fg/80 hover:text-accent transition-colors"
+              onClick={() => setOpen((v) => !v)}
+              aria-label="Toggle menu"
+              aria-expanded={open}
+            >
+              {open ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </div>
 
         {open && (

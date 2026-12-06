@@ -9,9 +9,9 @@ export default {
         'card-hover': 'rgb(var(--card-hover) / <alpha-value>)',
         'muted-fg': 'rgb(var(--muted-fg) / <alpha-value>)',
         accent: 'rgb(var(--fg) / <alpha-value>)',
-        purple: '#525252',
-        green: '#0e7a44',
-        yellow: '#b45309',
+        purple: 'rgb(var(--purple) / <alpha-value>)',
+        green: 'rgb(var(--green) / <alpha-value>)',
+        yellow: 'rgb(var(--yellow) / <alpha-value>)',
         border: 'rgb(var(--fg) / 0.12)',
       },
       borderRadius: {

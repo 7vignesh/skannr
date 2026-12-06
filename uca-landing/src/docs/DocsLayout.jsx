@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Github } from 'lucide-react'
+import ThemeToggle from '../components/ThemeToggle'
 import Sidebar from './Sidebar'
 import Pagination from './Pagination'
 import { DOCS_BASE, FIRST_PAGE, findPage, pagePath } from './pages'
@@ -26,6 +27,7 @@ function TopBar() {
           <a href="/" className="hidden text-muted-fg transition-colors hover:text-fg sm:inline">
             Overview
           </a>
+          <ThemeToggle />
           <a
             href={REPO}
             className="inline-flex items-center gap-1.5 rounded-lg border border-fg/20 px-3 py-1.5 transition-colors hover:border-accent hover:text-accent"

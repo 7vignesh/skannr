@@ -60,7 +60,7 @@ export default function Hero() {
     <section
       className="relative px-5 pt-32 pb-24 min-h-screen flex flex-col items-center justify-center"
       style={{
-        backgroundImage: 'radial-gradient(rgba(10,10,10,0.07) 1px, transparent 1px)',
+        backgroundImage: 'radial-gradient(rgb(var(--fg) / 0.07) 1px, transparent 1px)',
         backgroundSize: '32px 32px',
       }}
     >
