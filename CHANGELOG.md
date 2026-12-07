@@ -4,6 +4,10 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- **`skannr update`** checks the npm registry for a newer version. A global npm install updates itself; `npx` and project-local installs print the correct update command instead of modifying another installation. `skannr update --check` only checks.
+
 ## 0.3.1
 
 ### Added
