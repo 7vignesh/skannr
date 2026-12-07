@@ -4,10 +4,15 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
 
 ## Unreleased
 
+## 0.3.1
+
 ### Added
 
 - **`skannr hooks install | uninstall | refresh`**: opt-in `post-commit` and `post-checkout` hooks that re-skeletonize the files a commit or branch checkout changed, in the background, so `.skannr/cache` is warm. They never block or fail git, and they keep existing hook content. Uninstall restores it byte for byte. Hooks are found with `git rev-parse --git-path hooks`, so `core.hooksPath` and worktrees work ([#66](https://github.com/7vignesh/skannr/issues/66)).
 - `npm run bench:tools -- --baseline <old results.json>` prints a before/after timing table.
+- **Cross-platform GitHub Actions CI** tests Node 20 and 22 on Ubuntu, macOS, and Windows, with a single `ci-ok` gate for branch protection. The workflow runs typechecking, build, the full test suite, package checks, and CLI smoke tests.
+- **Tokenless npm releases** publish from `v*` tags through npm Trusted Publishing (GitHub OIDC) with provenance, after checking the tag and `package.json` version match. A GitHub Release is created after a successful publish.
+- `SECURITY.md` documents the local-first security model, private vulnerability reporting, and npm provenance verification.
 
 ### Fixed
 
