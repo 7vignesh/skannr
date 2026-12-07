@@ -31,6 +31,7 @@ describe('publish workflow', () => {
   });
 
   it('uses Node 24 and the public npm registry without dependency caching', () => {
+    expect(publishJob).toContain('uses: actions/setup-node@v5');
     expect(publishJob).toContain("node-version: '24'");
     expect(publishJob).toContain("registry-url: 'https://registry.npmjs.org'");
     expect(publishJob).toContain('package-manager-cache: false');
