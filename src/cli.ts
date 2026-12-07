@@ -821,6 +821,18 @@ guardCommand
   });
 
 // ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+program
+  .command('update')
+  .description('Check npm for a newer skannr and update this installation')
+  .option('--check', 'check for an update without installing it')
+  .action(async (cmdOpts: { check?: boolean }) => {
+    const { createUpdateDeps, runSelfUpdate } = await import('./update');
+    process.exit(runSelfUpdate(createUpdateDeps(VERSION), cmdOpts.check === true));
+  });
+
+// ---------------------------------------------------------------------------
 // Help
 // ---------------------------------------------------------------------------
 program.addHelpText(
@@ -847,6 +859,8 @@ Examples:
   skannr agent                             Interactive mode
   skannr cache stats                       Cache hit rate
   skannr cache clear                       Wipe cache
+  skannr update --check                    Check for a newer release
+  skannr update                            Update a global install
 
 MCP: npx -y skannr --mcp
 `,

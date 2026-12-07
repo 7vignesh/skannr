@@ -21,6 +21,15 @@ Or use without installing:
 npx skannr "how does auth work?"
 ```
 
+Check for a newer release, or update a global install:
+
+```bash
+skannr update --check
+skannr update
+```
+
+For an `npx` or project-local install, `skannr update` prints the command for that install mode instead of changing a different copy.
+
 ## Quick start
 
 ```bash
