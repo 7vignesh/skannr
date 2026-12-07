@@ -1,8 +1,15 @@
 # Skannr
 
+[![CI](https://github.com/7vignesh/skannr/actions/workflows/ci.yml/badge.svg)](https://github.com/7vignesh/skannr/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/skannr)](https://www.npmjs.com/package/skannr)
+[![npm weekly downloads](https://img.shields.io/npm/dw/skannr)](https://www.npmjs.com/package/skannr)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 A CLI tool and MCP server that helps developers and AI assistants understand any codebase. Scans files, generates compressed structural skeletons with the exact line range of every symbol (TypeScript, JavaScript, Python, Go, Rust, Java), and ranks results using hybrid retrieval. On six queries against NestJS, TypeORM and tRPC, the skeletons it returned used 72% to 97% fewer tokens than the whole module (88% on average). Compared file by file with their own source, skeletons save less (43% on average in the same benchmark), and on small files they can be larger. See [Benchmarks](./docs/BENCHMARKS.md) for the method and the limits, and [CHANGELOG.md](./CHANGELOG.md) for what is new in 0.3.0.
 
 ## Install
+
+Requires Node.js 20 or newer.
 
 ```bash
 npm install -g skannr
@@ -413,6 +420,10 @@ What can leave your machine:
 | telemetry, see below | which flags you used, an anonymous id, skannr and Node versions, OS | `skannr-telemetry.vercel.app` |
 
 Telemetry never includes code, questions, or file paths. It only fires for questions asked with `skannr "<question>"`, and only when enabled. **It is enabled automatically 7 days after the first-run banner unless you turn it off.** The banner says so. Run `skannr --telemetry-off` to disable it for good, or `--telemetry-on` to enable it at once. This default is being reviewed in [#17](https://github.com/7vignesh/skannr/issues/17).
+
+## Releasing
+
+Pushing a `v*` tag that exactly matches the version in `package.json` starts the release workflow. It runs the full checks, then publishes with `npm publish --provenance` and creates a GitHub Release. Publishing uses npm Trusted Publishing over GitHub OIDC, so the workflow does not need a stored npm token. The repository must be configured as a Trusted Publisher for this workflow on npmjs.com before the first tokenless release. See [SECURITY.md](./SECURITY.md) for the security policy and provenance verification steps.
 
 ## License
 
