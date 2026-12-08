@@ -148,6 +148,49 @@ describe('action.yml', () => {
     expect(text).toMatch(/^\s+using: 'composite'$/m);
   });
 
+  describe('gitleaks install (#90)', () => {
+    /** The `run: |` body of the step with the given name. */
+    function stepBody(name: string): string {
+      const i = text.indexOf(`- name: ${name}`);
+      expect(i).toBeGreaterThan(-1);
+      const rest = text.slice(i + 1);
+      const next = rest.search(/\n {4}- name: /);
+      return rest.slice(0, next === -1 ? undefined : next);
+    }
+
+    it('has a "scanners" input that defaults to true', () => {
+      expect(text.replace(/\r\n/g, '\n')).toMatch(/^ {2}scanners:\n {4}description: .*\n {4}required: false\n {4}default: 'true'$/m);
+    });
+
+    it('installs gitleaks only when scanners is true and a key is present', () => {
+      const step = stepBody('Install gitleaks');
+      expect(step).toContain("steps.key.outputs.present == 'true'");
+      expect(step).toContain("inputs.scanners == 'true'");
+    });
+
+    it('pins an exact release and verifies the sha256 before extracting', () => {
+      const step = stepBody('Install gitleaks');
+      expect(step).toMatch(/GITLEAKS_VERSION: '?\d+\.\d+\.\d+'?/);
+      expect(step).toMatch(/GITLEAKS_SHA256: '?[0-9a-f]{64}'?/);
+      expect(step).toContain('sha256sum -c');
+      expect(step.indexOf('sha256sum -c')).toBeLessThan(step.indexOf('tar '));
+      expect(step).not.toMatch(/releases\/latest/);
+    });
+
+    it('puts gitleaks on PATH for the guard step and never fails the job on a download error', () => {
+      const step = stepBody('Install gitleaks');
+      expect(step).toContain('GITHUB_PATH');
+      expect(step).toContain('::warning');
+      expect(step).not.toMatch(/^\s*exit 1\s*$/m);
+    });
+
+    it('runs before guard', () => {
+      const install = text.indexOf('- name: Install gitleaks');
+      expect(install).toBeGreaterThan(-1);
+      expect(install).toBeLessThan(text.indexOf('- name: Run skannr guard'));
+    });
+  });
+
   it('never interpolates ${{ }} expressions inside run scripts', () => {
     const blocks = runBlocks(text);
     expect(blocks.length).toBeGreaterThanOrEqual(4);

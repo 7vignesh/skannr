@@ -26,6 +26,10 @@ inputs:
     description: 'Base branch to diff against. Defaults to the pull request base branch.'
     required: false
     default: ''
+  scanners:
+    description: 'Install gitleaks (pinned, checksum-verified) so hardcoded secrets in the pull request are found without the LLM. semgrep and osv-scanner are not installed; add your own steps for those.'
+    required: false
+    default: 'true'
   fail-on-violations:
     description: 'Fail the job when guard reports status "fail".'
     required: false
@@ -78,6 +82,32 @@ runs:
       run: |
         npm install --ignore-scripts --no-audit --no-fund --loglevel=error
         npm run build
+
+    - name: Install gitleaks
+      if: steps.key.outputs.present == 'true' && inputs.scanners == 'true'
+      shell: bash
+      env:
+        GITLEAKS_VERSION: '8.30.1'
+        GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+      run: |
+        # A failed install only means guard runs without gitleaks (it skips a missing scanner).
+        if [ "$RUNNER_OS" != "Linux" ] || [ "$RUNNER_ARCH" != "X64" ]; then
+          echo "::notice title=Skannr Guard::gitleaks install is only set up for Linux x64 runners. Guard runs without it."
+          exit 0
+        fi
+        DIR="$RUNNER_TEMP/gitleaks"
+        mkdir -p "$DIR"
+        FILE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+        if ! curl -fsSL --retry 3 -o "$DIR/$FILE" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$FILE"; then
+          echo "::warning title=Skannr Guard::Could not download gitleaks. Guard runs without it."
+          exit 0
+        fi
+        if ! echo "$GITLEAKS_SHA256  $DIR/$FILE" | sha256sum -c - >/dev/null 2>&1; then
+          echo "::warning title=Skannr Guard::gitleaks download did not match its pinned checksum. Not installed."
+          exit 0
+        fi
+        tar -xzf "$DIR/$FILE" -C "$DIR" gitleaks
+        echo "$DIR" >> "$GITHUB_PATH"
 
     - name: Run skannr guard
       id: guard
