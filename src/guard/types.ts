@@ -70,6 +70,8 @@ export interface GuardResult {
   durationMs: number;
   /** Present when scanners were attempted for this review. */
   scanners?: ScannerReport;
+  /** `llm` when a model reviewed the change; `scanners-only` when only the deterministic scanners ran. */
+  reviewMode: 'llm' | 'scanners-only';
 }
 
 /** Guard configuration (provider, model, etc.). */

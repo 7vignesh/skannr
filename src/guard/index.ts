@@ -20,6 +20,8 @@ export interface GuardCliOptions {
   diffOnly?: boolean;
   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
   noScanners?: boolean;
+  /** Run only the scanners: no model call, no API key. */
+  scannersOnly?: boolean;
   json?: boolean;
 }
 
@@ -28,7 +30,7 @@ export interface GuardCliOptions {
  * Exit codes: 0 = pass, 1 = fail (violations), 2 = tool error.
  */
 export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {
-  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false } = options;
+  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false, scannersOnly = false } = options;
   const absoluteRoot = path.resolve(root);
 
   // Get PR diff if in --pr-mode
@@ -70,6 +72,7 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     baseRef,
     diffOnly,
     noScanners,
+    scannersOnly,
   });
 
   // Handle --fix
@@ -102,7 +105,11 @@ export function formatGuardText(result: GuardResult): string {
   lines.push('');
   lines.push(`  Status: ${response.status.toUpperCase()}`);
   lines.push(`  ${response.summary}`);
-  lines.push(`  Reviewed ${result.symbolsReviewed} symbol(s) against ${result.rulesUsed.length} rule(s) in ${result.durationMs}ms`);
+  if (result.reviewMode === 'scanners-only') {
+    lines.push(`  Scanners only: no AI review ran (${result.durationMs}ms)`);
+  } else {
+    lines.push(`  Reviewed ${result.symbolsReviewed} symbol(s) against ${result.rulesUsed.length} rule(s) in ${result.durationMs}ms`);
+  }
   if (result.scanners) {
     const { ran, skipped } = result.scanners;
     lines.push(`  Scanners run: ${ran.length > 0 ? ran.join(', ') : 'none'}`);
@@ -146,6 +153,7 @@ export function formatGuardJson(result: GuardResult): string {
     summary: result.response.summary,
     violations: result.response.violations,
     symbolsReviewed: result.symbolsReviewed,
+    reviewMode: result.reviewMode,
     rulesUsed: result.rulesUsed.length,
     durationMs: result.durationMs,
     ...(result.scanners ? { scanners: result.scanners } : {}),

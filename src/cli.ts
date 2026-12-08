@@ -734,6 +734,7 @@ const guardCommand = program
   .option('--base <ref>', 'base ref for the PR diff (implies --pr-mode, default: origin/main)')
   .option('--diff-only', 'skip cross-file context (faster, cheaper)')
   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
+  .option('--scanners-only', 'run only the scanners: no model call, no API key (not an AI review)')
   .option('--json', 'output as JSON')
   .action(async (cmdOpts: {
     root: string;
@@ -743,6 +744,7 @@ const guardCommand = program
     base?: string;
     diffOnly?: boolean;
     scanners?: boolean;
+    scannersOnly?: boolean;
     json?: boolean;
   }) => {
     try {
@@ -755,6 +757,7 @@ const guardCommand = program
         base: cmdOpts.base,
         diffOnly: cmdOpts.diffOnly,
         noScanners: cmdOpts.scanners === false,
+        scannersOnly: cmdOpts.scannersOnly,
         json: cmdOpts.json,
       });
 

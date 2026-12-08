@@ -214,6 +214,7 @@ describe('output formatting', () => {
     rulesUsed: [],
     symbolsReviewed: 0,
     durationMs: 5,
+    reviewMode: 'llm' as const,
   };
 
   it('prints which scanners ran and which were skipped, and omits an empty Symbol line', () => {
@@ -227,9 +228,80 @@ describe('output formatting', () => {
     expect(text).not.toContain('Symbol:');
   });
 
+  it('says no AI review ran, and records reviewMode, for a scanners-only result', () => {
+    const result = { ...base, reviewMode: 'scanners-only' as const, scanners: { ran: ['gitleaks'], skipped: [] } };
+    expect(formatGuardText(result)).toContain('Scanners only: no AI review ran');
+    expect(formatGuardText(result)).not.toContain('Reviewed 0 symbol(s)');
+    expect(JSON.parse(formatGuardJson(result)).reviewMode).toBe('scanners-only');
+  });
+
   it('includes the scanner report and violation source in JSON', () => {
     const json = JSON.parse(formatGuardJson({ ...base, scanners: { ran: ['gitleaks'], skipped: [] } }));
     expect(json.scanners).toEqual({ ran: ['gitleaks'], skipped: [] });
     expect(json.violations[0].source).toBe('gitleaks');
+  });
+
+  describe('scannersOnly (#97)', () => {
+    it('makes no provider call and returns the scanner findings', async () => {
+      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
+      try {
+        mockedScan.mockReturnValue({ violations: [secret], report: { ran: ['gitleaks'], skipped: [] } });
+        const result = await runGuardReview({ root: repo, scannersOnly: true });
+        expect(mockedLlm).not.toHaveBeenCalled();
+        expect(result.response.violations).toHaveLength(1);
+        expect(result.response.status).toBe('fail');
+        expect(result.reviewMode).toBe('scanners-only');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it('passes, and says so, when the scanners find nothing', async () => {
+      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
+      try {
+        mockedScan.mockReturnValue({ violations: [], report: { ran: ['gitleaks'], skipped: [] } });
+        const result = await runGuardReview({ root: repo, scannersOnly: true });
+        expect(mockedLlm).not.toHaveBeenCalled();
+        expect(result.response.status).toBe('pass');
+        expect(result.response.summary).toMatch(/no ai review/i);
+        expect(result.response.summary).toContain('gitleaks');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it('does not read provider config or keys', async () => {
+      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
+      const loadConfig = jest.spyOn(require('../src/guard/rules-loader'), 'loadGuardConfig');
+      try {
+        mockedScan.mockReturnValue({ violations: [], report: { ran: [], skipped: [] } });
+        await runGuardReview({ root: repo, scannersOnly: true });
+        expect(loadConfig).not.toHaveBeenCalled();
+      } finally {
+        loadConfig.mockRestore();
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses to run when scanners are also disabled', async () => {
+      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
+      try {
+        await expect(runGuardReview({ root: repo, scannersOnly: true, noScanners: true })).rejects.toThrow(/nothing would run/i);
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it('a normal review reports reviewMode "llm"', async () => {
+      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
+      try {
+        mockedScan.mockReturnValue({ violations: [], report: { ran: [], skipped: [] } });
+        mockedLlm.mockResolvedValue({ violations: [], status: 'pass', summary: 's' });
+        const result = await runGuardReview({ root: repo });
+        expect(result.reviewMode).toBe('llm');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
   });
 });

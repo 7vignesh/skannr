@@ -104,6 +104,7 @@ describe('runDemo', () => {
         summary: '1 violation(s) found across 1 symbol(s).',
       },
       rulesUsed: [],
+      reviewMode: 'llm',
       symbolsReviewed: 1,
       durationMs: 5,
     });

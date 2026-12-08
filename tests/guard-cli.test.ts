@@ -41,4 +41,11 @@ describe('skannr guard options', () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("unknown option '--no-cache'");
   });
+
+  it('lists --scanners-only and rejects it together with --no-scanners (#97)', () => {
+    expect(runCli(['guard', '--help'], dir).stdout).toContain('--scanners-only');
+    const r = runCli(['guard', '--scanners-only', '--no-scanners'], dir);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/nothing would run/i);
+  });
 });
