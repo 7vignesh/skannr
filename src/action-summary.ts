@@ -34,6 +34,8 @@ export interface GuardReport {
   symbolsReviewed: number;
   rulesUsed: number;
   durationMs: number;
+  /** Absent in reports written before scanners-only existed: treated as an LLM review. */
+  reviewMode?: 'llm' | 'scanners-only';
 }
 
 /**
@@ -56,12 +58,20 @@ function truncate(value: string, max: number): string {
 
 /** Render a guard report as markdown. */
 export function formatGuardMarkdown(report: GuardReport): string {
-  const lines: string[] = [
-    COMMENT_MARKER,
-    `### Skannr Guard: ${report.status.toUpperCase()}`,
-    '',
-    `${escapeCell(report.summary)} Reviewed ${report.symbolsReviewed} symbol(s) against ${report.rulesUsed} rule(s) in ${report.durationMs}ms.`,
-  ];
+  const scannersOnly = report.reviewMode === 'scanners-only';
+  const lines: string[] = scannersOnly
+    ? [
+        COMMENT_MARKER,
+        `### Skannr Guard (scanners only): ${report.status.toUpperCase()}`,
+        '',
+        `**No AI review ran.** This check is the deterministic scanners only. ${escapeCell(report.summary)}`,
+      ]
+    : [
+        COMMENT_MARKER,
+        `### Skannr Guard: ${report.status.toUpperCase()}`,
+        '',
+        `${escapeCell(report.summary)} Reviewed ${report.symbolsReviewed} symbol(s) against ${report.rulesUsed} rule(s) in ${report.durationMs}ms.`,
+      ];
 
   if (report.violations.length > 0) {
     lines.push('', '| Severity | Location | Rule | Confidence | Message |', '|---|---|---|---|---|');

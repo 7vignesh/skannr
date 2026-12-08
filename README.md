@@ -167,6 +167,7 @@ skannr guard
 skannr guard --fix
 skannr guard --fix --dry-run
 skannr guard --pr-mode
+skannr guard --scanners-only --base origin/main   # no model, no API key: scanners only
 skannr guard --base origin/develop
 skannr guard --json
 ```
@@ -215,7 +216,12 @@ Custom rules (optional):
 
 ### GitHub Action
 
-Run guard on every pull request. Add a repository secret named `GEMINI_API_KEY` (or `OPENAI_API_KEY`), then create `.github/workflows/skannr.yml`:
+Run guard on every pull request. It works in two modes:
+
+- **No API key: scanners only.** The Action runs gitleaks on the pull request's commits and fails the job on a secret. It makes no model call, so there is **no AI review** in this mode, and the job summary and PR comment say so. No secret or key is needed, and it also runs on pull requests from forks.
+- **With a key: AI review plus the scanners.** Add a repository secret named `GEMINI_API_KEY` (or `OPENAI_API_KEY`) and pass it as an input.
+
+Create `.github/workflows/skannr.yml`:
 
 ```yaml
 name: Skannr Guard
@@ -255,8 +261,9 @@ The action reviews the diff between the PR base branch and the PR head, writes t
 Outputs: `status` (`pass`, `fail`, `skipped`, or `error`) and `report-path`.
 
 Behavior to know:
-- No API key: the action skips the review, adds a notice, and passes. Pull requests from forks do not receive secrets, so they are skipped.
+- No API key: the action runs the scanners only (see above) and says there was no AI review. Pull requests from forks do not receive secrets, so they always run in this mode.
 - Tool errors (provider outage, bad key) produce a warning and do not fail the job. Only guard violations fail it.
+- You can run the same check locally with `skannr guard --scanners-only --base origin/main`.
 - With `scanners: true` (the default) the action installs gitleaks, so a secret added in the PR fails the review even if the LLM misses it or the provider is down. If the download or checksum check fails, it warns and guard runs without gitleaks. semgrep and osv-scanner are not installed; add your own install steps before the action to enable them.
 - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
 - `@v0.3.0` pins a release. `@main` tracks the latest code.

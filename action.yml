@@ -1,5 +1,5 @@
 name: 'Skannr Guard'
-description: 'Review pull request changes against your rules with skannr guard'
+description: 'Scan pull requests for secrets with no API key. Add a Gemini or OpenAI key for an AI review against your rules.'
 author: '7vignesh'
 branding:
   icon: 'shield'
@@ -65,18 +65,15 @@ runs:
           echo "present=true" >> "$GITHUB_OUTPUT"
         else
           echo "present=false" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Skannr Guard skipped::No provider configured. Set the gemini-api-key or openai-api-key input from a repository secret. Pull requests from forks do not receive secrets."
-          echo "Skannr Guard skipped: no provider configured (no gemini-api-key or openai-api-key)." >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Skannr Guard::No API key set, so this run is the scanners only. There is no AI review. Set gemini-api-key or openai-api-key from a repository secret to add one. Pull requests from forks do not receive secrets."
         fi
 
     - name: Set up Node
-      if: steps.key.outputs.present == 'true'
       uses: actions/setup-node@v7
       with:
         node-version: '22'
 
     - name: Build skannr
-      if: steps.key.outputs.present == 'true'
       shell: bash
       working-directory: ${{ github.action_path }}
       run: |
@@ -84,7 +81,7 @@ runs:
         npm run build
 
     - name: Install gitleaks
-      if: steps.key.outputs.present == 'true' && inputs.scanners == 'true'
+      if: inputs.scanners == 'true'
       shell: bash
       env:
         GITLEAKS_VERSION: '8.30.1'
@@ -123,13 +120,14 @@ runs:
         FAIL_ON_VIOLATIONS: ${{ inputs.fail-on-violations }}
         SKANNR_DIR: ${{ github.action_path }}
       run: |
+        # With no key there is no model to call: run the scanners only. The model
+        # settings are not exported at all in that mode.
+        MODE_FLAG=""
         if [ "$KEY_PRESENT" != "true" ]; then
-          echo "status=skipped" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-
+          MODE_FLAG="--scanners-only"
+          unset GEMINI_API_KEY OPENAI_API_KEY OPENAI_BASE_URL SKANNR_GUARD_MODEL
         # Pick the provider explicitly so guard does not probe for local CLIs.
-        if [ -n "$GEMINI_API_KEY" ]; then
+        elif [ -n "$GEMINI_API_KEY" ]; then
           export SKANNR_GUARD_PROVIDER=gemini
           unset OPENAI_API_KEY
         else
@@ -138,7 +136,7 @@ runs:
           # cannot redirect the API key to another host.
           export OPENAI_BASE_URL="${OPENAI_BASE_URL:-https://api.openai.com/v1}"
         fi
-        [ -n "$SKANNR_GUARD_MODEL" ] || unset SKANNR_GUARD_MODEL
+        [ -n "${SKANNR_GUARD_MODEL:-}" ] || unset SKANNR_GUARD_MODEL
 
         BASE="${INPUT_BASE:-$PR_BASE}"
         if [ -z "$BASE" ]; then
@@ -158,7 +156,7 @@ runs:
 
         REPORT="$RUNNER_TEMP/skannr-guard-report.json"
         set +e
-        node "$SKANNR_DIR/dist/cli.js" guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" --json > "$REPORT"
+        node "$SKANNR_DIR/dist/cli.js" guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" $MODE_FLAG --json > "$REPORT"
         CODE=$?
         set -e
 

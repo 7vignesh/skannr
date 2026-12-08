@@ -25,6 +25,8 @@ export interface RunOptions {
   baseRef?: string;
   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
   noScanners?: boolean;
+  /** Run only the scanners: no provider is resolved and no model is called. */
+  scannersOnly?: boolean;
 }
 
 /** Same threshold the LLM findings have always used: a confident high/critical finding fails the review. */
@@ -37,14 +39,18 @@ function isBlocking(v: Violation): boolean {
  * Returns a GuardResult with violations, or throws with exit code 2 errors.
  */
 export async function runGuardReview(options: RunOptions): Promise<GuardResult> {
-  const { root, diffContent, baseRef, diffOnly = false, noScanners = false } = options;
+  const { root, diffContent, baseRef, diffOnly = false, noScanners = false, scannersOnly = false } = options;
   const started = Date.now();
+
+  if (scannersOnly && noScanners) {
+    throw new Error('--scanners-only and --no-scanners together: nothing would run.');
+  }
 
   // 1. Load rules
   const rules = loadRules(root);
 
-  // 2. Load provider config
-  const config = loadGuardConfig(root);
+  // 2. Load provider config. Scanners-only never needs a provider or a key.
+  const config = scannersOnly ? undefined : loadGuardConfig(root);
 
   // 2b. Deterministic scanners. They run before the symbol check so a secret in a
   //     file with no parsed symbols (.env, a lockfile) is still scanned, and they
@@ -53,6 +59,25 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     ? undefined
     : runScanners({ root, mode: diffContent ? 'range' : 'staged', diffText: diffContent, baseRef });
   const scannerViolations = scan?.violations ?? [];
+
+  if (scannersOnly) {
+    const ran = scan?.report.ran ?? [];
+    const ranText = ran.length > 0 ? `Scanners run: ${ran.join(', ')}.` : 'No scanner could run.';
+    return {
+      response: {
+        violations: scannerViolations,
+        status: scannerViolations.some(isBlocking) ? 'fail' : 'pass',
+        summary: scannerViolations.length > 0
+          ? `Scanners only, no AI review. ${scannerViolations.length} violation(s) found. ${ranText}`
+          : `Scanners only, no AI review. No scanner findings. ${ranText}`,
+      },
+      rulesUsed: rules,
+      symbolsReviewed: 0,
+      durationMs: Date.now() - started,
+      scanners: scan?.report,
+      reviewMode: 'scanners-only',
+    };
+  }
 
   // 3. Build symbol-level diffs
   let units: SymbolDiffUnit[];
@@ -75,6 +100,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       symbolsReviewed: 0,
       durationMs: Date.now() - started,
       scanners: scan?.report,
+      reviewMode: 'llm',
     };
   }
 
@@ -93,7 +119,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     for (let i = 0; i < batches.length; i += CONCURRENCY) {
       const chunk = batches.slice(i, i + CONCURRENCY);
       const results = await Promise.all(
-        chunk.map((batch) => runLlmReview(config, rules, batch)),
+        chunk.map((batch) => runLlmReview(config!, rules, batch)),
       );
       for (const result of results) {
         allViolations.push(...result.violations);
@@ -115,6 +141,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       symbolsReviewed: units.length,
       durationMs: Date.now() - started,
       scanners: scan?.report,
+      reviewMode: 'llm',
     };
   }
 
@@ -143,6 +170,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     symbolsReviewed: units.length,
     durationMs: Date.now() - started,
     scanners: scan?.report,
+    reviewMode: 'llm',
   };
 }
 

@@ -81,6 +81,38 @@ describe('formatGuardMarkdown', () => {
   });
 });
 
+describe('formatGuardMarkdown, scanners-only (#97)', () => {
+  const only = (overrides: Partial<GuardReport> = {}): GuardReport =>
+    report({
+      reviewMode: 'scanners-only',
+      status: 'pass',
+      violations: [],
+      summary: 'Scanners only, no AI review. No scanner findings. Scanners run: gitleaks.',
+      symbolsReviewed: 0,
+      ...overrides,
+    });
+
+  it('leads with "no AI review ran" and does not claim symbols were reviewed', () => {
+    const md = formatGuardMarkdown(only());
+    expect(md).toContain('Skannr Guard (scanners only): PASS');
+    expect(md).toContain('No AI review ran');
+    expect(md).not.toMatch(/vulnerable dependenc/i); // only say what actually ran
+    expect(md).not.toContain('Reviewed 0 symbol(s)');
+    expect(md.startsWith(COMMENT_MARKER)).toBe(true);
+  });
+
+  it('still lists scanner findings', () => {
+    const md = formatGuardMarkdown(only({ status: 'fail', violations: report().violations }));
+    expect(md).toContain('Skannr Guard (scanners only): FAIL');
+    expect(md).toContain('| critical | src/config.ts:3 |');
+  });
+
+  it('a normal report is unchanged', () => {
+    expect(formatGuardMarkdown(report())).toContain('Skannr Guard: FAIL');
+    expect(formatGuardMarkdown(report())).not.toContain('scanners only');
+  });
+});
+
 describe('runGuard --base', () => {
   afterEach(() => mockedReview.mockReset());
 
@@ -109,6 +141,7 @@ describe('runGuard --base', () => {
         rulesUsed: [],
         symbolsReviewed: 0,
         durationMs: 1,
+        reviewMode: 'llm',
       });
 
       const { exitCode } = await runGuard({ root: repo, base: 'main' });
@@ -162,10 +195,10 @@ describe('action.yml', () => {
       expect(text.replace(/\r\n/g, '\n')).toMatch(/^ {2}scanners:\n {4}description: .*\n {4}required: false\n {4}default: 'true'$/m);
     });
 
-    it('installs gitleaks only when scanners is true and a key is present', () => {
+    it('installs gitleaks when scanners is true, with or without a key', () => {
       const step = stepBody('Install gitleaks');
-      expect(step).toContain("steps.key.outputs.present == 'true'");
       expect(step).toContain("inputs.scanners == 'true'");
+      expect(step).not.toContain('steps.key.outputs.present');
     });
 
     it('pins an exact release and verifies the sha256 before extracting', () => {
@@ -188,6 +221,40 @@ describe('action.yml', () => {
       const install = text.indexOf('- name: Install gitleaks');
       expect(install).toBeGreaterThan(-1);
       expect(install).toBeLessThan(text.indexOf('- name: Run skannr guard'));
+    });
+  });
+
+  describe('no API key (#97)', () => {
+    function stepBody(name: string): string {
+      const i = text.indexOf(`- name: ${name}`);
+      expect(i).toBeGreaterThan(-1);
+      const rest = text.slice(i + 1);
+      const next = rest.search(/\n {4}- name: /);
+      return rest.slice(0, next === -1 ? undefined : next);
+    }
+
+    it('sets up Node and builds skannr whether or not a key is present', () => {
+      for (const name of ['Set up Node', 'Build skannr']) {
+        expect(stepBody(name)).not.toContain('steps.key.outputs.present');
+      }
+    });
+
+    it('with no key it runs guard --scanners-only instead of skipping', () => {
+      const run = stepBody('Run skannr guard');
+      expect(run).toContain('--scanners-only');
+      expect(run).not.toMatch(/status=skipped/);
+      // the model-only environment must not be exported in that mode
+      expect(run).toMatch(/KEY_PRESENT.*!= *"?true"?/);
+    });
+
+    it('passes --scanners-only only when there is no key', () => {
+      const run = stepBody('Run skannr guard');
+      expect(run).toMatch(/MODE_FLAG=.*--scanners-only/);
+      expect(run).toContain('guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" $MODE_FLAG --json');
+    });
+
+    it('says in the no-key notice that it is a scan, not an AI review', () => {
+      expect(stepBody('Check for an API key')).toMatch(/no AI review/i);
     });
   });
 
