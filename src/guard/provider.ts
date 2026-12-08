@@ -120,8 +120,10 @@ async function callCli(
         break;
 
       case 'kiro-cli':
-        // Kiro CLI accepts prompt via stdin in non-interactive mode
-        result = execSync(`cat "${tmpFile}" | kiro-cli chat --no-interactive "Review and respond with JSON only."`, {
+        // Kiro runs an agent. With tools allowed it tries to inspect the workspace, is refused
+        // in a non-interactive session and answers with its own status JSON instead of the
+        // review. `--trust-tools=` (no tools) plus the prompt on stdin makes it answer the prompt.
+        result = execSync(`cat "${tmpFile}" | kiro-cli chat --no-interactive --trust-tools=`, {
           encoding: 'utf-8',
           timeout: 120_000,
           maxBuffer: 10 * 1024 * 1024,
@@ -312,5 +314,9 @@ export async function runLlmReview(
   }
 
   // All retries exhausted
-  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);
+  throw new Error(
+    `LLM response failed schema validation after ${MAX_RETRIES + 1} attempts (provider ${config.provider}): ${lastError}. ` +
+      `The provider answered with something other than a review; guard needs the JSON schema from its prompt. ` +
+      `Set SKANNR_GUARD_PROVIDER to another provider to avoid this one.`,
+  );
 }

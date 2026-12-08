@@ -354,6 +354,8 @@ Guard auto-detects in this order (no config needed):
 
 Override with `SKANNR_GUARD_PROVIDER` env var or `.skannr/guard.json`.
 
+A CLI provider has to answer with the review JSON. Guard runs `kiro-cli` with `--trust-tools=` (no tools) so it reviews the prompt instead of trying to explore the workspace; checked against kiro-cli 3.9.0. `claude` and `gemini` are used as-is and have not been tested in this repository. If a provider replies with something else, the error names it and suggests setting `SKANNR_GUARD_PROVIDER`.
+
 ## Config File (optional)
 
 ```json
