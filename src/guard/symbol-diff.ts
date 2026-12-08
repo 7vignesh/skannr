@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import { execSync } from 'child_process';
 import { getAdapter } from '../languages/registry';
 import { readFileContent } from '../scanner';
-import type { Symbol } from '../languages/LanguageAdapter';
+import type { Symbol, CodeSymbol } from '../languages/LanguageAdapter';
 import type { SymbolDiffUnit } from './types';
 
 /** Get the list of staged files (paths relative to root). */
@@ -73,6 +73,99 @@ function extractChangedLines(diff: string): Set<number> {
   }
 
   return lines;
+}
+
+/** A symbol's estimated line span in the new file: it runs until the next symbol starts. */
+function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
+  // Synthetic `export` markers all sit at line 1 and carry no real range.
+  const real = allSymbols.filter((s) => s.kind !== 'export').sort((a, b) => a.line - b.line);
+  return real.map((sym, i) => ({
+    sym,
+    start: sym.line,
+    end: i + 1 < real.length ? real[i + 1].line - 1 : sym.line + 50,
+  }));
+}
+
+/** Line span of the named symbol, or null when the file has no such symbol. */
+export function symbolRangeByName(symbols: CodeSymbol[], name: string): [number, number] | null {
+  const hit = symbolSpans(symbols).find((x) => x.sym.name === name);
+  return hit ? [hit.start, hit.end] : null;
+}
+
+/**
+ * Cut a single-file unified diff down to the lines that belong to one symbol:
+ * its added lines, deletions that sit inside it, and up to `context` unchanged
+ * lines either side. Hunk headers are recomputed for the trimmed lines. Returns
+ * the original diff when nothing in it maps to the symbol.
+ */
+export function scopeDiffToRange(diff: string, start: number, end: number, lastLine: number, context = 3): string {
+  const header: string[] = [];
+  const hunks: Array<{ oldStart: number; newStart: number; lines: string[] }> = [];
+  for (const row of diff.split('\n')) {
+    const m = row.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
+    if (m) {
+      hunks.push({ oldStart: parseInt(m[1], 10), newStart: parseInt(m[2], 10), lines: [] });
+    } else if (hunks.length === 0) {
+      header.push(row);
+    } else {
+      hunks[hunks.length - 1].lines.push(row);
+    }
+  }
+  if (hunks.length === 0) return diff;
+  const lastHunk = hunks[hunks.length - 1];
+  while (lastHunk.lines.length > 0 && lastHunk.lines[lastHunk.lines.length - 1] === '') lastHunk.lines.pop();
+
+  const out: string[] = [];
+  for (const h of hunks) {
+    let o = h.oldStart;
+    let n = h.newStart;
+    const rows = h.lines.map((text) => {
+      const kind = text[0] === '+' ? '+' : text[0] === '-' ? '-' : text[0] === '\\' ? '\\' : ' ';
+      const row = { text, kind, oldBefore: o, newBefore: n, rel: false };
+      if (kind === '+') {
+        row.rel = n >= start && n <= end;
+        n++;
+      } else if (kind === '-') {
+        // The deletion sits between new lines n-1 and n.
+        row.rel = n - 1 >= start && n <= end && n <= lastLine;
+        o++;
+      } else if (kind === ' ') {
+        o++;
+        n++;
+      }
+      return row;
+    });
+    // Keep every relevant row plus up to `context` unchanged rows either side, then emit each
+    // contiguous run as its own hunk with a recomputed header.
+    // Context is unchanged lines only: added or removed lines that belong to a neighbouring symbol stay out.
+    const keep = rows.map(
+      (r, i) =>
+        r.rel ||
+        (r.kind === ' ' && rows.slice(Math.max(0, i - context), i + context + 1).some((x) => x.rel)),
+    );
+    let i = 0;
+    while (i < rows.length) {
+      if (!keep[i]) { i++; continue; }
+      let j = i;
+      while (j + 1 < rows.length && keep[j + 1]) j++;
+      const kept = rows.slice(i, j + 1);
+      if (kept.some((r) => r.rel)) {
+        const oldCount = kept.filter((r) => r.kind === '-' || r.kind === ' ').length;
+        const newCount = kept.filter((r) => r.kind === '+' || r.kind === ' ').length;
+        out.push(`@@ -${kept[0].oldBefore},${oldCount} +${kept[0].newBefore},${newCount} @@`, ...kept.map((r) => r.text));
+      }
+      i = j + 1;
+    }
+  }
+  return out.length === 0 ? diff : [...header, ...out].join('\n');
+}
+
+/** The part of a file's diff that belongs to one symbol (whole diff if the symbol cannot be located). */
+function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
+  const range = symbolRangeByName(symbols, name);
+  if (!range) return diff;
+  const lastLine = content.replace(/\r?\n$/, '').split('\n').length;
+  return scopeDiffToRange(diff, range[0], range[1], lastLine);
 }
 
 /**
@@ -163,7 +256,7 @@ export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
         newSignature: `${sym.kind} ${sym.name}`,
         callers: [],  // populated by call-context module
         callees: [],  // populated by call-context module
-        diffText: diff,
+        diffText: scopeToSymbol(diff, newSymbols, sym.name, newContent),
       });
     }
 
@@ -259,7 +352,7 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
         newSignature: `${sym.kind} ${sym.name}`,
         callers: [],
         callees: [],
-        diffText: renderChunks(file.chunks),
+        diffText: scopeToSymbol(renderChunks(file.chunks), symbols, sym.name, content),
       });
     }
   }
