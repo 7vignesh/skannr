@@ -83,8 +83,10 @@ function findAffectedSymbols(
   symbols: Symbol[],
   changedLines: Set<number>,
   allSymbols: Symbol[],
+  deletionsBefore: Set<number> = new Set(),
+  lastLine: number = Infinity,
 ): Symbol[] {
-  if (changedLines.size === 0) return [];
+  if (changedLines.size === 0 && deletionsBefore.size === 0) return [];
 
   // Synthetic `export` markers all sit at line 1 and carry no real range.
   // Including them corrupts the next-symbol end-line estimate (a real symbol
@@ -101,12 +103,18 @@ function findAffectedSymbols(
     const startLine = sym.line;
     const endLine = i + 1 < sorted.length ? sorted[i + 1].line - 1 : startLine + 50;
 
-    for (let line = startLine; line <= endLine; line++) {
-      if (changedLines.has(line)) {
-        affected.push(sym);
-        break;
-      }
+    let touched = false;
+    for (let line = startLine; line <= endLine && !touched; line++) {
+      touched = changedLines.has(line);
     }
+    // A deletion leaves a gap before new-file line N. It touches this symbol only
+    // when the lines on both sides of the gap belong to it; a removed symbol
+    // between two others must not flag either neighbour, and a deletion at the
+    // very end of the file (no line after the gap) touches no remaining symbol.
+    for (const gap of deletionsBefore) {
+      if (gap - 1 >= startLine && gap <= endLine && gap <= lastLine) touched = true;
+    }
+    if (touched) affected.push(sym);
   }
 
   return affected;
@@ -214,17 +222,33 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
 
     const symbols = adapter.extractSymbols(content);
     const changedLines = new Set<number>();
+    const deletionsBefore = new Set<number>();
 
     for (const chunk of file.chunks) {
+      // `ln` on an added line is its new-file number. A deleted line only has an
+      // old-file number, which means nothing against the new file's symbols, so
+      // track the new-file position the deletion sits before instead.
+      let newLine: number = chunk.newStart;
       for (const change of chunk.changes) {
-        if (change.type === 'add' || change.type === 'del') {
+        if (change.type === 'add') {
           const ln = (change as any).ln;
           if (typeof ln === 'number') changedLines.add(ln);
+          newLine++;
+        } else if (change.type === 'del') {
+          deletionsBefore.add(newLine);
+        } else {
+          newLine++;
         }
       }
     }
 
-    const affected = findAffectedSymbols(symbols, changedLines, symbols);
+    const affected = findAffectedSymbols(
+      symbols,
+      changedLines,
+      symbols,
+      deletionsBefore,
+      content.replace(/\r?\n$/, '').split('\n').length,
+    );
 
     for (const sym of affected) {
       if (sym.kind === 'export') continue;
