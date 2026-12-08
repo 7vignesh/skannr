@@ -10,13 +10,14 @@ import { analyzeDependencyGraph } from '../ranker-enhanced';
 import { getAdapter } from '../languages/registry';
 import { buildReverseGraph } from '../blast-radius';
 import { loadConfig } from '../config';
+import { symbolRangeByName } from './symbol-diff';
 import type { SymbolDiffUnit } from './types';
 
 /**
  * Enrich symbol diff units with caller and callee context.
  * Uses the project's dependency graph to find:
  * - callers: files that import the changed file (reverse deps)
- * - callees: files that the changed file imports (forward deps)
+ * - callees: the modules that the changed symbol itself uses (via the file's imports)
  */
 export function enrichWithCallContext(
   units: SymbolDiffUnit[],
@@ -57,20 +58,12 @@ export function enrichWithCallContext(
       }
     }
 
-    // Find callees (files this file imports)
-    const callees: string[] = [];
-    const normalizedFileRel = fileRel.split(path.sep).join('/');
-    for (const [key, imports] of forwardGraph.entries()) {
-      const normalizedKey = key.split(path.sep).join('/');
-      if (normalizedKey === normalizedFileRel) {
-        callees.push(...imports);
-        break;
-      }
-    }
+    // Callees: the modules this symbol's own text uses, not every import of the file.
+    const callees = symbolCallees(unit, root);
 
     // Format as "file:symbol" where possible
     unit.callers = [...new Set(callers)].slice(0, 10).map((c) => formatCallerRef(c, root));
-    unit.callees = [...new Set(callees)].slice(0, 10);
+    unit.callees = callees.slice(0, 10);
   }
 
   return units;
@@ -98,4 +91,58 @@ function formatCallerRef(callerFile: string, root: string): string {
     return `${callerFile}:${topSymbols.join(',')}`;
   }
   return callerFile;
+}
+
+/**
+ * Names bound by each import of a file, mapped to the module they come from.
+ * `import fs from 'fs'`, `import * as fs` and `import { a as b }` bind `fs`/`b`;
+ * `from x import y` (Python) binds `y`. Relative modules are resolved against the file.
+ */
+function importBindings(content: string, fileRel: string): Map<string, string> {
+  const bindings = new Map<string, string>();
+  const resolve = (mod: string): string =>
+    mod.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(fileRel), mod)) : mod;
+
+  const esm = /import\s+(?:type\s+)?([^;'"]+?)\s+from\s+['"]([^'"]+)['"]/g;
+  let m: RegExpExecArray | null;
+  while ((m = esm.exec(content)) !== null) {
+    const mod = resolve(m[2]);
+    const clause = m[1];
+    const named = clause.match(/\{([^}]*)\}/);
+    if (named) {
+      for (const part of named[1].split(',')) {
+        const local = part.trim().split(/\s+as\s+/).pop()?.replace(/^type\s+/, '').trim();
+        if (local) bindings.set(local, mod);
+      }
+    }
+    const ns = clause.match(/\*\s+as\s+([A-Za-z_$][\w$]*)/);
+    if (ns) bindings.set(ns[1], mod);
+    const def = clause.replace(/\{[^}]*\}/, '').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, '').replace(/,/g, ' ').trim();
+    if (def) for (const d of def.split(/\s+/)) if (/^[A-Za-z_$][\w$]*$/.test(d)) bindings.set(d, mod);
+  }
+
+  const py = /^\s*from\s+([A-Za-z0-9_./]+)\s+import\s+([^\n#]+)/gm;
+  while ((m = py.exec(content)) !== null) {
+    for (const part of m[2].replace(/[()]/g, '').split(',')) {
+      const local = part.trim().split(/\s+as\s+/).pop()?.trim();
+      if (local && /^[A-Za-z_]\w*$/.test(local)) bindings.set(local, m[1]);
+    }
+  }
+  return bindings;
+}
+
+/** Modules a changed symbol's text refers to, found by looking for the file's import names inside it. */
+function symbolCallees(unit: SymbolDiffUnit, root: string): string[] {
+  const abs = path.join(root, unit.file);
+  const content = readFileContent(abs);
+  if (!content) return [];
+  const range = symbolRangeByName(getAdapter(abs).extractSymbols(content), unit.symbol);
+  if (!range) return [];
+  const lines = content.split(/\r?\n/);
+  const text = lines.slice(range[0] - 1, range[1]).join('\n');
+  const used = new Set<string>();
+  for (const [name, mod] of importBindings(content, unit.file.split(path.sep).join('/'))) {
+    if (new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(text)) used.add(mod);
+  }
+  return [...used];
 }
