@@ -247,6 +247,7 @@ The action reviews the diff between the PR base branch and the PR head, writes t
 | `openai-base-url` | `https://api.openai.com/v1` | Base URL for an OpenAI-compatible API. |
 | `model` | provider default | Model name override. |
 | `base` | PR base branch | Branch to diff against. |
+| `scanners` | `true` | Install gitleaks (pinned release, sha256 verified, Linux x64 runners) so a hardcoded secret in the PR is found without the LLM. Set `false` to skip. |
 | `fail-on-violations` | `true` | Fail the job when guard reports `fail`. |
 | `comment` | `true` | Post or update a PR comment. Needs `pull-requests: write`. |
 | `github-token` | `github.token` | Token used for the comment. |
@@ -256,7 +257,7 @@ Outputs: `status` (`pass`, `fail`, `skipped`, or `error`) and `report-path`.
 Behavior to know:
 - No API key: the action skips the review, adds a notice, and passes. Pull requests from forks do not receive secrets, so they are skipped.
 - Tool errors (provider outage, bad key) produce a warning and do not fail the job. Only guard violations fail it.
-- The scanners are not installed on the runner, so the action runs the LLM review only. Add install steps for gitleaks, semgrep, and osv-scanner before the action to enable them.
+- With `scanners: true` (the default) the action installs gitleaks, so a secret added in the PR fails the review even if the LLM misses it or the provider is down. If the download or checksum check fails, it warns and guard runs without gitleaks. semgrep and osv-scanner are not installed; add your own install steps before the action to enable them.
 - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
 - `@v0.3.0` pins a release. `@main` tracks the latest code.
 
