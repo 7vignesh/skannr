@@ -183,6 +183,17 @@ export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
 }
 
 /**
+ * Render parse-diff chunks back to unified-diff text. A chunk's `content` is only
+ * its `@@` header; the changed and context lines are in `changes[].content`,
+ * already prefixed with `+`, `-` or a space.
+ */
+function renderChunks(chunks: Array<{ content: string; changes: Array<{ content: string }> }>): string {
+  return chunks
+    .map((c) => [c.content, ...c.changes.map((ch) => ch.content)].join('\n'))
+    .join('\n');
+}
+
+/**
  * Build symbol diffs from a PR diff string (for --pr-mode).
  */
 export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {
@@ -224,7 +235,7 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
         newSignature: `${sym.kind} ${sym.name}`,
         callers: [],
         callees: [],
-        diffText: file.chunks.map((c: any) => c.content).join('\n'),
+        diffText: renderChunks(file.chunks),
       });
     }
   }
