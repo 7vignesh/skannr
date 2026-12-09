@@ -218,7 +218,7 @@ Custom rules (optional):
 
 Run guard on every pull request. It works in two modes:
 
-- **No API key: scanners only.** The Action runs gitleaks on the pull request's commits and fails the job on a secret. It makes no model call, so there is **no AI review** in this mode, and the job summary and PR comment say so. No secret or key is needed, and it also runs on pull requests from forks.
+- **No API key: scanners only.** The Action runs gitleaks on the pull request's commits and osv-scanner on lockfiles the pull request changes. It fails the job on a secret, or on a high or critical vulnerability the pull request adds (one already in the base branch is not reported). It makes no model call, so there is **no AI review** in this mode, and the job summary and PR comment say so. No secret or key is needed, and it also runs on pull requests from forks.
 - **With a key: AI review plus the scanners.** Add a repository secret named `GEMINI_API_KEY` (or `OPENAI_API_KEY`) and pass it as an input.
 
 Create `.github/workflows/skannr.yml`:
@@ -253,7 +253,7 @@ The action reviews the diff between the PR base branch and the PR head, writes t
 | `openai-base-url` | `https://api.openai.com/v1` | Base URL for an OpenAI-compatible API. |
 | `model` | provider default | Model name override. |
 | `base` | PR base branch | Branch to diff against. |
-| `scanners` | `true` | Install gitleaks (pinned release, sha256 verified, Linux x64 runners) so a hardcoded secret in the PR is found without the LLM. Set `false` to skip. |
+| `scanners` | `true` | Install gitleaks and osv-scanner (pinned releases, sha256 verified, Linux x64 runners) so a hardcoded secret or a newly added vulnerable dependency is found without a model. Set `false` to skip. |
 | `fail-on-violations` | `true` | Fail the job when guard reports `fail`. |
 | `comment` | `true` | Post or update a PR comment. Needs `pull-requests: write`. |
 | `github-token` | `github.token` | Token used for the comment. |
@@ -264,7 +264,8 @@ Behavior to know:
 - No API key: the action runs the scanners only (see above) and says there was no AI review. Pull requests from forks do not receive secrets, so they always run in this mode.
 - Tool errors (provider outage, bad key) produce a warning and do not fail the job. Only guard violations fail it.
 - You can run the same check locally with `skannr guard --scanners-only --base origin/main`.
-- With `scanners: true` (the default) the action installs gitleaks, so a secret added in the PR fails the review even if the LLM misses it or the provider is down. If the download or checksum check fails, it warns and guard runs without gitleaks. semgrep and osv-scanner are not installed; add your own install steps before the action to enable them.
+- With `scanners: true` (the default) the action installs gitleaks and osv-scanner, so a secret or a high-severity vulnerable dependency added in the PR fails the review even if the LLM misses it or the provider is down. If a download or checksum check fails, it warns and guard runs without that scanner. semgrep is not installed; add your own install step before the action to enable it.
+- osv-scanner sends package names and versions to osv.dev. Source code is not sent. Set `scanners: false` to avoid it.
 - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
 - `@v0.3.0` pins a release. `@main` tracks the latest code.
 

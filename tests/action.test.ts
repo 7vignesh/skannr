@@ -96,7 +96,7 @@ describe('formatGuardMarkdown, scanners-only (#97)', () => {
     const md = formatGuardMarkdown(only());
     expect(md).toContain('Skannr Guard (scanners only): PASS');
     expect(md).toContain('No AI review ran');
-    expect(md).not.toMatch(/vulnerable dependenc/i); // only say what actually ran
+    expect(md).not.toMatch(/vulnerable dependenc/i); // the comment lists what ran, not categories
     expect(md).not.toContain('Reviewed 0 symbol(s)');
     expect(md.startsWith(COMMENT_MARKER)).toBe(true);
   });
@@ -221,6 +221,46 @@ describe('action.yml', () => {
       const install = text.indexOf('- name: Install gitleaks');
       expect(install).toBeGreaterThan(-1);
       expect(install).toBeLessThan(text.indexOf('- name: Run skannr guard'));
+    });
+  });
+
+  describe('osv-scanner install (#98)', () => {
+    function stepBody(name: string): string {
+      const i = text.indexOf(`- name: ${name}`);
+      expect(i).toBeGreaterThan(-1);
+      const rest = text.slice(i + 1);
+      const next = rest.search(/\n {4}- name: /);
+      return rest.slice(0, next === -1 ? undefined : next);
+    }
+
+    it('installs under the scanners input, with or without a key', () => {
+      const step = stepBody('Install osv-scanner');
+      expect(step).toContain("inputs.scanners == 'true'");
+      expect(step).not.toContain('steps.key.outputs.present');
+    });
+
+    it('pins an exact release and verifies the sha256 before making it executable', () => {
+      const step = stepBody('Install osv-scanner');
+      expect(step).toMatch(/OSV_SCANNER_VERSION: '?\d+\.\d+\.\d+'?/);
+      expect(step).toMatch(/OSV_SCANNER_SHA256: '?[0-9a-f]{64}'?/);
+      expect(step).toContain('sha256sum -c');
+      expect(step.indexOf('sha256sum -c')).toBeLessThan(step.indexOf('chmod'));
+      expect(step).not.toMatch(/releases\/latest/);
+    });
+
+    it('puts it on PATH, warns instead of failing, and runs before guard', () => {
+      const step = stepBody('Install osv-scanner');
+      expect(step).toContain('GITHUB_PATH');
+      expect(step).toContain('::warning');
+      expect(step).not.toMatch(/^\s*exit 1\s*$/m);
+      const install = text.indexOf('- name: Install osv-scanner');
+      expect(install).toBeGreaterThan(-1);
+      expect(install).toBeLessThan(text.indexOf('- name: Run skannr guard'));
+    });
+
+    it('installs the binary under the name guard looks for', () => {
+      expect(stepBody('Install osv-scanner')).toMatch(/osv-scanner"?\s/);
+      expect(stepBody('Install osv-scanner')).toContain('"$DIR/osv-scanner"');
     });
   });
 

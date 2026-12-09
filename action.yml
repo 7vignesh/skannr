@@ -1,5 +1,5 @@
 name: 'Skannr Guard'
-description: 'Scan pull requests for secrets with no API key. Add a Gemini or OpenAI key for an AI review against your rules.'
+description: 'Scan pull requests for secrets and newly added vulnerable dependencies with no API key. Add a Gemini or OpenAI key for an AI review against your rules.'
 author: '7vignesh'
 branding:
   icon: 'shield'
@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ''
   scanners:
-    description: 'Install gitleaks (pinned, checksum-verified) so hardcoded secrets in the pull request are found without the LLM. semgrep and osv-scanner are not installed; add your own steps for those.'
+    description: 'Install gitleaks and osv-scanner (pinned, checksum-verified) so hardcoded secrets and newly added vulnerable dependencies in the pull request are found without a model. semgrep is not installed; add your own step for it.'
     required: false
     default: 'true'
   fail-on-violations:
@@ -65,7 +65,7 @@ runs:
           echo "present=true" >> "$GITHUB_OUTPUT"
         else
           echo "present=false" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Skannr Guard::No API key set, so this run is the scanners only. There is no AI review. Set gemini-api-key or openai-api-key from a repository secret to add one. Pull requests from forks do not receive secrets."
+          echo "::notice title=Skannr Guard::No API key set, so this run is the scanners only (secrets and vulnerable dependencies). There is no AI review. Set gemini-api-key or openai-api-key from a repository secret to add one. Pull requests from forks do not receive secrets."
         fi
 
     - name: Set up Node
@@ -104,6 +104,33 @@ runs:
           exit 0
         fi
         tar -xzf "$DIR/$FILE" -C "$DIR" gitleaks
+        echo "$DIR" >> "$GITHUB_PATH"
+
+    - name: Install osv-scanner
+      if: inputs.scanners == 'true'
+      shell: bash
+      env:
+        OSV_SCANNER_VERSION: '2.7.1'
+        OSV_SCANNER_SHA256: 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8'
+      run: |
+        # A failed install only means guard runs without osv-scanner (it skips a missing scanner).
+        if [ "$RUNNER_OS" != "Linux" ] || [ "$RUNNER_ARCH" != "X64" ]; then
+          echo "::notice title=Skannr Guard::osv-scanner install is only set up for Linux x64 runners. Guard runs without it."
+          exit 0
+        fi
+        DIR="$RUNNER_TEMP/osv-scanner"
+        mkdir -p "$DIR"
+        if ! curl -fsSL --retry 3 -o "$DIR/osv-scanner.download" "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"; then
+          echo "::warning title=Skannr Guard::Could not download osv-scanner. Guard runs without it."
+          exit 0
+        fi
+        if ! echo "$OSV_SCANNER_SHA256  $DIR/osv-scanner.download" | sha256sum -c - >/dev/null 2>&1; then
+          echo "::warning title=Skannr Guard::osv-scanner download did not match its pinned checksum. Not installed."
+          rm -f "$DIR/osv-scanner.download"
+          exit 0
+        fi
+        mv "$DIR/osv-scanner.download" "$DIR/osv-scanner"
+        chmod +x "$DIR/osv-scanner"
         echo "$DIR" >> "$GITHUB_PATH"
 
     - name: Run skannr guard
