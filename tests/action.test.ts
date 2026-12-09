@@ -264,6 +264,40 @@ describe('action.yml', () => {
     });
   });
 
+  describe('token impact (#99)', () => {
+    function stepBody(name: string): string {
+      const i = text.indexOf(`- name: ${name}`);
+      expect(i).toBeGreaterThan(-1);
+      const rest = text.slice(i + 1);
+      const next = rest.search(/\n {4}- name: /);
+      return rest.slice(0, next === -1 ? undefined : next);
+    }
+
+    it('has a "token-impact" input that defaults to true', () => {
+      expect(text.replace(/\r\n/g, '\n')).toMatch(/^ {2}token-impact:\n {4}description: .*\n {4}required: false\n {4}default: 'true'$/m);
+    });
+
+    it('runs skannr report --changed-from against the base, never fails the job, and is tolerant of errors', () => {
+      const step = stepBody('Token impact');
+      expect(step).toContain("inputs.token-impact == 'true'");
+      expect(step).toContain('report --root "$GITHUB_WORKSPACE" --format md --changed-from "origin/${BASE}"');
+      expect(step).not.toMatch(/^\s*exit 1\s*$/m);
+      expect(step).toContain('::warning');
+    });
+
+    it('posts it as its own comment, found by its own marker, so it never overwrites the guard comment', () => {
+      const step = stepBody('Comment token impact on pull request');
+      expect(step).toContain('skannr-token-impact');
+      expect(step).not.toContain('<!-- skannr-guard -->');
+      expect(step).toContain("github.event.pull_request.number != ''");
+      expect(step).toContain("inputs.comment == 'true'");
+    });
+
+    it('validates the base branch name before using it', () => {
+      expect(stepBody('Token impact')).toContain('git check-ref-format --branch');
+    });
+  });
+
   describe('no API key (#97)', () => {
     function stepBody(name: string): string {
       const i = text.indexOf(`- name: ${name}`);

@@ -254,6 +254,7 @@ The action reviews the diff between the PR base branch and the PR head, writes t
 | `model` | provider default | Model name override. |
 | `base` | PR base branch | Branch to diff against. |
 | `scanners` | `true` | Install gitleaks and osv-scanner (pinned releases, sha256 verified, Linux x64 runners) so a hardcoded secret or a newly added vulnerable dependency is found without a model. Set `false` to skip. |
+| `token-impact` | `true` | Add a second PR comment ("Skannr: Token impact") with the tokens a coding agent would spend reading the files the PR changes, raw and as skeletons. No model, never fails the job. |
 | `fail-on-violations` | `true` | Fail the job when guard reports `fail`. |
 | `comment` | `true` | Post or update a PR comment. Needs `pull-requests: write`. |
 | `github-token` | `github.token` | Token used for the comment. |
@@ -270,6 +271,8 @@ Behavior to know:
 - `@v0.3.0` pins a release. `@main` tracks the latest code.
 
 ### Token Diet Report
+
+For one pull request instead of the whole repository: `skannr report --format md --changed-from origin/main -o -` measures only the files changed since that ref and prints a short comment (the GitHub Action posts it as a second PR comment; set `token-impact: false` to turn it off). It is informational and never fails anything. Files in languages skannr does not parse, test files and deleted files are listed as not measured.
 
 ```bash
 skannr report --format html                 # writes skannr-report.html
