@@ -30,6 +30,10 @@ inputs:
     description: 'Install gitleaks and osv-scanner (pinned, checksum-verified) so hardcoded secrets and newly added vulnerable dependencies in the pull request are found without a model. semgrep is not installed; add your own step for it.'
     required: false
     default: 'true'
+  token-impact:
+    description: 'Add a second PR comment with the tokens a coding agent would spend reading the files the PR changes, raw and as Skannr skeletons. Needs no model and never fails the job.'
+    required: false
+    default: 'true'
   fail-on-violations:
     description: 'Fail the job when guard reports status "fail".'
     required: false
@@ -228,6 +232,52 @@ runs:
         else
           gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$BODY_FILE" >/dev/null \
             || echo "::warning title=Skannr Guard::Could not post a PR comment. Grant pull-requests: write."
+        fi
+
+    - name: Token impact
+      id: impact
+      if: inputs.token-impact == 'true' && github.event.pull_request.number != ''
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        PR_BASE: ${{ github.base_ref }}
+        SKANNR_DIR: ${{ github.action_path }}
+        SKANNR_TELEMETRY: '0'
+      run: |
+        # Informational: any problem here is a warning, never a failed job.
+        BASE="${INPUT_BASE:-$PR_BASE}"
+        if [ -z "$BASE" ] || ! git check-ref-format --branch "$BASE" >/dev/null 2>&1; then
+          echo "::warning title=Skannr token impact::No valid base branch, skipping the token impact comment."
+          exit 0
+        fi
+        OUT="$RUNNER_TEMP/skannr-token-impact.md"
+        if ! git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "origin/${BASE}" >/dev/null; then
+          git -C "$GITHUB_WORKSPACE" fetch --no-tags origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}" || true
+        fi
+        if node "$SKANNR_DIR/dist/cli.js" report --root "$GITHUB_WORKSPACE" --format md --changed-from "origin/${BASE}" -o "$OUT" >/dev/null && [ -s "$OUT" ]; then
+          cat "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Skannr token impact::Could not compute the token impact. The check result is not affected."
+        fi
+
+    - name: Comment token impact on pull request
+      if: inputs.comment == 'true' && steps.impact.outputs.path != '' && github.event.pull_request.number != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        BODY_FILE: ${{ steps.impact.outputs.path }}
+      run: |
+        ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          -q '[.[] | select(.body | contains("<!-- skannr-token-impact -->"))][0].id // empty' 2>/dev/null | head -n1) || ID=""
+        if [ -n "$ID" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F "body=@$BODY_FILE" >/dev/null \
+            || echo "::warning title=Skannr token impact::Could not update the PR comment. Grant pull-requests: write."
+        else
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$BODY_FILE" >/dev/null \
+            || echo "::warning title=Skannr token impact::Could not post a PR comment. Grant pull-requests: write."
         fi
 
     - name: Enforce result

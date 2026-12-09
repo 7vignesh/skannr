@@ -75,6 +75,8 @@ export interface TokenReport {
   hotspots: FileRow[];
   /** Files whose skeleton has more tokens than the source, largest excess first. */
   larger: FileRow[];
+  /** Every measured file, most raw tokens first. */
+  largest: FileRow[];
   /** Files scanned but not measured, by reason. */
   skipped: { tests: number; unsupported: number; parserFallback: number; unreadable: number };
 }
@@ -88,6 +90,12 @@ export interface ReportOptions {
   includeTests?: boolean;
   hotspotLimit?: number;
   largerLimit?: number;
+  /**
+   * Measure only these files (paths relative to the root, any separator). Used for a
+   * pull request's changed files. Paths outside the root and files that no longer
+   * exist are ignored; test files and unsupported languages are counted in `skipped`.
+   */
+  files?: string[];
 }
 
 /**
@@ -159,7 +167,21 @@ export async function buildTokenReport(root: string, opts: ReportOptions = {}): 
   const tokenizer = opts.tokenizer ?? defaultTokenizer();
   const config = loadConfig(absRoot);
 
-  const scanned = scanFiles(absRoot, { extensions: opts.extensions ?? config.extensions, exclude: config.exclude });
+  let scanned: string[];
+  if (opts.files) {
+    const seen = new Set<string>();
+    scanned = [];
+    for (const f of opts.files) {
+      const abs = path.resolve(absRoot, f);
+      const rel = path.relative(absRoot, abs);
+      if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel) || seen.has(abs)) continue;
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+      seen.add(abs);
+      scanned.push(abs);
+    }
+  } else {
+    scanned = scanFiles(absRoot, { extensions: opts.extensions ?? config.extensions, exclude: config.exclude });
+  }
   const parseable = scanned.filter((f) => getAdapter(f).name !== 'generic');
   const supported = opts.includeTests
     ? parseable
@@ -246,6 +268,7 @@ export async function buildTokenReport(root: string, opts: ReportOptions = {}): 
     directories,
     hotspots,
     larger,
+    largest: [...rows].sort((a, b) => b.rawTokens - a.rawTokens || a.path.localeCompare(b.path)),
     skipped,
   };
   return opts.redact ? redactReport(report, rows) : report;
@@ -261,6 +284,7 @@ export function redactReport(report: TokenReport, allRows: FileRow[]): TokenRepo
     directories: report.directories.map((d) => ({ ...d, dir: r.dir(d.dir) })),
     hotspots: report.hotspots.map((f) => ({ ...f, path: r.file(f.path) })),
     larger: report.larger.map((f) => ({ ...f, path: r.file(f.path) })),
+    largest: report.largest.map((f) => ({ ...f, path: r.file(f.path) })),
   };
 }
 
@@ -382,6 +406,55 @@ td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 .neg{color:var(--over)}
 footer{margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
 `;
+
+/** Hidden marker used to find and update the token-impact PR comment. */
+export const TOKEN_IMPACT_MARKER = '<!-- skannr-token-impact -->';
+
+/** Escape a file name for a markdown table cell inside a PR comment (names come from the PR's author). */
+function commentEscape(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, "'")
+    .replace(/\r?\n/g, ' ')
+    .replace(/@/g, '@\u200b');
+}
+
+/**
+ * A short report on a pull request's changed files: what a coding agent would spend
+ * reading them raw vs as skeletons. Informational: it never decides pass or fail.
+ */
+export function renderChangeMarkdown(report: TokenReport, limit = 5): string {
+  const t = report.totals;
+  const out: string[] = [TOKEN_IMPACT_MARKER, '### Skannr: Token impact', ''];
+  if (t.files === 0) {
+    out.push('No changed file skannr can measure (languages it does not parse, tests and deleted files are left out).', '');
+    out.push(skippedNote(report), '');
+    return out.join('\n');
+  }
+  out.push(
+    `${n(t.files)} changed file(s): **${n(t.rawTokens)} tokens raw, ${n(t.skeletonTokens)} as skeletons** (${pct(t.reductionPct)} saved). ` +
+      'This is what a coding agent would read for these files, not a review.',
+    '',
+  );
+  out.push(`Tokenizer: ${tokenizerNote(report)}`, '');
+  const top = [...report.largest].slice(0, limit);
+  out.push('| Largest changed files | Raw tokens | Skeleton tokens |', '|---|---:|---:|');
+  for (const f of top) out.push(`| ${commentEscape(f.path)} | ${n(f.rawTokens)} | ${n(f.skeletonTokens)} |`);
+  out.push('');
+  if (report.larger.length > 0) {
+    out.push('**Skeleton is larger than the source** (small or declaration-only files; reading them raw is cheaper):', '');
+    for (const f of report.larger.slice(0, limit)) {
+      out.push(`- ${commentEscape(f.path)}: ${n(f.rawTokens)} raw, ${n(f.skeletonTokens)} skeleton`);
+    }
+    out.push('');
+  }
+  out.push(skippedNote(report).replace('Every scanned file was measured.', 'Every changed file was measured.'), '');
+  out.push('Informational only. It does not affect the check result.', '');
+  return out.join('\n');
+}
 
 export function renderHtml(report: TokenReport): string {
   const t = report.totals;

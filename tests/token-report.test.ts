@@ -11,6 +11,7 @@ import {
   buildTokenReport,
   isTestFile,
   reductionPct,
+  renderChangeMarkdown,
   renderHtml,
   renderMarkdown,
   type Tokenizer,
@@ -161,6 +162,7 @@ describe('renderers', () => {
       directories: [{ dir: 'a<b>&"c', files: 1, rawTokens: 10, skeletonTokens: 12, reductionPct: -20 }],
       hotspots: [],
       larger: [{ path: "a<b>&\"c/x'y.ts", lines: 1, rawTokens: 10, skeletonTokens: 12, fanIn: 0, fanOut: 0 }],
+      largest: [],
       skipped: { tests: 0, unsupported: 0, parserFallback: 0, unreadable: 0 },
     };
     const html = renderHtml(r);
@@ -183,11 +185,99 @@ describe('renderers', () => {
       project: 'p', redacted: false, includesTests: false,
       tokenizer: { name: 'o200k_base', exact: true },
       totals: { files: 0, lines: 0, rawTokens: 0, skeletonTokens: 0, reductionPct: null },
-      directories: [], hotspots: [], larger: [],
+      directories: [], hotspots: [], larger: [], largest: [],
       skipped: { tests: 0, unsupported: 0, parserFallback: 0, unreadable: 0 },
     };
     expect(renderMarkdown(r)).toContain('exact for the o200k_base encoding');
     expect(renderHtml(r)).toContain('o200k_base, exact');
     expect(renderMarkdown(r)).toContain('n/a');
+  });
+});
+
+describe('--redact covers every path-bearing field (#99)', () => {
+  it('leaves no real path anywhere in the report object', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, redact: true });
+    const json = JSON.stringify(report);
+    for (const real of ['util', 'main', 'routes', 'types.ts', 'core', 'api']) expect(json).not.toContain(real);
+    expect(report.largest.length).toBeGreaterThan(0);
+  });
+});
+
+describe('buildTokenReport with a files list (#99)', () => {
+  it('measures only the listed files', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['src/core/util.ts', 'src/types.ts'] });
+    expect(report.totals.files).toBe(2);
+    const all = await buildTokenReport(root, { tokenizer: WORDS });
+    expect(report.totals.rawTokens).toBeLessThan(all.totals.rawTokens);
+    expect(report.larger.map((r) => r.path)).toEqual(['src/types.ts']);
+  });
+
+  it('accounts for listed files it cannot measure, by reason, and ignores deleted ones', async () => {
+    const report = await buildTokenReport(root, {
+      tokenizer: WORDS,
+      files: ['src/core/util.ts', 'README.md', 'src/core/util.test.ts', 'src/gone.ts'],
+    });
+    expect(report.totals.files).toBe(1);
+    expect(report.skipped.unsupported).toBe(1); // README.md
+    expect(report.skipped.tests).toBe(1);
+  });
+
+  it('rejects paths that leave the project', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['../outside.ts', '/etc/passwd', 'src/types.ts'] });
+    expect(report.totals.files).toBe(1);
+  });
+
+  it('with no files list, behaves exactly as before', async () => {
+    const a = await buildTokenReport(root, { tokenizer: WORDS });
+    const b = await buildTokenReport(root, { tokenizer: WORDS, files: undefined });
+    expect(b).toEqual(a);
+  });
+});
+
+describe('renderChangeMarkdown', () => {
+  it('shows totals, the largest changed files, and says which counter was used', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['src/core/util.ts', 'src/core/main.ts', 'src/types.ts'] });
+    const md = renderChangeMarkdown(report);
+    expect(md).toContain('<!-- skannr-token-impact -->');
+    expect(md).toContain('Token impact');
+    expect(md).toContain('approximate');
+    expect(md).toContain('src/core/main.ts');
+    expect(md).toMatch(/3 changed file/);
+  });
+
+  it('flags files whose skeleton is larger than the source, and states it is informational', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['src/types.ts'] });
+    const md = renderChangeMarkdown(report);
+    expect(md).toContain('src/types.ts');
+    expect(md).toMatch(/larger than the source/i);
+    expect(md).toMatch(/does not affect the check|informational/i);
+  });
+
+  it('lists files it could not measure instead of counting them', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['README.md', 'src/types.ts'] });
+    expect(renderChangeMarkdown(report)).toMatch(/not measured/i);
+  });
+
+  it('says so when nothing measurable changed', async () => {
+    const report = await buildTokenReport(root, { tokenizer: WORDS, files: ['README.md'] });
+    expect(renderChangeMarkdown(report)).toMatch(/no changed file skannr can measure/i);
+  });
+
+  it('escapes file names so a hostile path cannot break the comment', () => {
+    // Built by hand: Windows cannot create files named like this, git on Linux can.
+    const hostile = 'src/a|b <img src=x> @octocat `tick`.ts';
+    const row = { path: hostile, lines: 1, rawTokens: 100, skeletonTokens: 10, fanIn: 0, fanOut: 0 };
+    const r: TokenReport = {
+      project: 'p', redacted: false, includesTests: false,
+      tokenizer: { name: 'approximate', exact: false },
+      totals: { files: 1, lines: 1, rawTokens: 100, skeletonTokens: 10, reductionPct: 90 },
+      directories: [], hotspots: [], larger: [], largest: [row],
+      skipped: { tests: 0, unsupported: 0, parserFallback: 0, unreadable: 0 },
+    };
+    const md = renderChangeMarkdown(r);
+    expect(md).not.toContain('<img');
+    expect(md).not.toMatch(/@octocat/);
+    expect(md).toContain('a\\|b');
+    expect(md.split('\n').filter((l) => l.startsWith('| src/')).length).toBe(1);
   });
 });

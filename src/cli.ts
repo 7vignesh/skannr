@@ -443,11 +443,12 @@ program
   .option('-o, --output <file>', 'output file (default: skannr-report.md / skannr-report.html in the current directory; "-" for stdout)')
   .option('--redact', 'replace the project name, directories and file paths with pseudonyms')
   .option('--include-tests', 'also measure test files (excluded by default because their bodies inflate the savings)')
-  .action(async (cmdOpts: { root: string; lang?: string; format?: string; output?: string; redact?: boolean; includeTests?: boolean }) => {
+  .option('--changed-from <ref>', 'with --format md: measure only the files changed since <ref> (a pull request\'s files) and print a short token-impact comment')
+  .action(async (cmdOpts: { root: string; lang?: string; format?: string; output?: string; redact?: boolean; includeTests?: boolean; changedFrom?: string }) => {
     const lang = resolveLangFlag(cmdOpts.lang);
     if (cmdOpts.format === undefined) {
-      if (cmdOpts.redact || cmdOpts.output || cmdOpts.includeTests) {
-        console.error('  ✗ --redact, --output and --include-tests need --format md or --format html.');
+      if (cmdOpts.redact || cmdOpts.output || cmdOpts.includeTests || cmdOpts.changedFrom !== undefined) {
+        console.error('  ✗ --redact, --output, --include-tests and --changed-from need --format md or --format html.');
         process.exit(1);
       }
       runReport(cmdOpts.root, lang);
@@ -460,7 +461,47 @@ program
     }
     const absoluteRoot = path.resolve(cmdOpts.root);
     assertRootExists(absoluteRoot);
-    const { buildTokenReport, renderHtml, renderMarkdown } = await import('./token-report');
+    const { buildTokenReport, renderHtml, renderMarkdown, renderChangeMarkdown } = await import('./token-report');
+
+    if (cmdOpts.changedFrom !== undefined) {
+      // A pull request's files: informational, so it never fails on its own result.
+      if (format === 'html') {
+        console.error('  ✗ --changed-from needs --format md.');
+        process.exit(1);
+      }
+      const ref = cmdOpts.changedFrom;
+      if (ref === '' || ref.startsWith('-')) {
+        console.error(`  ✗ Invalid --changed-from ref: "${ref}"`);
+        process.exit(1);
+      }
+      const { execFileSync } = await import('child_process');
+      let files: string[];
+      try {
+        files = execFileSync(
+          'git',
+          ['-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=ACMR', `${ref}...HEAD`],
+          { cwd: absoluteRoot, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 },
+        ).split('\n').filter(Boolean);
+      } catch (err) {
+        console.error(`  ✗ Could not diff against "${ref}": ${err instanceof Error ? err.message.split('\n')[0] : err}`);
+        process.exit(2);
+      }
+      const changed = await buildTokenReport(absoluteRoot, {
+        extensions: resolveExtensionsForLanguage(lang),
+        includeTests: cmdOpts.includeTests === true,
+        files,
+      });
+      const body = renderChangeMarkdown(changed);
+      const dest = cmdOpts.output ?? 'skannr-token-impact.md';
+      if (dest === '-') {
+        process.stdout.write(body);
+      } else {
+        fs.writeFileSync(dest, body, 'utf-8');
+        console.log(`Wrote ${dest}: ${changed.totals.files} changed file(s) measured.`);
+      }
+      return;
+    }
+
     const report = await buildTokenReport(absoluteRoot, {
       extensions: resolveExtensionsForLanguage(lang),
       redact: cmdOpts.redact === true,
