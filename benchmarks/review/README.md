@@ -49,7 +49,7 @@ endings cannot alter integrity hashes or patch application on Windows.
 ```
 benchmarks/review/
   baseline.json                    pinned baseline and tool versions
-  cases/<case-id>.json             public case manifest (no oracle labels)
+  cases/<case-id>.json             case manifest with candidate-time requirements and curator provenance
   fixtures/<fixture-id>/
     base/                          base snapshot of changed paths (absent when the change only adds files)
     candidate/                     candidate snapshot of changed paths
@@ -68,7 +68,10 @@ All manifests and oracle files use strict Zod schemas
 by `buildReviewerInput()` in `src/review-benchmark/corpus.ts`, which returns the
 case id, requirements, base snapshot files and `candidate.patch`. It never
 returns oracle labels, fix commits, issue references, regression test names or
-fix patches.
+fix patches. Requirements describe the candidate commit's stated intent using
+candidate-time wording, not the later fix acceptance criteria. Manifest
+provenance fields (`source.fixCommits`, `source.issueRefs`) exist for audit and
+are not part of reviewer input.
 
 ## Blinding, validation and leak checks
 
@@ -86,6 +89,9 @@ fix patches.
 - Regression test names listed in `oracle.regressionReferences` are added by
   the fix patch (so they exist in the fix, not before it) and are absent from
   the candidate snapshot and `candidate.patch`.
+- Reviewer requirements are free of oracle defect ids/titles, fix commits,
+  future regression test names and curator issue URLs; they are derived from
+  candidate-time commit intent rather than later fix descriptions.
 - The fix commit SHA is absent from `candidate.patch`, and fix patches live only
   under `oracle/`, never inside fixture input.
 - Clean cases carry a rationale, reviewed files (all in `changedPaths`) and
@@ -141,6 +147,12 @@ The curator is the Qoder automated review agent, not a human reviewer:
 `curation.adjudicatedBy` records the agent. Labels are therefore agent-adjudicated
 and still need independent human confirmation; they are not presented as
 human-verified.
+
+Reviewer-facing requirements were written from each candidate commit's own
+message and feature contract (and are checked for oracle leakage), so the task
+description does not enumerate the later fix's acceptance criteria. Oracle
+defect labels remain curator metadata derived from the historical fix commits
+and regression tests.
 
 ## Offline runner, scoring and baseline report (R0.b)
 

@@ -239,13 +239,18 @@ describe('reviewer input blinding', () => {
       }
 
       const visibleText = [
+        ...input.requirements,
         ...input.baseFiles.map((f) => f.content.toString('utf-8')),
         input.candidatePatch.toString('utf-8'),
       ].join('\n');
+      for (const issueRef of manifest.source.issueRefs) {
+        expect(input.requirements.join('\n')).not.toContain(issueRef);
+      }
       for (const commit of manifest.source.fixCommits) {
         expect(visibleText).not.toContain(commit);
       }
       for (const defect of oracle.defects) {
+        expect(visibleText).not.toContain(defect.id);
         expect(visibleText).not.toContain(defect.title);
         expect(visibleText).not.toContain(defect.fixCommit);
         expect(visibleText).not.toContain(defect.fixPatch);
@@ -352,6 +357,31 @@ describe('validation catches tampering and malformed corpus data', () => {
     fs.appendFileSync(path.join(tmp, loaded.manifest.fixture.candidatePatch), `\n${fixCommit}\n`);
     const problems = validateCase(loaded, tmp, { verifyPatches: false });
     expect(problems.some((p) => p.includes('leak: candidate.patch contains fix commit id'))).toBe(true);
+  });
+
+  it('detects oracle labels, fix commits, test names and issue URLs leaked into requirements', () => {
+    const defect = loaded.oracle.defects[0];
+    const testName = defect.regressionReferences[0].testName;
+    const issueRef = loaded.manifest.source.issueRefs[0];
+    const tampered: LoadedCase = {
+      ...loaded,
+      manifest: {
+        ...loaded.manifest,
+        requirements: [
+          defect.title,
+          defect.id,
+          defect.fixCommit,
+          testName,
+          issueRef,
+        ],
+      },
+    };
+    const problems = validateCase(tampered, tmp, { verifyPatches: false });
+    expect(problems.some((p) => p.includes('leak: requirements contain defect id'))).toBe(true);
+    expect(problems.some((p) => p.includes('leak: requirements contain defect title'))).toBe(true);
+    expect(problems.some((p) => p.includes('leak: requirements contain fix commit'))).toBe(true);
+    expect(problems.some((p) => p.includes('leak: requirements contain future test name'))).toBe(true);
+    expect(problems.some((p) => p.includes('leak: requirements contain curator issue reference'))).toBe(true);
   });
 
   it('reports a missing fix patch and a fix patch placed inside fixture input', () => {

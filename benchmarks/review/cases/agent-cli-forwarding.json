@@ -21,7 +21,8 @@
     "src/cli.ts"
   ],
   "requirements": [
-    "The skannr agent subcommand must start interactive chat by default and forward supported options to the standalone agent CLI."
+    "Add subcommands risk, report, agent and cache stats|clear with positional questions and short flags while keeping legacy flags backward compatible.",
+    "The agent subcommand should launch interactive exploration mode consistent with the standalone agent CLI."
   ],
   "fixture": {
     "id": "agent-cli-forwarding",

@@ -24,7 +24,7 @@
     "tests/ranker-enhanced.test.ts"
   ],
   "requirements": [
-    "Question ranking must handle arbitrary user questions without crashing and match question terms literally."
+    "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
   ],
   "fixture": {
     "id": "ranker-regex-metachar",
