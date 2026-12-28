@@ -5,13 +5,15 @@
  */
 
 import * as path from 'path';
-import { scanFiles, readFileContent } from '../scanner';
+import ignore from 'ignore';
+import { scanFiles, readFileContent, DEFAULT_EXCLUDES, createExcludeMatcher } from '../scanner';
 import { analyzeDependencyGraph } from '../ranker-enhanced';
 import { getAdapter } from '../languages/registry';
 import { buildReverseGraph } from '../blast-radius';
-import { loadConfig } from '../config';
+import { loadConfig, type AnalyzerConfig } from '../config';
 import { symbolRangeByName } from './symbol-diff';
 import type { SymbolDiffUnit } from './types';
+import type { ReviewSnapshot } from './review/snapshot';
 
 /**
  * Enrich symbol diff units with caller and callee context.
@@ -19,25 +21,14 @@ import type { SymbolDiffUnit } from './types';
  * - callers: files that import the changed file (reverse deps)
  * - callees: the modules that the changed symbol itself uses (via the file's imports)
  */
-export function enrichWithCallContext(
+type ContentReader = (relPath: string) => string | null;
+
+function enrichUnits(
   units: SymbolDiffUnit[],
   root: string,
+  reverseGraph: Map<string, string[]>,
+  readContent: ContentReader,
 ): SymbolDiffUnit[] {
-  if (units.length === 0) return units;
-
-  // Scan project files and build dependency graph
-  const config = loadConfig(root);
-  const allFiles = scanFiles(root, {
-    extensions: config.extensions,
-    exclude: config.exclude,
-  });
-
-  const forwardGraph = analyzeDependencyGraph(allFiles, root);
-  const reverseGraph = buildReverseGraph(forwardGraph);
-
-  // Group units by file
-  const fileSet = new Set(units.map((u) => u.file));
-
   for (const unit of units) {
     const fileRel = unit.file;
     const fileNoExt = fileRel.replace(/\.[^.]+$/, '');
@@ -59,23 +50,111 @@ export function enrichWithCallContext(
     }
 
     // Callees: the modules this symbol's own text uses, not every import of the file.
-    const callees = symbolCallees(unit, root);
+    const callees = symbolCallees(unit, root, readContent);
 
     // Format as "file:symbol" where possible
-    unit.callers = [...new Set(callers)].slice(0, 10).map((c) => formatCallerRef(c, root));
+    unit.callers = [...new Set(callers)].slice(0, 10).map((c) => formatCallerRef(c, root, readContent));
     unit.callees = callees.slice(0, 10);
   }
 
   return units;
 }
 
+export function enrichWithCallContext(
+  units: SymbolDiffUnit[],
+  root: string,
+): SymbolDiffUnit[] {
+  if (units.length === 0) return units;
+
+  // Scan project files and build dependency graph
+  const config = loadConfig(root);
+  const allFiles = scanFiles(root, {
+    extensions: config.extensions,
+    exclude: config.exclude,
+  });
+
+  const forwardGraph = analyzeDependencyGraph(allFiles, root);
+  const reverseGraph = buildReverseGraph(forwardGraph);
+  return enrichUnits(units, root, reverseGraph, (rel) => readFileContent(path.join(root, rel)));
+}
+
+const BUILTIN_GITIGNORE = [
+  'node_modules',
+  'dist',
+  'build',
+  'coverage',
+  '.next',
+  '.nuxt',
+  '.cache',
+  '__pycache__',
+  'vendor',
+  'target',
+  '*.min.js',
+  '*.bundle.js',
+  '*.pyc',
+  '*.pyo',
+  '.git',
+];
+
+function loadSnapshotConfig(snapshot: ReviewSnapshot): AnalyzerConfig {
+  const raw = snapshot.readFile('code-analyzer.config.json', 'new');
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as AnalyzerConfig;
+  } catch {
+    return {};
+  }
+}
+
+function snapshotProjectFiles(snapshot: ReviewSnapshot, config: AnalyzerConfig): string[] {
+  const ig = ignore();
+  ig.add(BUILTIN_GITIGNORE);
+  const gitignore = snapshot.readFile('.gitignore', 'new');
+  if (gitignore) ig.add(gitignore);
+  const isExcluded = createExcludeMatcher(config.exclude ?? DEFAULT_EXCLUDES);
+  const extensions = config.extensions?.map((e) => e.toLowerCase());
+
+  return snapshot.listFiles('new').filter((rel) => {
+    if (ig.ignores(rel)) return false;
+    if (isExcluded(rel)) return false;
+    if (extensions && extensions.length > 0) {
+      if (!extensions.includes(path.extname(rel).toLowerCase())) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Snapshot-aware call context: project files and contents are read from the
+ * captured new-side tree, never from the working tree.
+ */
+export function enrichWithCallContextFromSnapshot(
+  units: SymbolDiffUnit[],
+  snapshot: ReviewSnapshot,
+): SymbolDiffUnit[] {
+  if (units.length === 0) return units;
+
+  const root = snapshot.root;
+  const config = loadSnapshotConfig(snapshot);
+  const relFiles = snapshotProjectFiles(snapshot, config);
+  const absFiles = relFiles.map((rel) => path.join(root, ...rel.split('/')));
+  const contents = new Map<string, string | null>();
+  relFiles.forEach((rel, i) => contents.set(absFiles[i], snapshot.readFile(rel, 'new')));
+
+  const forwardGraph = analyzeDependencyGraph(absFiles, root, contents);
+  const reverseGraph = buildReverseGraph(forwardGraph);
+  return enrichUnits(units, root, reverseGraph, (rel) =>
+    snapshot.readFile(rel.split(path.sep).join('/'), 'new'),
+  );
+}
+
 /**
  * Format a caller file reference, attempting to identify which symbols
  * in that file actually reference the changed file.
  */
-function formatCallerRef(callerFile: string, root: string): string {
+function formatCallerRef(callerFile: string, root: string, readContent: ContentReader): string {
   const absPath = path.join(root, callerFile);
-  const content = readFileContent(absPath);
+  const content = readContent(callerFile);
   if (!content) return callerFile;
 
   const adapter = getAdapter(absPath);
@@ -132,9 +211,9 @@ function importBindings(content: string, fileRel: string): Map<string, string> {
 }
 
 /** Modules a changed symbol's text refers to, found by looking for the file's import names inside it. */
-function symbolCallees(unit: SymbolDiffUnit, root: string): string[] {
+function symbolCallees(unit: SymbolDiffUnit, root: string, readContent: ContentReader): string[] {
   const abs = path.join(root, unit.file);
-  const content = readFileContent(abs);
+  const content = readContent(unit.file);
   if (!content) return [];
   const range = symbolRangeByName(getAdapter(abs).extractSymbols(content), unit.symbol);
   if (!range) return [];
