@@ -21,8 +21,10 @@ the local-first independent correctness review roadmap ([#104](https://github.co
   authorized or performed by R0.
 
 The baseline commit and Guard file hashes were captured before any R0 or later
-Guard source changes. `tests/review-corpus.test.ts` checks that the current
-Guard files still match the pinned hashes.
+Guard source changes. `tests/review-corpus.test.ts` verifies the pinned hashes
+against the baseline commit object when available (otherwise it checks that the
+pinned files exist and the hashes are well-formed). Later Guard source changes
+are expected and do not invalidate the baseline pin.
 
 ## Source and license
 

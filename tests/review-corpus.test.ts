@@ -384,6 +384,23 @@ describe('validation catches tampering and malformed corpus data', () => {
     expect(problems.some((p) => p.includes('leak: requirements contain curator issue reference'))).toBe(true);
   });
 
+  it('requires exact changed-path matches in candidate and fix patches', () => {
+    const tamperedManifest = { ...loaded.manifest, changedPaths: ['src/cli.t'] };
+    const candidateProblems = validateCase({ ...loaded, manifest: tamperedManifest }, tmp, { verifyPatches: false });
+    expect(candidateProblems.some((p) => p.includes('candidate.patch does not mention changed path src/cli.t'))).toBe(true);
+
+    const truncatedPath = 'tests/agent-cli.test.t';
+    const tamperedOracle: Oracle = {
+      ...loaded.oracle,
+      defects: loaded.oracle.defects.map((d) => ({
+        ...d,
+        regressionReferences: d.regressionReferences.map((r) => ({ ...r, path: truncatedPath })),
+      })),
+    };
+    const fixProblems = validateCase({ ...loaded, oracle: tamperedOracle }, tmp, { verifyPatches: false });
+    expect(fixProblems.some((p) => p.includes(`fix patch does not touch regression test path ${truncatedPath}`))).toBe(true);
+  });
+
   it('reports a missing fix patch and a fix patch placed inside fixture input', () => {
     const defect = loaded.oracle.defects[0];
     fs.rmSync(path.join(tmp, defect.fixPatch));

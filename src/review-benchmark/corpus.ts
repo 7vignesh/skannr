@@ -136,15 +136,15 @@ export function fixtureDigest(fixtureDir: string): string {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const abs = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(abs);
-      else files.push(path.relative(fixtureDir, abs));
+      else files.push(toPosix(path.relative(fixtureDir, abs)));
     }
   };
   walk(fixtureDir);
   const h = crypto.createHash('sha256');
   for (const rel of files.sort()) {
-    h.update(toPosix(rel));
+    h.update(rel);
     h.update('\0');
-    h.update(fs.readFileSync(path.join(fixtureDir, rel)));
+    h.update(fs.readFileSync(path.join(fixtureDir, ...rel.split('/'))));
     h.update('\0');
   }
   return h.digest('hex');
@@ -179,12 +179,22 @@ function addedLines(patch: string): string[] {
     .map((line) => line.slice(1));
 }
 
+function isPatchHeaderForPath(line: string, prefix: string, repoPath: string): boolean {
+  const expected = `${prefix}${repoPath}`;
+  return line === expected || line.startsWith(`${expected}\t`);
+}
+
 function patchHasPath(patch: string, repoPath: string): boolean {
-  return (
-    patch.includes(`diff --git a/${repoPath} b/${repoPath}`) ||
-    patch.includes(`--- a/${repoPath}`) ||
-    patch.includes(`+++ b/${repoPath}`)
+  const expectedDiff = `diff --git a/${repoPath} b/${repoPath}`;
+  return patch.split(/\r?\n/).some((line) =>
+    line === expectedDiff ||
+    isPatchHeaderForPath(line, '--- a/', repoPath) ||
+    isPatchHeaderForPath(line, '+++ b/', repoPath),
   );
+}
+
+function patchHasOldPath(patch: string, repoPath: string): boolean {
+  return patch.split(/\r?\n/).some((line) => isPatchHeaderForPath(line, '--- a/', repoPath));
 }
 
 function sameTree(expectedDir: string, actualDir: string): string[] {
@@ -308,7 +318,7 @@ export function validateCase(
   const candidatePatch = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, 'utf-8') : '';
   if (!hasBaseDir) {
     for (const rel of manifest.changedPaths) {
-      if (!candidateFiles.includes(rel) || candidatePatch.includes(`--- a/${rel}`)) {
+      if (!candidateFiles.includes(rel) || patchHasOldPath(candidatePatch, rel)) {
         problem(`fixture base directory is missing for changed path ${rel}`);
       }
     }
