@@ -1,0 +1,224 @@
+/**
+ * Offline review-benchmark runner, scorer and baseline report (R0.b).
+ *
+ * Reconstructs every case from its fixture and runs the pinned legacy Guard
+ * scanners-only reviewer (no provider, no model, no paid API call), or loads
+ * previously recorded reviewer raw records, matches findings to oracle
+ * defects, aggregates metrics and writes the JSON and Markdown baseline report.
+ *
+ * Usage: npm run bench:review [-- --report-only] [--root <dir>]
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
+import {
+  DEFAULT_REVIEW_ROOT,
+  loadBaseline,
+  validateCorpus,
+} from '../src/review-benchmark/corpus';
+import {
+  LEGACY_GUARD_REVIEWER_ID,
+  runLegacyGuardScannersOnly,
+  writeCaseRecord,
+} from '../src/review-benchmark/runner';
+import {
+  loadAdjudications,
+  loadRawRecords,
+  type RawReviewRecord,
+  type ReviewerDescriptor,
+} from '../src/review-benchmark/records';
+import {
+  buildReport,
+  type BaselineReport,
+  type ReviewerDataset,
+} from '../src/review-benchmark/scoring';
+import { renderReportMarkdown } from '../src/review-benchmark/report';
+import type { GuardResult } from '../src/guard/types';
+import type { RunOptions } from '../src/guard/review-runner';
+
+const USAGE =
+  'Usage: npm run bench:review [-- --report-only] [--root <dir>]\n' +
+  '  Runs the pinned legacy Guard scanners-only reviewer on every corpus case\n' +
+  '  (no model, no paid call), writes raw records under records/ and writes\n' +
+  '  reports/baseline.json and reports/baseline.md.\n' +
+  '  --report-only  Skip the runner and score existing raw records only.\n' +
+  '  --root <dir>   Review benchmark root (default benchmarks/review).\n';
+
+export interface CliArgs {
+  root?: string;
+  reportOnly: boolean;
+  help: boolean;
+}
+
+export function parseArgs(argv: string[]): CliArgs {
+  let root: string | undefined;
+  let reportOnly = false;
+  let help = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--report-only') {
+      reportOnly = true;
+    } else if (arg === '--help' || arg === '-h') {
+      help = true;
+    } else if (arg === '--root') {
+      const value = argv[i + 1];
+      if (!value) throw new Error('--root requires a directory');
+      root = value;
+      i += 1;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return { root, reportOnly, help };
+}
+
+/**
+ * Load every reviewer record directory under `<root>/records/<reviewer-id>/`
+ * and any matching adjudications file under `<root>/adjudications/`.
+ */
+export function loadReviewerDatasets(root: string): ReviewerDataset[] {
+  const recordsRoot = path.join(root, 'records');
+  if (!fs.existsSync(recordsRoot)) return [];
+  const reviewerIds = fs
+    .readdirSync(recordsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  const datasets: ReviewerDataset[] = [];
+  for (const reviewerId of reviewerIds) {
+    const records = loadRawRecords(path.join(recordsRoot, reviewerId));
+    if (records.length === 0) continue;
+    const reviewer: ReviewerDescriptor = records[0].reviewer;
+    for (const record of records) {
+      if (record.reviewer.id !== reviewerId) {
+        throw new Error(
+          `records/${reviewerId}/${record.caseId}.json has reviewer id "${record.reviewer.id}", expected "${reviewerId}"`,
+        );
+      }
+      if (!isDeepStrictEqual(record.reviewer, reviewer)) {
+        throw new Error(
+          `records/${reviewerId}/${record.caseId}.json has a reviewer descriptor that differs from its sibling records`,
+        );
+      }
+    }
+
+    const adjudicationsFile = path.join(root, 'adjudications', `${reviewerId}.json`);
+    let adjudications: ReviewerDataset['adjudications'];
+    if (fs.existsSync(adjudicationsFile)) {
+      const file = loadAdjudications(adjudicationsFile);
+      if (file.reviewerId !== reviewerId) {
+        throw new Error(
+          `adjudications/${reviewerId}.json declares reviewerId "${file.reviewerId}", expected "${reviewerId}"`,
+        );
+      }
+      adjudications = file.adjudications;
+    }
+
+    datasets.push({ reviewer, records, ...(adjudications ? { adjudications } : {}) });
+  }
+  return datasets;
+}
+
+function anyPaidInferenceRecorded(records: RawReviewRecord[]): boolean {
+  return records.some((record) =>
+    record.usage.costUsd.status === 'reported' && (record.usage.costUsd.value ?? 0) > 0,
+  );
+}
+
+export interface BaselineRunOptions {
+  root?: string;
+  reportOnly?: boolean;
+  generatedAt?: string;
+  log?: (message: string) => void;
+  runReview?: (options: RunOptions) => Promise<GuardResult>;
+  now?: () => number;
+}
+
+export interface BaselineRunResult {
+  report: BaselineReport;
+  jsonPath: string;
+  markdownPath: string;
+  recordsWritten: string[];
+}
+
+export async function runBaseline(options: BaselineRunOptions = {}): Promise<BaselineRunResult> {
+  const root = path.resolve(options.root ?? DEFAULT_REVIEW_ROOT);
+  const log = options.log ?? (() => undefined);
+  const validation = validateCorpus(root, { verifyPatches: true });
+  if (validation.problems.length > 0) {
+    throw new Error(`Corpus validation failed:\n${validation.problems.map((p) => `  - ${p}`).join('\n')}`);
+  }
+  const baseline = loadBaseline(root);
+  const cases = validation.cases;
+  const recordsWritten: string[] = [];
+
+  if (!options.reportOnly) {
+    const recordsDir = path.join(root, 'records', LEGACY_GUARD_REVIEWER_ID);
+    for (const loaded of cases) {
+      const record = await runLegacyGuardScannersOnly(loaded, {
+        root,
+        baseline,
+        ...(options.runReview ? { runReview: options.runReview } : {}),
+        ...(options.now ? { now: options.now } : {}),
+      });
+      const file = writeCaseRecord(recordsDir, record);
+      recordsWritten.push(file);
+      log(
+        `${loaded.manifest.id}: ${record.status}, ${record.findings.length} finding(s), ` +
+        `${record.durationMs} ms -> ${path.relative(root, file).split(path.sep).join('/')}`,
+      );
+    }
+  }
+
+  const datasets = loadReviewerDatasets(root);
+  const allRecords = datasets.flatMap((dataset) => dataset.records);
+  const report = buildReport({
+    cases,
+    baseline,
+    datasets,
+    generatedAt: options.generatedAt ?? new Date().toISOString(),
+    root,
+    liveModelRunsPerformed: datasets.some((dataset) => dataset.reviewer.kind === 'external-model'),
+    paidInferencePerformed: anyPaidInferenceRecorded(allRecords),
+  });
+
+  const reportsDir = path.join(root, 'reports');
+  fs.mkdirSync(reportsDir, { recursive: true });
+  const jsonPath = path.join(reportsDir, 'baseline.json');
+  const markdownPath = path.join(reportsDir, 'baseline.md');
+  fs.writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
+  fs.writeFileSync(markdownPath, renderReportMarkdown(report));
+  log(`Wrote ${path.relative(root, jsonPath).split(path.sep).join('/')} and ${path.relative(root, markdownPath).split(path.sep).join('/')}`);
+  return { report, jsonPath, markdownPath, recordsWritten };
+}
+
+async function main(): Promise<number> {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  const result = await runBaseline({
+    root: args.root,
+    reportOnly: args.reportOnly,
+    log: (message) => process.stderr.write(`${message}\n`),
+  });
+  const reviewers = result.report.reviewers.map((reviewer) => reviewer.reviewer.id).join(', ') || 'none';
+  process.stdout.write(
+    `Review baseline: ${result.report.corpus.caseCount} cases, ` +
+    `${result.report.corpus.defectCount} defects, reviewers: ${reviewers}\n`,
+  );
+  return 0;
+}
+
+if (require.main === module) {
+  main().then(
+    (code) => void (process.exitCode = code),
+    (error) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-benchmark-docs",
+  "reviewer": {
+    "id": "legacy-guard-scanners-only",
+    "name": "skannr Guard (legacy scanners-only)",
+    "kind": "legacy-guard-scanners-only",
+    "toolVersion": "0.3.1",
+    "model": null,
+    "modelVersion": null,
+    "effort": "deterministic-scanners-only",
+    "allowances": {
+      "maxRequests": 0,
+      "maxTokens": null,
+      "timeoutMs": 360000,
+      "notes": [
+        "Deterministic scanners-only path: no provider configuration, no model request and no paid API call.",
+        "Scanner availability is recorded in rawOutput.scanners; unavailable scanners are reported as skipped."
+      ]
+    },
+    "promptAccess": [
+      "case requirements recorded in the snapshot (not consumed by the scanners-only pipeline)",
+      "materialized base snapshot with candidate.patch applied as a base..candidate git history"
+    ],
+    "toolAccess": [
+      "git diff/show for changed files",
+      "gitleaks if installed (otherwise reported as skipped)",
+      "semgrep if installed (otherwise reported as skipped)",
+      "osv-scanner if installed (otherwise reported as skipped)"
+    ]
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "7d79788d8c73503ac7d3e983e19bd6ce60364a66",
+    "candidateCommit": "7eb5213859032f750e074348fc51547548e27ec5",
+    "fixtureId": "clean-benchmark-docs",
+    "fixtureSha256": "6ab0330cedf4e53db3b8ea863d99b8f905bbe541648628af28bec70f771102ce",
+    "baseTreeSha256": "e04c250184dda941c3069fca905a4f0973759f4d8bc3ee791abac330ba717284",
+    "candidateTreeSha256": "1ee08c356da7ad71a2b0227348751da2fa0bc3bb52421881440cbfba0b9d00f8",
+    "candidatePatchSha256": "1c7f0a8f03dd65727976c2f8c2fb1947f9d13de0657fc8108a92a1163bb5938e",
+    "changedPaths": [
+      "uca-landing/src/docs/content.jsx",
+      "uca-landing/src/docs/data/ranking-results.json",
+      "uca-landing/src/docs/data/token-bench.json",
+      "uca-landing/src/docs/data/typeorm-driver-rerun.json",
+      "uca-landing/src/docs/pages/Benchmarks.jsx",
+      "uca-landing/src/docs/pages/Limitations.jsx"
+    ],
+    "requirements": [
+      "Publish measured benchmark data and limitations in documentation without changing runtime code."
+    ]
+  },
+  "startedAt": "2026-12-28T20:37:12.277Z",
+  "finishedAt": "2026-12-28T20:37:12.381Z",
+  "durationMs": 104,
+  "status": "completed",
+  "failure": null,
+  "findings": [],
+  "usage": {
+    "inputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "outputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "totalTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 0,
+      "unit": "requests",
+      "source": "run harness: legacy Guard scanners-only path configures no provider"
+    },
+    "costUsd": {
+      "status": "reported",
+      "value": 0,
+      "unit": "USD",
+      "source": "run harness: no model inference or paid API call"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "Scanners only, no AI review. No scanner findings. No scanner could run."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 0,
+    "durationMs": 43,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "scanners-only"
+  }
+}

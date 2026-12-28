@@ -1,10 +1,12 @@
 # Guard review-quality corpus (R0)
 
-This directory holds the pinned baseline and the blinded correctness corpus for
-the local-first independent correctness review roadmap ([#104](https://github.com/7vignesh/skannr/issues/104),
-[#105](https://github.com/7vignesh/skannr/issues/105)). It was created for
-[#118](https://github.com/7vignesh/skannr/issues/118) (R0.a) and is consumed by
-[#116](https://github.com/7vignesh/skannr/issues/116) (R0.b).
+This directory holds the pinned baseline, the blinded correctness corpus, and
+the offline replay/scoring baseline for the local-first independent correctness
+review roadmap ([#104](https://github.com/7vignesh/skannr/issues/104),
+[#105](https://github.com/7vignesh/skannr/issues/105)). [R0.a / #118](https://github.com/7vignesh/skannr/issues/118)
+created the baseline and corpus; [R0.b / #116](https://github.com/7vignesh/skannr/issues/116)
+added the offline fixture runner, normalized scorer, raw records and baseline
+report.
 
 ## Baseline pin
 
@@ -54,6 +56,10 @@ benchmarks/review/
     candidate.patch                base -> candidate patch
   oracle/<case-id>.json            ground truth, evidence, match terms, clean adjudication
   oracle/fixes/<case>--<defect>.patch
+  records/<reviewer-id>/<case-id>.json   raw reviewer records (R0.b)
+  adjudications/<reviewer-id>.json       optional adjudications (R0.b)
+  reports/baseline.json            machine-readable baseline report (R0.b)
+  reports/baseline.md              human-readable baseline report (R0.b)
   README.md
 ```
 
@@ -136,12 +142,119 @@ The curator is the Qoder automated review agent, not a human reviewer:
 and still need independent human confirmation; they are not presented as
 human-verified.
 
+## Offline runner, scoring and baseline report (R0.b)
+
+`npm run bench:review` runs the offline baseline without a model or paid API
+call:
+
+```bash
+npm run bench:review                  # replay every case with legacy Guard scanners-only and write records + reports
+npm run bench:review -- --report-only # score the committed raw records only
+npm run bench:review -- --root <dir>  # use another review benchmark root
+```
+
+The flow is implemented in `src/review-benchmark/records.ts` (raw record and
+adjudication schemas), `runner.ts` (fixture materialization and legacy Guard
+runner), `scoring.ts` (matching, metrics, Wilson intervals, paired bootstrap),
+`report.ts` (Markdown report) and `benchmarks/review-baseline.ts` (CLI).
+
+### Fixture runner and raw records
+
+For each case the runner reconstructs a temporary git repository from
+`fixtures/<id>/base/` plus `fixtures/<id>/candidate.patch`, verifies the
+materialized tree hash against the fixture candidate digest, and runs the
+pinned legacy Guard path `runGuardReview({ scannersOnly: true })`. That path
+configures no provider and makes no model request. It writes one raw record per
+case to `records/<reviewer-id>/<case-id>.json`:
+
+- Exact snapshot metadata: baseline/base/candidate commits, fixture id and
+  SHA-256, base/candidate tree digests, patch SHA-256, changed paths and
+  requirements.
+- Reviewer descriptor: id, name, kind, tool version, model/model version
+  (`null` for scanners-only), effort, allowances (`maxRequests`, `maxTokens`,
+  `timeoutMs`, notes) and prompt/tool access.
+- Run time: ISO start/finish timestamps and `durationMs`.
+- Status: `completed`, `failed` or `incomplete`, with `{ stage, reason }` for
+  non-completed runs. A thrown reviewer error becomes a failed record rather
+  than aborting the run.
+- Normalized findings and raw reviewer output (`rawOutput`).
+- Usage with separate `reported`, `estimated` and `unavailable` statuses.
+  The scanners-only path reports `requests: 0` and `costUsd: 0` and marks
+  token fields `unavailable`; unavailable is never converted to zero.
+
+Record and adjudication files are validated with strict Zod schemas on read
+and write.
+
+### Matching, adjudications and metrics
+
+- A finding matches an oracle defect when its file is in `match.files` and its
+  normalized text (rule id, symbol, message, evidence) contains at least one
+  curated causal-flaw term and one consequence term. A unique one-to-one match
+  is automatic.
+- Competing or unmatched claims stay pending (`ambiguous` / `new_claim`) until
+  an explicit adjudication under `adjudications/<reviewer-id>.json` resolves
+  them as `true_defect` (mapped to an oracle defect or a new true defect),
+  `duplicate`, `false_positive` or `out_of_scope`. Adjudications are validated
+  against cases, records, findings and defects; two claims cannot map to the
+  same oracle defect. The file shape is
+  `{ "schemaVersion": 1, "reviewerId": "<id>", "adjudications": [{ "caseId", "findingId", "decision", "defectId": "<defect-id>" | null, "note", "adjudicatedBy", "adjudicatedAt": "YYYY-MM-DD" }] }`.
+- Recall uses the full corpus defect denominator, so failed, incomplete or
+  missing records count as missed defects. Severe recall counts `high` and
+  `critical` defects. Coverage is completed cases over all cases.
+- Precision counts true positives over true positives + confirmed false
+  positives + pending claims (pending claims are counted conservatively);
+  duplicates and out-of-scope claims are reported separately and excluded from
+  the precision denominator.
+- Clean noise counts actionable findings (confirmed false positives + pending
+  claims) on completed clean cases, with both per-completed-clean-PR and
+  per-expected-clean-PR values. Out-of-scope claims are excluded.
+- Attribution checks whether a matched finding's start line falls inside a
+  defect location range.
+- Completeness reports resolved vs pending findings and cases scored complete
+  (completed records with no pending claims).
+- Latency reports nearest-rank p50/p95 over completed records only.
+- Confidence intervals use Wilson 95% intervals for proportions. Paired
+  comparisons use a deterministic paired case bootstrap (seed `20261228`, 1000
+  iterations by default) of the mean per-case defect recall difference `B - A`
+  over completed defect cases; when there are no reviewers, one reviewer or no
+  paired completed defect cases, the report records an explicit
+  `not_computed_*` status instead of inventing a comparison.
+- Usage aggregates keep reported, estimated and unavailable counts/totals and
+  reasons separate; price and token estimates are never mixed into reported
+  actuals.
+
+### Committed baseline result
+
+The committed raw records in `records/legacy-guard-scanners-only/` were
+produced by a genuine offline run of the pinned legacy Guard scanners-only path
+on all 11 cases (no model or paid inference; `liveModelRunsAuthorized: false`).
+No optional scanner binary (`gitleaks`, `semgrep`, `osv-scanner`) was installed
+in that environment, so `rawOutput.scanners` records them as skipped and the
+records contain no findings. The committed report therefore shows:
+
+- coverage 11/11 completed; denominator 11 cases (7 defect cases, 11 defects, 6
+  severe; 4 clean cases); recall 0/11, severe recall 0/6, precision `n/a`,
+  clean noise 0 actionable findings;
+- usage: tokens unavailable for all 11 records, requests reported 0, cost
+  reported 0 USD; latency p50 93 ms, p95 156 ms (host-dependent).
+
+This is the deterministic scanners-only baseline, not the semantic Guard LLM
+pipeline: its 0/11 recall is expected because scanners do not review semantics.
+`reports/baseline.json` and `reports/baseline.md` are checked in.
+`tests/review-baseline-report.test.ts` recomputes the report from the raw
+records and requires it to match exactly.
+
+No live model or frontier comparison was run or authorized. The runner has no
+model path, and `buildReport` refuses a report that claims live or paid
+inference unless the pinned baseline authorizes it.
+
 ## Tests
 
 Deterministic offline Jest tests run in the existing `npm test` workflow:
 
 ```bash
-npx jest tests/review-corpus.test.ts
+npx jest tests/review-corpus.test.ts tests/review-runner.test.ts \
+  tests/review-scoring.test.ts tests/review-baseline-report.test.ts
 ```
 
 To inspect the corpus validation directly:
@@ -166,9 +279,19 @@ npx tsx -e "import { validateCorpus } from './src/review-benchmark/corpus'; cons
 - **Partial snapshots.** Fixtures contain only paths changed between base and
   candidate, which is sufficient for diff review and patch replay but not for
   running a full project build or typecheck of a historical checkout.
-- **No live model results.** R0.a records the pinned baseline and corpus only.
-  No live model, frontier-review or paid comparison has been run; those require
-  explicit authorization and are handled in R0.b.
+- **No live model results.** R0.b records the pinned baseline and the offline
+  legacy Guard scanners-only baseline (0 findings, 0/11 semantic recall). No
+  live model, frontier-review or paid comparison has been run; those require
+  explicit authorization and separately recorded raw records. The scanners-only
+  path measures only deterministic scanner behavior, not Guard's LLM review
+  quality.
+- **Scanner availability.** Optional scanner binaries (`gitleaks`, `semgrep`,
+  `osv-scanner`) are not bundled. Rerunning `npm run bench:review` on a host
+  with some scanners installed can produce different findings, coverage and
+  latency; raw records capture `rawOutput.scanners` so each run is explicit.
+- **Latency is host-dependent.** Latency p50/p95 in the committed report comes
+  from one offline run on the generation host and includes fixture
+  materialization, git operations and scanner checks.
 - **Clean-case coverage.** Four clean cases include documentation-only changes;
   more non-trivial clean changes are needed before false-positive rates are
   representative.

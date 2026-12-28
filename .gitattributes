@@ -1,4 +1,4 @@
-# Keep review-benchmark fixtures byte-exact across platforms. These snapshots
-# and patches are integrity-hashed and applied with git apply in tests.
-benchmarks/review/fixtures/** -text
-benchmarks/review/**/*.patch -text
+# Keep review-benchmark artifacts byte-exact across platforms. Fixture snapshots
+# and patches are integrity-hashed and applied with git apply; raw records and
+# reports are compared byte-for-byte by tests.
+benchmarks/review/** -text
