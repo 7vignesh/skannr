@@ -831,16 +831,35 @@ const guardCommand = program
     maxParallel?: number;
     exclude?: string[];
   }) => {
-    const controller = new AbortController();
-    const onSignal = (): void => controller.abort();
-    process.once('SIGINT', onSignal);
-    process.once('SIGTERM', onSignal);
-    const cleanup = (): void => {
-      process.removeListener('SIGINT', onSignal);
-      process.removeListener('SIGTERM', onSignal);
-    };
+    let cleanup = (): void => {};
     try {
       const { runGuard, formatGuardText, formatGuardJson } = await import('./guard/index');
+      const { isReviewModeRequested } = await import('./guard/index');
+      const reviewMode = isReviewModeRequested(path.resolve(cmdOpts.root), {
+        profile: cmdOpts.profile,
+        privacy: cmdOpts.privacy,
+        offline: cmdOpts.offline,
+        provider: cmdOpts.provider,
+        model: cmdOpts.model,
+        maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
+        maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
+        maxRequests: cmdOpts.maxRequests,
+        timeoutMs: cmdOpts.timeoutSeconds,
+        maxParallel: cmdOpts.maxParallel,
+        exclude: cmdOpts.exclude && cmdOpts.exclude.length > 0 ? cmdOpts.exclude : undefined,
+      }, process.env);
+      // Only intercept signals in review mode. Legacy Guard keeps its default
+      // SIGINT/SIGTERM behavior (the review profile enforces cancellation).
+      const controller = reviewMode ? new AbortController() : undefined;
+      if (controller) {
+        const onSignal = (): void => controller.abort();
+        process.once('SIGINT', onSignal);
+        process.once('SIGTERM', onSignal);
+        cleanup = (): void => {
+          process.removeListener('SIGINT', onSignal);
+          process.removeListener('SIGTERM', onSignal);
+        };
+      }
       const { result, exitCode } = await runGuard({
         root: cmdOpts.root,
         fix: cmdOpts.fix,
@@ -862,7 +881,7 @@ const guardCommand = program
         timeoutMs: cmdOpts.timeoutSeconds,
         maxParallel: cmdOpts.maxParallel,
         exclude: cmdOpts.exclude && cmdOpts.exclude.length > 0 ? cmdOpts.exclude : undefined,
-        signal: controller.signal,
+        ...(controller ? { signal: controller.signal } : {}),
       });
 
       if (cmdOpts.json && result.review?.privacyDisclosure) {
@@ -926,7 +945,7 @@ guardCommand
       if (review) {
         const b = review.budgets ?? {};
         const safeUrl = review.baseUrl
-          ? review.baseUrl.replace(/\/\/[^/@]+@/, '//***@')
+          ? review.baseUrl.replace(/\/\/[^/]*@/, '//***@')
           : undefined;
         console.log('\n  Review Config (.skannr/review.json):');
         console.log(`    Profile: ${review.profile ?? 'standard'}`);

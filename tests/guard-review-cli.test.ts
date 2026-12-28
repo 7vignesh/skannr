@@ -93,7 +93,7 @@ describe('skannr guard review profile CLI (#121)', () => {
       provider: 'ollama',
       model: 'local-model',
       apiKey: 'sk-super-secret-key-1234',
-      baseUrl: 'http://user:pass@localhost:11434/v1',
+      baseUrl: 'http://user:p@ss@localhost:11434/v1',
       budgets: { maxRequests: 4, timeoutSeconds: 20 },
       exclude: ['generated/**'],
     }));
@@ -109,6 +109,7 @@ describe('skannr guard review profile CLI (#121)', () => {
     expect(r.stdout).toContain('Exclude: generated/**');
     expect(r.stdout).not.toContain('sk-super-secret-key-1234');
     expect(r.stdout).not.toContain('user:pass');
+    expect(r.stdout).not.toContain('ss@localhost');
   });
 
   it('guard config rejects malformed or schema-invalid review configs', () => {

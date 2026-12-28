@@ -128,6 +128,18 @@ describe('review config schema (.skannr/review.json)', () => {
       provider: 'ollama',
       budget: { notAThing: 4 },
     }))).toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({
+      provider: 'ollama',
+      budgets: { timeoutSeconds: '30' },
+    }))).toThrow(/Invalid review config/);
+    expect(() => ReviewConfigFileSchema.parse({
+      provider: 'ollama',
+      timeoutSeconds: '12',
+    })).toThrow();
+    expect(() => readReviewConfigFile(temp({
+      provider: 'ollama',
+      budgets: { timeoutSeconds: 0 },
+    }))).toThrow(/Invalid review config/);
   });
 
   it('reports malformed JSON with the file path', () => {

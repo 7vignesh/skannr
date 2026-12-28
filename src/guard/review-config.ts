@@ -122,10 +122,17 @@ function normalizeBudgetInput(input: unknown): unknown {
   moveAlias('timeout', 'timeoutSeconds');
 
   if (b.timeoutSeconds !== undefined) {
-    if (b.timeoutMs === undefined && typeof b.timeoutSeconds === 'number' && Number.isFinite(b.timeoutSeconds)) {
-      b.timeoutMs = Math.round(b.timeoutSeconds * 1000);
+    const seconds = b.timeoutSeconds;
+    const validSeconds = typeof seconds === 'number'
+      && Number.isFinite(seconds)
+      && seconds > 0;
+    if (validSeconds) {
+      if (b.timeoutMs === undefined) {
+        b.timeoutMs = Math.round(seconds * 1000);
+      }
+      delete b.timeoutSeconds;
     }
-    delete b.timeoutSeconds;
+    // Leave invalid timeoutSeconds in place so schema validation rejects it.
   }
   return b;
 }
