@@ -160,8 +160,8 @@ export interface GuardResult {
 
 /** Guard configuration (provider, model, etc.). */
 export interface GuardConfig {
-  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */
-  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';
+  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama' */
+  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama';
   /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */
   model: string;
   /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */
