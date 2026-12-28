@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-accuracy-harness",
+  "verdict": "clean",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [],
+  "clean": {
+    "rationale": "The change only adds benchmarks/accuracy-eval.ts, benchmarks/queries.json, and tests/accuracy-eval.test.ts. The harness validates queries mechanically against the repository, covers scoring edge cases in Jest, and does not alter src/ runtime code. Full diff inspected against the parent commit; no ordinary functional defect found.",
+    "filesReviewed": [
+      "benchmarks/accuracy-eval.ts",
+      "benchmarks/queries.json",
+      "tests/accuracy-eval.test.ts"
+    ],
+    "checks": [
+      "Only benchmark and test files changed",
+      "Added Jest coverage exercises parsing, validation and scoring",
+      "No production package surface changed"
+    ]
+  }
+}

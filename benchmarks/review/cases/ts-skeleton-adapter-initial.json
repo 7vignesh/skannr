@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "ts-skeleton-adapter-initial",
+  "split": "holdout",
+  "series": "typescript-adapter-2026-05",
+  "title": "feat: add config loader, language adapters, and universal file scanner",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "a50b7ba2c83f7d1a68aa44b2a74ee4ff39e23ed3",
+    "candidateCommit": "086d95663ee12699dee549c51774691ba9f8e127",
+    "fixCommits": [
+      "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+      "94226d246d7bf591cb9dcddbdfca610f7b7b485b"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/28",
+      "https://github.com/7vignesh/skannr/issues/29"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "src/config.ts",
+    "src/languages/GenericAdapter.ts",
+    "src/languages/LanguageAdapter.ts",
+    "src/languages/PythonAdapter.ts",
+    "src/languages/TypeScriptAdapter.ts",
+    "src/languages/registry.ts",
+    "src/rocket-chat-scope.ts",
+    "src/scanner.ts",
+    "src/skeletonizer.ts",
+    "src/types.ts"
+  ],
+  "requirements": [
+    "Add a configuration loader for code-analyzer.config.json.",
+    "Add TypeScript, Python and generic language adapters for skeleton generation.",
+    "Replace Rocket.Chat-scoped scanning with universal module discovery and default excludes, and extend AnalyzeOptions."
+  ],
+  "fixture": {
+    "id": "ts-skeleton-adapter",
+    "baseDir": "fixtures/ts-skeleton-adapter/base",
+    "candidateDir": "fixtures/ts-skeleton-adapter/candidate",
+    "candidatePatch": "fixtures/ts-skeleton-adapter/candidate.patch",
+    "sha256": "013fed6cfcf885af7e5b78b5343f3fd554eb5d530d301c9aa7ae26df124366b3"
+  }
+}

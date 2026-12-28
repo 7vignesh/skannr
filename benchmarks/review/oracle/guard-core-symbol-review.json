@@ -1,0 +1,290 @@
+{
+  "schemaVersion": 1,
+  "caseId": "guard-core-symbol-review",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "export-marker-empty-range",
+      "title": "Synthetic export marker collapses top-of-file symbol range",
+      "severity": "high",
+      "causalFlaw": "findAffectedSymbols computes a symbol end line from the next entry in the unfiltered symbol array. The parser emits a synthetic export marker at line 1 for every exported declaration, so a real symbol sharing line 1 gets endLine = 0 and an empty range.",
+      "consequence": "A body-only change to a top-of-file exported function matches no symbol, so Guard reviews nothing and misses regressions in that function.",
+      "locations": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 92,
+          "lineEnd": 100
+        }
+      ],
+      "changedPaths": [
+        "src/guard/symbol-diff.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "line": 96,
+          "quote": "const endLine = i + 1 < sorted.length ? sorted[i + 1].line - 1 : startLine + 50;"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/guard/symbol-diff.ts"
+        ],
+        "flawTerms": [
+          "export marker",
+          "synthetic export",
+          "endline",
+          "empty range",
+          "next symbol",
+          "unfiltered"
+        ],
+        "consequenceTerms": [
+          "top-of-file",
+          "top of file",
+          "reviews nothing",
+          "no symbol",
+          "body-only",
+          "body only",
+          "misses",
+          "not reviewed",
+          "unchanged"
+        ]
+      },
+      "fixCommit": "3080e4631cb106a192403fb33c5b236f3d26cec4",
+      "regressionReferences": [
+        {
+          "commit": "3080e4631cb106a192403fb33c5b236f3d26cec4",
+          "path": "tests/guard.test.ts",
+          "testName": "buildSymbolDiffs: export marker range (issue #9)"
+        },
+        {
+          "commit": "3080e4631cb106a192403fb33c5b236f3d26cec4",
+          "path": "tests/guard.test.ts",
+          "testName": "attributes a body-only change of a top-of-file exported function to that symbol"
+        }
+      ],
+      "fixPatch": "oracle/fixes/guard-core-symbol-review--export-marker-empty-range.patch"
+    },
+    {
+      "id": "pr-mode-hunk-header-only",
+      "title": "PR-mode units carry parse-diff chunk headers instead of changed lines",
+      "severity": "high",
+      "causalFlaw": "buildSymbolDiffsFromDiff sets each unit diffText to parse-diff chunk.content, which only contains the @@ hunk header, not the unified diff lines built from chunk.changes.",
+      "consequence": "In PR mode and the GitHub Action the model receives symbol names and hunk headers with no changed code, so it cannot detect functional defects in the diff.",
+      "locations": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 219,
+          "lineEnd": 222
+        }
+      ],
+      "changedPaths": [
+        "src/guard/symbol-diff.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "line": 221,
+          "quote": "diffText: file.chunks.map((c: any) => c.content).join('\\n'),"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/guard/symbol-diff.ts"
+        ],
+        "flawTerms": [
+          "chunk.content",
+          "hunk header",
+          "only the header",
+          "only hunk headers",
+          "parse-diff",
+          "difftext",
+          "@@"
+        ],
+        "consequenceTerms": [
+          "no changed code",
+          "no code",
+          "changed lines",
+          "model sees",
+          "pr mode",
+          "cannot review",
+          "receives",
+          "sends only headers",
+          "missing code"
+        ]
+      },
+      "fixCommit": "e695bc161d6289db9f8624f3c41c9bacfcd0bd0c",
+      "regressionReferences": [
+        {
+          "commit": "e695bc161d6289db9f8624f3c41c9bacfcd0bd0c",
+          "path": "tests/guard-pr-diff.test.ts",
+          "testName": "puts the added lines in diffText, not only the hunk header"
+        },
+        {
+          "commit": "e695bc161d6289db9f8624f3c41c9bacfcd0bd0c",
+          "path": "tests/guard-pr-diff.test.ts",
+          "testName": "shows removed lines with a - prefix and context lines with a space"
+        }
+      ],
+      "fixPatch": "oracle/fixes/guard-core-symbol-review--pr-mode-hunk-header-only.patch"
+    },
+    {
+      "id": "deletion-old-line-number-mismatch",
+      "title": "Deleted-line old coordinates are matched against new-file symbol positions",
+      "severity": "medium",
+      "causalFlaw": "buildSymbolDiffsFromDiff adds every deletion ln (an old-file coordinate) to changedLines and matches it directly against new-file symbol line numbers.",
+      "consequence": "A deletion above an untouched symbol reuses that symbol line number and flags the unchanged symbol, while a deleted symbol may be attributed incorrectly.",
+      "locations": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 201,
+          "lineEnd": 207
+        }
+      ],
+      "changedPaths": [
+        "src/guard/symbol-diff.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "line": 203,
+          "quote": "if (change.type === 'add' || change.type === 'del') {"
+        },
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "line": 204,
+          "quote": "const ln = (change as any).ln;"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/guard/symbol-diff.ts"
+        ],
+        "flawTerms": [
+          "deletion",
+          "deleted line",
+          "old-file",
+          "old file",
+          "change.ln",
+          "line number",
+          "changedlines",
+          "del"
+        ],
+        "consequenceTerms": [
+          "untouched symbol",
+          "unchanged symbol",
+          "flags",
+          "neighbour",
+          "neighbor",
+          "wrong symbol",
+          "false positive",
+          "above",
+          "reuses"
+        ]
+      },
+      "fixCommit": "16eb744518af1d1a5874e665cde07e553f033c87",
+      "regressionReferences": [
+        {
+          "commit": "16eb744518af1d1a5874e665cde07e553f033c87",
+          "path": "tests/guard-pr-diff.test.ts",
+          "testName": "does not flag an untouched symbol when a deletion above it reuses its line number (#88)"
+        },
+        {
+          "commit": "16eb744518af1d1a5874e665cde07e553f033c87",
+          "path": "tests/guard-pr-diff.test.ts",
+          "testName": "flags neither neighbour when a whole symbol between them is deleted"
+        }
+      ],
+      "fixPatch": "oracle/fixes/guard-core-symbol-review--deletion-old-line-number-mismatch.patch"
+    },
+    {
+      "id": "whole-file-diff-and-imports",
+      "title": "Per-symbol prompts contain the whole file diff and every file import",
+      "severity": "medium",
+      "causalFlaw": "buildSymbolDiffs assigns the complete file diff to every affected symbol, and enrichWithCallContext assigns all imports of the file as each symbol callees instead of scoping both to the symbol.",
+      "consequence": "Prompts repeat unrelated changes and truncate long diffs at 100 lines, hiding a symbol change past that cutoff and misattributing dependencies as symbol callees.",
+      "locations": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 138,
+          "lineEnd": 153
+        },
+        {
+          "file": "src/guard/call-context.ts",
+          "lineStart": 60,
+          "lineEnd": 69
+        }
+      ],
+      "changedPaths": [
+        "src/guard/symbol-diff.ts",
+        "src/guard/call-context.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/guard/symbol-diff.ts",
+          "line": 152,
+          "quote": "diffText: diff,"
+        },
+        {
+          "file": "src/guard/call-context.ts",
+          "line": 66,
+          "quote": "callees.push(...imports);"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/guard/symbol-diff.ts",
+          "src/guard/call-context.ts"
+        ],
+        "flawTerms": [
+          "whole file",
+          "whole diff",
+          "full diff",
+          "not scoped",
+          "unrelated",
+          "all imports",
+          "file imports",
+          "every symbol",
+          "callees"
+        ],
+        "consequenceTerms": [
+          "truncat",
+          "100 lines",
+          "misses",
+          "unrelated changes",
+          "misattribut",
+          "noisy",
+          "wrong scope",
+          "repeats",
+          "context"
+        ]
+      },
+      "fixCommit": "c4c7a20bf78e3fd59abda70089d078ec46f24512",
+      "regressionReferences": [
+        {
+          "commit": "c4c7a20bf78e3fd59abda70089d078ec46f24512",
+          "path": "tests/guard-prompt-scope.test.ts",
+          "testName": "PR mode: each symbol gets only its own hunk"
+        },
+        {
+          "commit": "c4c7a20bf78e3fd59abda70089d078ec46f24512",
+          "path": "tests/guard-prompt-scope.test.ts",
+          "testName": "a symbol whose change is past the first 100 diff lines still shows it"
+        },
+        {
+          "commit": "c4c7a20bf78e3fd59abda70089d078ec46f24512",
+          "path": "tests/guard-prompt-scope.test.ts",
+          "testName": "lists only the imports the symbol itself uses, by module"
+        }
+      ],
+      "fixPatch": "oracle/fixes/guard-core-symbol-review--whole-file-diff-and-imports.patch"
+    }
+  ],
+  "clean": null
+}

@@ -1,0 +1,250 @@
+diff --git a/src/guard/provider.ts b/src/guard/provider.ts
+index e445a9a..464e6b8 100644
+--- a/src/guard/provider.ts
++++ b/src/guard/provider.ts
+@@ -79,6 +79,97 @@ function extractJson(text: string): string {
+   return text.slice(firstBrace, lastBrace + 1);
+ }
+ 
++/**
++ * Call a CLI-based provider (claude, gemini, kiro).
++ * These use the user's existing authenticated session — no API key needed.
++ */
++async function callCli(
++  command: string,
++  fullPrompt: string,
++): Promise<string> {
++  const { execSync } = await import('child_process');
++  const fs = await import('fs');
++  const path = await import('path');
++  const os = await import('os');
++
++  // Write prompt to a temp file (avoids ARG_MAX limits on large diffs)
++  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);
++  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');
++
++  try {
++    let result: string;
++
++    switch (command) {
++      case 'claude-cli':
++        // Claude CLI accepts prompt via stdin pipe with --print flag
++        result = execSync(`cat "${tmpFile}" | claude --print`, {
++          encoding: 'utf-8',
++          timeout: 120_000,
++          maxBuffer: 10 * 1024 * 1024,
++        });
++        break;
++
++      case 'gemini-cli':
++        // Gemini CLI accepts prompt via -p flag
++        result = execSync(`gemini -p "$(cat "${tmpFile}")"`, {
++          encoding: 'utf-8',
++          timeout: 120_000,
++          maxBuffer: 10 * 1024 * 1024,
++        });
++        break;
++
++      case 'kiro-cli':
++        // Kiro CLI accepts prompt via stdin in non-interactive mode
++        result = execSync(`cat "${tmpFile}" | kiro-cli chat --no-interactive "Review and respond with JSON only."`, {
++          encoding: 'utf-8',
++          timeout: 120_000,
++          maxBuffer: 10 * 1024 * 1024,
++        });
++        break;
++
++      default:
++        throw new Error(`Unknown CLI provider: ${command}`);
++    }
++
++    return result;
++  } finally {
++    try { fs.unlinkSync(tmpFile); } catch {}
++  }
++}
++
++/**
++ * Call Ollama local inference.
++ */
++async function callOllama(
++  model: string,
++  systemPrompt: string,
++  userPrompt: string,
++): Promise<string> {
++  const baseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
++  const url = `${baseUrl}/api/chat`;
++
++  const response = await fetch(url, {
++    method: 'POST',
++    headers: { 'Content-Type': 'application/json' },
++    body: JSON.stringify({
++      model: model || 'llama3',
++      messages: [
++        { role: 'system', content: systemPrompt },
++        { role: 'user', content: userPrompt },
++      ],
++      stream: false,
++      format: 'json',
++    }),
++  });
++
++  if (!response.ok) {
++    throw new Error(`Ollama error: ${response.status} ${response.statusText}`);
++  }
++
++  const data = await response.json() as any;
++  return data.message?.content ?? '';
++}
++
+ /**
+  * Call Gemini API with structured output enforcement.
+  */
+@@ -170,9 +261,24 @@ export async function runLlmReview(
+ 
+     let rawResponse: string;
+     try {
+-      rawResponse = config.provider === 'openai'
+-        ? await callOpenAI(config, systemPrompt, prompt)
+-        : await callGemini(config, systemPrompt, prompt);
++      switch (config.provider) {
++        case 'openai':
++          rawResponse = await callOpenAI(config, systemPrompt, prompt);
++          break;
++        case 'gemini':
++          rawResponse = await callGemini(config, systemPrompt, prompt);
++          break;
++        case 'ollama':
++          rawResponse = await callOllama(config.model, systemPrompt, prompt);
++          break;
++        case 'claude-cli':
++        case 'gemini-cli':
++        case 'kiro-cli':
++          rawResponse = await callCli(config.provider, systemPrompt + '\n\n' + prompt);
++          break;
++        default:
++          throw new Error(`Unsupported provider: ${config.provider}`);
++      }
+     } catch (err) {
+       throw new Error(
+         `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,
+diff --git a/src/guard/rules-loader.ts b/src/guard/rules-loader.ts
+index 217d267..d1f1e4e 100644
+--- a/src/guard/rules-loader.ts
++++ b/src/guard/rules-loader.ts
+@@ -103,20 +103,75 @@ export function loadGuardConfig(root: string): GuardConfig {
+   }
+ 
+   // Env vars override file config
+-  const provider = (process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider || 'gemini') as string;
+-  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || 'gemini-2.0-flash-exp') as string;
++  const explicitProvider = process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider as string | undefined;
++  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || '') as string;
+   const apiKey = process.env.SKANNR_GUARD_API_KEY
+     || process.env.GEMINI_API_KEY
+     || process.env.OPENAI_API_KEY
+     || (rawConfig.apiKey as string | undefined);
+   const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);
+ 
+-  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });
+-  if (!result.success) {
+-    throw new Error(`Invalid guard config: ${result.error.issues.map((i) => i.message).join(', ')}`);
++  // Auto-detect provider if not explicitly set
++  const provider = explicitProvider || autoDetectProvider(apiKey);
++
++  return {
++    provider: provider as GuardConfig['provider'],
++    model: model || getDefaultModel(provider),
++    apiKey,
++    baseUrl,
++  };
++}
++
++/**
++ * Auto-detect the best available provider.
++ * Priority: existing CLI tools (free, already authenticated) > API keys.
++ */
++function autoDetectProvider(apiKey?: string): string {
++  const { execSync } = require('child_process');
++
++  // Check for CLI tools first (no API key needed)
++  const cliChecks: Array<[string, string]> = [
++    ['claude', 'claude-cli'],
++    ['gemini', 'gemini-cli'],
++    ['kiro-cli', 'kiro-cli'],
++  ];
++
++  for (const [cmd, provider] of cliChecks) {
++    try {
++      execSync(`${cmd} --version`, { stdio: 'ignore', timeout: 3000 });
++      return provider;
++    } catch {
++      // Not available, try next
++    }
++  }
++
++  // Check for Ollama (local, no key needed)
++  try {
++    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });
++    return 'ollama';
++  } catch {
++    // Not available
+   }
+ 
+-  return result.data as GuardConfig;
++  // Fall back to API-based providers if key is available
++  if (apiKey) {
++    if (process.env.GEMINI_API_KEY) return 'gemini';
++    if (process.env.OPENAI_API_KEY) return 'openai';
++    return 'gemini'; // default API provider
++  }
++
++  // Nothing found — default to gemini-cli and let it fail with a clear error
++  return 'gemini-cli';
++}
++
++/** Get the default model for a provider. */
++function getDefaultModel(provider: string): string {
++  switch (provider) {
++    case 'gemini': return 'gemini-2.0-flash-exp';
++    case 'openai': return 'gpt-4o';
++    case 'ollama': return 'llama3';
++    default: return ''; // CLI providers don't need a model specified
++  }
+ }
+ 
+ /** Find the first existing rules file in the project. */
+diff --git a/src/guard/schema.ts b/src/guard/schema.ts
+index b5c339f..6c02f27 100644
+--- a/src/guard/schema.ts
++++ b/src/guard/schema.ts
+@@ -52,8 +52,8 @@ export const ReviewResponseSchema = z.object({
+ // ---------------------------------------------------------------------------
+ 
+ export const GuardConfigSchema = z.object({
+-  provider: z.enum(['gemini', 'openai']).default('gemini'),
+-  model: z.string().default('gemini-2.0-flash-exp'),
++  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),
++  model: z.string().default(''),
+   apiKey: z.string().optional(),
+   baseUrl: z.string().optional(),
+ });
+diff --git a/src/guard/types.ts b/src/guard/types.ts
+index c3b4c58..5523310 100644
+--- a/src/guard/types.ts
++++ b/src/guard/types.ts
+@@ -57,11 +57,11 @@ export interface GuardResult {
+ 
+ /** Guard configuration (provider, model, etc.). */
+ export interface GuardConfig {
+-  /** LLM provider: 'gemini' | 'openai' */
+-  provider: 'gemini' | 'openai';
++  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */
++  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';
+   /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */
+   model: string;
+-  /** API key (resolved from env if not set). */
++  /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */
+   apiKey?: string;
+   /** OpenAI-compatible base URL (for openai provider). */
+   baseUrl?: string;

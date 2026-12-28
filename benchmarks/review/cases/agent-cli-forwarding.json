@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "agent-cli-forwarding",
+  "split": "holdout",
+  "series": "agent-cli-2026-07",
+  "title": "feat(cli): simplify command surface with positional args and subcommands",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "03dec4878c92878bfe372eb23cf3f633354ba4cc",
+    "candidateCommit": "bf633a07c03dae36044a32b8fd13817ce6c4b119",
+    "fixCommits": [
+      "847860effd336ed1d8e62e746aa85a2e997b8464"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/44"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "src/cli.ts"
+  ],
+  "requirements": [
+    "Add subcommands risk, report, agent and cache stats|clear with positional questions and short flags while keeping legacy flags backward compatible.",
+    "The agent subcommand should launch interactive exploration mode consistent with the standalone agent CLI."
+  ],
+  "fixture": {
+    "id": "agent-cli-forwarding",
+    "baseDir": "fixtures/agent-cli-forwarding/base",
+    "candidateDir": "fixtures/agent-cli-forwarding/candidate",
+    "candidatePatch": "fixtures/agent-cli-forwarding/candidate.patch",
+    "sha256": "aecf4694334844589b0ede584be444fa6dc26b426a5cf63d2b6d7b9c3a5410e2"
+  }
+}

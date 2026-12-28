@@ -1,0 +1,1870 @@
+diff --git a/package.json b/package.json
+index fc61168..88a6c89 100644
+--- a/package.json
++++ b/package.json
+@@ -35,7 +35,8 @@
+     "ignore": "^7.0.5",
+     "parse-diff": "0.12.0",
+     "ts-morph": "^21.0.1",
+-    "web-tree-sitter": "0.26.10"
++    "web-tree-sitter": "0.26.10",
++    "zod": "3.23.8"
+   },
+   "devDependencies": {
+     "@types/jest": "^29.5.11",
+diff --git a/src/cli.ts b/src/cli.ts
+index cf2500c..f38d31a 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -483,6 +483,102 @@ cacheCommand
+     console.log(`    Dir: ${cacheManager.getCacheDir()}\n`);
+   });
+ 
++// ---------------------------------------------------------------------------
++// Subcommand: guard
++// ---------------------------------------------------------------------------
++const guardCommand = program
++  .command('guard')
++  .description('Review staged changes against team-defined rules')
++  .option('--root <path>', 'project root directory', process.cwd())
++  .option('--fix', 'apply auto-fixes for fixable violations')
++  .option('--dry-run', 'show what --fix would change without writing')
++  .option('--pr-mode', 'review full PR diff vs base branch')
++  .option('--diff-only', 'skip cross-file context (faster, cheaper)')
++  .option('--no-cache', 'ignore symbol cache')
++  .option('--json', 'output as JSON')
++  .action(async (cmdOpts: {
++    root: string;
++    fix?: boolean;
++    dryRun?: boolean;
++    prMode?: boolean;
++    diffOnly?: boolean;
++    noCache?: boolean;
++    json?: boolean;
++  }) => {
++    try {
++      const { runGuard, formatGuardText, formatGuardJson } = await import('./guard/index');
++      const { result, exitCode } = await runGuard({
++        root: cmdOpts.root,
++        fix: cmdOpts.fix,
++        dryRun: cmdOpts.dryRun,
++        prMode: cmdOpts.prMode,
++        diffOnly: cmdOpts.diffOnly,
++        noCache: cmdOpts.noCache,
++        json: cmdOpts.json,
++      });
++
++      const output = cmdOpts.json
++        ? formatGuardJson(result)
++        : formatGuardText(result);
++
++      process.stdout.write(output + (output.endsWith('\n') ? '' : '\n'));
++      process.exit(exitCode);
++    } catch (error) {
++      console.error(
++        'Error running guard:',
++        error instanceof Error ? error.message : error,
++      );
++      process.exit(2);
++    }
++  });
++
++guardCommand
++  .command('install')
++  .description('Install git pre-commit hook')
++  .option('--root <path>', 'project root directory', process.cwd())
++  .action(async (cmdOpts: { root: string }) => {
++    const { installHook } = await import('./guard/index');
++    const { installed, message } = installHook(path.resolve(cmdOpts.root));
++    console.log(message);
++    process.exit(installed ? 0 : 1);
++  });
++
++guardCommand
++  .command('uninstall')
++  .description('Remove git pre-commit hook')
++  .option('--root <path>', 'project root directory', process.cwd())
++  .action(async (cmdOpts: { root: string }) => {
++    const { uninstallHook } = await import('./guard/index');
++    const { removed, message } = uninstallHook(path.resolve(cmdOpts.root));
++    console.log(message);
++    process.exit(removed ? 0 : 1);
++  });
++
++guardCommand
++  .command('config')
++  .description('Show loaded rules and provider config')
++  .option('--root <path>', 'project root directory', process.cwd())
++  .action(async (cmdOpts: { root: string }) => {
++    const { loadRules, loadGuardConfig } = await import('./guard/index');
++    const root = path.resolve(cmdOpts.root);
++    try {
++      const rules = loadRules(root);
++      const config = loadGuardConfig(root);
++      console.log('\n  Guard Config:');
++      console.log(`    Provider: ${config.provider}`);
++      console.log(`    Model: ${config.model}`);
++      console.log(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}`);
++      console.log(`\n  Rules (${rules.length}):`);
++      for (const r of rules) {
++        console.log(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}`);
++      }
++      console.log('');
++    } catch (error) {
++      console.error(error instanceof Error ? error.message : error);
++      process.exit(2);
++    }
++  });
++
+ // ---------------------------------------------------------------------------
+ // Help
+ // ---------------------------------------------------------------------------
+@@ -499,6 +595,11 @@ Examples:
+   skannr risk --diff feature.patch         Impact of a patch file
+   skannr risk -n 3 --json                  3 hops, JSON for CI
+ 
++  skannr guard                             Review staged changes against rules
++  skannr guard --fix                       Auto-fix fixable violations
++  skannr guard --pr-mode --json            Review PR diff, JSON output
++  skannr guard install                     Install pre-commit hook
++
+   skannr report                            Repo health summary
+   skannr agent                             Interactive mode
+   skannr cache stats                       Cache hit rate
+diff --git a/src/guard/call-context.ts b/src/guard/call-context.ts
+new file mode 100644
+index 0000000..e1eea2c
+--- /dev/null
++++ b/src/guard/call-context.ts
+@@ -0,0 +1,101 @@
++/**
++ * Pull caller/callee context from the existing dependency graph.
++ * Enriches SymbolDiffUnit[] with cross-file relationship information
++ * so the LLM can detect breakages beyond the changed file.
++ */
++
++import * as path from 'path';
++import { scanFiles, readFileContent } from '../scanner';
++import { analyzeDependencyGraph } from '../ranker-enhanced';
++import { getAdapter } from '../languages/registry';
++import { buildReverseGraph } from '../blast-radius';
++import { loadConfig } from '../config';
++import type { SymbolDiffUnit } from './types';
++
++/**
++ * Enrich symbol diff units with caller and callee context.
++ * Uses the project's dependency graph to find:
++ * - callers: files that import the changed file (reverse deps)
++ * - callees: files that the changed file imports (forward deps)
++ */
++export function enrichWithCallContext(
++  units: SymbolDiffUnit[],
++  root: string,
++): SymbolDiffUnit[] {
++  if (units.length === 0) return units;
++
++  // Scan project files and build dependency graph
++  const config = loadConfig(root);
++  const allFiles = scanFiles(root, {
++    extensions: config.extensions,
++    exclude: config.exclude,
++  });
++
++  const forwardGraph = analyzeDependencyGraph(allFiles, root);
++  const reverseGraph = buildReverseGraph(forwardGraph);
++
++  // Group units by file
++  const fileSet = new Set(units.map((u) => u.file));
++
++  for (const unit of units) {
++    const fileRel = unit.file;
++    const fileNoExt = fileRel.replace(/\.[^.]+$/, '');
++    const fileBase = path.basename(fileRel, path.extname(fileRel));
++
++    // Find callers (files that import this file)
++    const callers: string[] = [];
++    for (const [key, importers] of reverseGraph.entries()) {
++      const normalizedKey = key.split(path.sep).join('/');
++      if (
++        normalizedKey === fileRel ||
++        normalizedKey === fileNoExt ||
++        normalizedKey.endsWith('/' + fileBase)
++      ) {
++        for (const importer of importers) {
++          callers.push(importer);
++        }
++      }
++    }
++
++    // Find callees (files this file imports)
++    const callees: string[] = [];
++    const normalizedFileRel = fileRel.split(path.sep).join('/');
++    for (const [key, imports] of forwardGraph.entries()) {
++      const normalizedKey = key.split(path.sep).join('/');
++      if (normalizedKey === normalizedFileRel) {
++        callees.push(...imports);
++        break;
++      }
++    }
++
++    // Format as "file:symbol" where possible
++    unit.callers = [...new Set(callers)].slice(0, 10).map((c) => formatCallerRef(c, root));
++    unit.callees = [...new Set(callees)].slice(0, 10);
++  }
++
++  return units;
++}
++
++/**
++ * Format a caller file reference, attempting to identify which symbols
++ * in that file actually reference the changed file.
++ */
++function formatCallerRef(callerFile: string, root: string): string {
++  const absPath = path.join(root, callerFile);
++  const content = readFileContent(absPath);
++  if (!content) return callerFile;
++
++  const adapter = getAdapter(absPath);
++  const symbols = adapter.extractSymbols(content);
++
++  // Return the file with its top exported symbols for context
++  const topSymbols = symbols
++    .filter((s) => s.kind === 'function' || s.kind === 'class')
++    .slice(0, 3)
++    .map((s) => s.name);
++
++  if (topSymbols.length > 0) {
++    return `${callerFile}:${topSymbols.join(',')}`;
++  }
++  return callerFile;
++}
+diff --git a/src/guard/fix-applier.ts b/src/guard/fix-applier.ts
+new file mode 100644
+index 0000000..4080300
+--- /dev/null
++++ b/src/guard/fix-applier.ts
+@@ -0,0 +1,172 @@
++/**
++ * Fix applier — applies suggested fixes ONLY for fixable:true violations
++ * from the current review run. Never expands scope beyond what was reviewed.
++ *
++ * Two-phase consent:
++ * 1. Default: show a dry-run diff of what would change
++ * 2. Only write when explicitly confirmed (--fix flag on same invocation)
++ */
++
++import * as fs from 'fs';
++import * as path from 'path';
++import type { Violation } from './types';
++
++export interface FixResult {
++  file: string;
++  symbol: string;
++  rule_id: string;
++  applied: boolean;
++  diff: string;
++}
++
++/**
++ * Filter violations to only fixable ones with a suggested fix.
++ */
++export function getFixableViolations(violations: Violation[]): Violation[] {
++  return violations.filter((v) => v.fixable && v.suggested_fix);
++}
++
++/**
++ * Generate a dry-run preview of what fixes would be applied.
++ * Does NOT write to disk.
++ */
++export function previewFixes(violations: Violation[], root: string): FixResult[] {
++  const fixable = getFixableViolations(violations);
++  const results: FixResult[] = [];
++
++  for (const v of fixable) {
++    const absPath = path.join(root, v.file);
++    if (!fs.existsSync(absPath)) {
++      results.push({
++        file: v.file,
++        symbol: v.symbol,
++        rule_id: v.rule_id,
++        applied: false,
++        diff: `[file not found: ${v.file}]`,
++      });
++      continue;
++    }
++
++    const content = fs.readFileSync(absPath, 'utf-8');
++    const lines = content.split('\n');
++    const startIdx = Math.max(0, v.line_start - 1);
++    const endIdx = Math.min(lines.length, v.line_end);
++    const originalLines = lines.slice(startIdx, endIdx);
++
++    results.push({
++      file: v.file,
++      symbol: v.symbol,
++      rule_id: v.rule_id,
++      applied: false,
++      diff: [
++        `  ${v.file}:${v.line_start}-${v.line_end} (${v.rule_id})`,
++        `  - ${originalLines.join('\n  - ')}`,
++        `  + ${v.suggested_fix}`,
++      ].join('\n'),
++    });
++  }
++
++  return results;
++}
++
++/**
++ * Apply fixes to disk. Only touches fixable:true violations with a suggested_fix.
++ * Returns a summary of what was applied.
++ *
++ * IMPORTANT: This only applies fixes from violations passed in — never does a
++ * fresh analysis pass. The caller is responsible for scoping.
++ */
++export function applyFixes(violations: Violation[], root: string): FixResult[] {
++  const fixable = getFixableViolations(violations);
++  const results: FixResult[] = [];
++
++  // Group by file to minimize reads/writes
++  const byFile = new Map<string, Violation[]>();
++  for (const v of fixable) {
++    const existing = byFile.get(v.file) ?? [];
++    existing.push(v);
++    byFile.set(v.file, existing);
++  }
++
++  for (const [file, fileViolations] of byFile.entries()) {
++    const absPath = path.join(root, file);
++    if (!fs.existsSync(absPath)) {
++      for (const v of fileViolations) {
++        results.push({
++          file: v.file,
++          symbol: v.symbol,
++          rule_id: v.rule_id,
++          applied: false,
++          diff: `[file not found: ${v.file}]`,
++        });
++      }
++      continue;
++    }
++
++    let content = fs.readFileSync(absPath, 'utf-8');
++    const lines = content.split('\n');
++
++    // Apply fixes in reverse line order to avoid offset drift
++    const sorted = [...fileViolations].sort((a, b) => b.line_start - a.line_start);
++
++    for (const v of sorted) {
++      if (!v.suggested_fix) continue;
++
++      const startIdx = Math.max(0, v.line_start - 1);
++      const endIdx = Math.min(lines.length, v.line_end);
++      const originalLines = lines.slice(startIdx, endIdx);
++
++      // Replace the affected lines with the suggested fix
++      lines.splice(startIdx, endIdx - startIdx, v.suggested_fix);
++
++      results.push({
++        file: v.file,
++        symbol: v.symbol,
++        rule_id: v.rule_id,
++        applied: true,
++        diff: [
++          `  ${v.file}:${v.line_start}-${v.line_end} (${v.rule_id})`,
++          `  - ${originalLines.join('\n  - ')}`,
++          `  + ${v.suggested_fix}`,
++        ].join('\n'),
++      });
++    }
++
++    // Write the modified content back
++    content = lines.join('\n');
++    fs.writeFileSync(absPath, content, 'utf-8');
++  }
++
++  return results;
++}
++
++/**
++ * Format fix results for terminal output.
++ */
++export function formatFixResults(results: FixResult[], dryRun: boolean): string {
++  if (results.length === 0) {
++    return '  No fixable violations to apply.';
++  }
++
++  const lines: string[] = [];
++  const prefix = dryRun ? '  [DRY RUN] Would apply:' : '  Applied fixes:';
++  lines.push(prefix);
++  lines.push('');
++
++  for (const r of results) {
++    lines.push(r.diff);
++    lines.push('');
++  }
++
++  if (!dryRun) {
++    const files = [...new Set(results.filter((r) => r.applied).map((r) => r.file))];
++    if (files.length > 0) {
++      lines.push('  Changes are unstaged. To discard:');
++      for (const f of files) {
++        lines.push(`    git checkout -- ${f}`);
++      }
++    }
++  }
++
++  return lines.join('\n');
++}
+diff --git a/src/guard/hook-installer.ts b/src/guard/hook-installer.ts
+new file mode 100644
+index 0000000..3358b14
+--- /dev/null
++++ b/src/guard/hook-installer.ts
+@@ -0,0 +1,96 @@
++/**
++ * Git hook installer for skannr guard.
++ * Appends to existing hooks using markers — never overwrites.
++ */
++
++import * as fs from 'fs';
++import * as path from 'path';
++
++const HOOK_START_MARKER = '# >>> skannr-guard start >>>';
++const HOOK_END_MARKER = '# <<< skannr-guard end <<<';
++
++const HOOK_CONTENT = `
++${HOOK_START_MARKER}
++# Run skannr guard on staged files before committing.
++# Exit code 1 blocks the commit; exit code 2 is a tool error (non-blocking).
++npx skannr guard
++GUARD_EXIT=$?
++if [ $GUARD_EXIT -eq 1 ]; then
++  echo ""
++  echo "  Commit blocked by skannr guard. Fix violations or use --no-verify to skip."
++  echo ""
++  exit 1
++fi
++${HOOK_END_MARKER}
++`;
++
++/**
++ * Install the pre-commit hook (append-safe).
++ */
++export function installHook(root: string): { installed: boolean; message: string } {
++  const hooksDir = path.join(root, '.git', 'hooks');
++  if (!fs.existsSync(path.join(root, '.git'))) {
++    return { installed: false, message: 'Not a git repository (no .git directory found).' };
++  }
++
++  if (!fs.existsSync(hooksDir)) {
++    fs.mkdirSync(hooksDir, { recursive: true });
++  }
++
++  const hookPath = path.join(hooksDir, 'pre-commit');
++
++  if (fs.existsSync(hookPath)) {
++    const existing = fs.readFileSync(hookPath, 'utf-8');
++
++    // Already installed?
++    if (existing.includes(HOOK_START_MARKER)) {
++      return { installed: true, message: 'Hook already installed.' };
++    }
++
++    // Append to existing hook
++    const updated = existing.trimEnd() + '\n\n' + HOOK_CONTENT.trim() + '\n';
++    fs.writeFileSync(hookPath, updated, { mode: 0o755 });
++  } else {
++    // Create new hook
++    const content = '#!/bin/sh\n' + HOOK_CONTENT;
++    fs.writeFileSync(hookPath, content, { mode: 0o755 });
++  }
++
++  return { installed: true, message: `Hook installed at ${hookPath}` };
++}
++
++/**
++ * Uninstall the pre-commit hook (remove only our markers).
++ */
++export function uninstallHook(root: string): { removed: boolean; message: string } {
++  const hookPath = path.join(root, '.git', 'hooks', 'pre-commit');
++
++  if (!fs.existsSync(hookPath)) {
++    return { removed: false, message: 'No pre-commit hook found.' };
++  }
++
++  const content = fs.readFileSync(hookPath, 'utf-8');
++  if (!content.includes(HOOK_START_MARKER)) {
++    return { removed: false, message: 'Skannr guard hook not found in pre-commit.' };
++  }
++
++  // Remove everything between (and including) the markers
++  const startIdx = content.indexOf(HOOK_START_MARKER);
++  const endIdx = content.indexOf(HOOK_END_MARKER);
++  if (startIdx === -1 || endIdx === -1) {
++    return { removed: false, message: 'Malformed hook markers.' };
++  }
++
++  const before = content.slice(0, startIdx).trimEnd();
++  const after = content.slice(endIdx + HOOK_END_MARKER.length).trimStart();
++  const updated = (before + '\n' + after).trim();
++
++  if (updated === '#!/bin/sh' || updated === '') {
++    // Hook is now empty — remove the file
++    fs.unlinkSync(hookPath);
++  } else {
++    fs.writeFileSync(hookPath, updated + '\n', { mode: 0o755 });
++  }
++
++  return { removed: true, message: 'Skannr guard hook removed.' };
++}
+diff --git a/src/guard/index.ts b/src/guard/index.ts
+new file mode 100644
+index 0000000..05bf836
+--- /dev/null
++++ b/src/guard/index.ts
+@@ -0,0 +1,134 @@
++/**
++ * Skannr Guard — entry point.
++ * Reviews staged changes against team-defined rules using symbol-level analysis.
++ */
++
++import * as path from 'path';
++import { runGuardReview } from './review-runner';
++import { previewFixes, applyFixes, formatFixResults } from './fix-applier';
++import { installHook, uninstallHook } from './hook-installer';
++import { loadRules, loadGuardConfig } from './rules-loader';
++import type { GuardResult, Violation } from './types';
++
++export interface GuardCliOptions {
++  root: string;
++  fix?: boolean;
++  dryRun?: boolean;
++  prMode?: boolean;
++  diffOnly?: boolean;
++  noCache?: boolean;
++  json?: boolean;
++}
++
++/**
++ * Run the guard review and return the result + exit code.
++ * Exit codes: 0 = pass, 1 = fail (violations), 2 = tool error.
++ */
++export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {
++  const { root, fix = false, dryRun = false, prMode = false, diffOnly = false, noCache = false } = options;
++  const absoluteRoot = path.resolve(root);
++
++  // Get PR diff if in --pr-mode
++  let diffContent: string | undefined;
++  if (prMode) {
++    const { execSync } = await import('child_process');
++    try {
++      diffContent = execSync('git diff origin/main...HEAD', {
++        cwd: absoluteRoot,
++        encoding: 'utf-8',
++        maxBuffer: 10 * 1024 * 1024,
++      });
++    } catch {
++      diffContent = execSync('git diff main...HEAD', {
++        cwd: absoluteRoot,
++        encoding: 'utf-8',
++        maxBuffer: 10 * 1024 * 1024,
++      });
++    }
++  }
++
++  const result = await runGuardReview({
++    root: absoluteRoot,
++    diffContent,
++    diffOnly,
++    noCache,
++  });
++
++  // Handle --fix
++  if (fix && result.response.violations.length > 0) {
++    if (dryRun) {
++      const previews = previewFixes(result.response.violations, absoluteRoot);
++      const output = formatFixResults(previews, true);
++      process.stdout.write(output + '\n');
++    } else {
++      const applied = applyFixes(result.response.violations, absoluteRoot);
++      const output = formatFixResults(applied, false);
++      process.stdout.write(output + '\n');
++    }
++  }
++
++  const exitCode = result.response.status === 'fail' ? 1 : 0;
++  return { result, exitCode };
++}
++
++/**
++ * Format the guard result for terminal output.
++ */
++export function formatGuardText(result: GuardResult): string {
++  const lines: string[] = [];
++  const { response } = result;
++
++  lines.push('');
++  lines.push('  Skannr Guard');
++  lines.push('  ' + '─'.repeat(50));
++  lines.push('');
++  lines.push(`  Status: ${response.status.toUpperCase()}`);
++  lines.push(`  ${response.summary}`);
++  lines.push(`  Reviewed ${result.symbolsReviewed} symbol(s) against ${result.rulesUsed.length} rule(s) in ${result.durationMs}ms`);
++  lines.push('');
++
++  if (response.violations.length > 0) {
++    lines.push('  Violations:');
++    lines.push('');
++
++    for (const v of response.violations) {
++      const fixTag = v.fixable ? ' [FIXABLE]' : '';
++      const confTag = `(${Math.round(v.confidence * 100)}% confidence)`;
++      lines.push(`    ${v.severity.toUpperCase()} ${v.file}:${v.line_start} ${confTag}${fixTag}`);
++      lines.push(`      Rule: ${v.rule_id}`);
++      lines.push(`      Symbol: ${v.symbol}`);
++      lines.push(`      ${v.message}`);
++      if (v.suggested_fix) {
++        lines.push(`      Fix: ${v.suggested_fix}`);
++      }
++      lines.push('');
++    }
++
++    const fixableCount = response.violations.filter((v) => v.fixable).length;
++    if (fixableCount > 0) {
++      lines.push(`  ${fixableCount} violation(s) are auto-fixable. Run: skannr guard --fix`);
++      lines.push('');
++    }
++  }
++
++  return lines.join('\n');
++}
++
++/**
++ * Format the guard result as JSON.
++ */
++export function formatGuardJson(result: GuardResult): string {
++  return JSON.stringify({
++    status: result.response.status,
++    summary: result.response.summary,
++    violations: result.response.violations,
++    symbolsReviewed: result.symbolsReviewed,
++    rulesUsed: result.rulesUsed.length,
++    durationMs: result.durationMs,
++  }, null, 2);
++}
++
++// Re-export for CLI/MCP wiring
++export { installHook, uninstallHook } from './hook-installer';
++export { loadRules, loadGuardConfig } from './rules-loader';
++export type { GuardResult, Violation } from './types';
+diff --git a/src/guard/provider.ts b/src/guard/provider.ts
+new file mode 100644
+index 0000000..e445a9a
+--- /dev/null
++++ b/src/guard/provider.ts
+@@ -0,0 +1,209 @@
++/**
++ * LLM provider abstraction for guard reviews.
++ * Supports Gemini (existing dep) and OpenAI-compatible APIs.
++ * Enforces structured JSON output — never parses free text.
++ */
++
++import { ReviewResponseSchema } from './schema';
++import type { GuardConfig, GuardRule, ReviewResponse, SymbolDiffUnit } from './types';
++
++/** Maximum number of retry attempts when LLM returns invalid JSON. */
++const MAX_RETRIES = 1;
++
++/**
++ * Build the system prompt for the guard review.
++ */
++function buildSystemPrompt(rules: GuardRule[]): string {
++  const rulesText = rules
++    .map((r) => `- [${r.id}] (${r.severity}, fixable=${r.fixable}): ${r.description}`)
++    .join('\n');
++
++  return [
++    'You are a code review tool. Review the provided symbol-level diffs against the rules below.',
++    'For each violation found, output a structured JSON object matching the exact schema.',
++    '',
++    'Rules:',
++    rulesText,
++    '',
++    'Response format (strict JSON, no text before or after):',
++    '{',
++    '  "violations": [{ "rule_id": "...", "file": "...", "symbol": "...", "line_start": N, "line_end": N, "severity": "...", "confidence": 0.0-1.0, "fixable": bool, "message": "...", "suggested_fix": "..." }],',
++    '  "status": "pass" | "fail",',
++    '  "summary": "..."',
++    '}',
++    '',
++    'IMPORTANT:',
++    '- Only flag violations for rules listed above.',
++    '- The "fixable" field MUST match the rule definition — do not override it.',
++    '- "confidence" reflects how certain you are this is a real violation (0.0-1.0).',
++    '- "suggested_fix" is required only when fixable=true.',
++    '- If no violations found, return status "pass" with an empty violations array.',
++    '- Return ONLY the JSON object. No markdown, no explanation, no preamble.',
++  ].join('\n');
++}
++
++/**
++ * Build the user prompt with symbol diff units.
++ */
++function buildUserPrompt(units: SymbolDiffUnit[]): string {
++  const parts: string[] = ['Review these symbol-level changes:\n'];
++
++  for (const unit of units) {
++    parts.push(`--- ${unit.file} :: ${unit.symbol} (${unit.changeType}) ---`);
++    if (unit.oldSignature) parts.push(`Old: ${unit.oldSignature}`);
++    if (unit.newSignature) parts.push(`New: ${unit.newSignature}`);
++    if (unit.callers.length > 0) parts.push(`Callers: ${unit.callers.join(', ')}`);
++    if (unit.callees.length > 0) parts.push(`Callees: ${unit.callees.join(', ')}`);
++    parts.push('');
++    // Include a trimmed diff (first 100 lines to avoid token explosion)
++    const diffLines = unit.diffText.split('\n').slice(0, 100);
++    parts.push(diffLines.join('\n'));
++    parts.push('');
++  }
++
++  return parts.join('\n');
++}
++
++/**
++ * Extract JSON from a response that might have text before/after.
++ * This handles the exact failure mode from gga: providers prepending
++ * acknowledgment text before the actual JSON response.
++ */
++function extractJson(text: string): string {
++  // Try to find a JSON object in the response
++  const firstBrace = text.indexOf('{');
++  const lastBrace = text.lastIndexOf('}');
++  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
++    throw new Error('No JSON object found in response');
++  }
++  return text.slice(firstBrace, lastBrace + 1);
++}
++
++/**
++ * Call Gemini API with structured output enforcement.
++ */
++async function callGemini(
++  config: GuardConfig,
++  systemPrompt: string,
++  userPrompt: string,
++): Promise<string> {
++  const { GoogleGenerativeAI } = await import('@google/generative-ai');
++
++  if (!config.apiKey) {
++    throw new Error('No API key. Set GEMINI_API_KEY or SKANNR_GUARD_API_KEY.');
++  }
++
++  const genAI = new GoogleGenerativeAI(config.apiKey);
++  const model = genAI.getGenerativeModel({
++    model: config.model,
++    generationConfig: {
++      responseMimeType: 'application/json',
++    },
++  });
++
++  const result = await model.generateContent({
++    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
++    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },
++  });
++
++  return result.response.text();
++}
++
++/**
++ * Call OpenAI-compatible API with structured output enforcement.
++ */
++async function callOpenAI(
++  config: GuardConfig,
++  systemPrompt: string,
++  userPrompt: string,
++): Promise<string> {
++  const baseUrl = config.baseUrl || 'https://api.openai.com/v1';
++  const url = `${baseUrl}/chat/completions`;
++
++  if (!config.apiKey) {
++    throw new Error('No API key. Set OPENAI_API_KEY or SKANNR_GUARD_API_KEY.');
++  }
++
++  const response = await fetch(url, {
++    method: 'POST',
++    headers: {
++      'Content-Type': 'application/json',
++      'Authorization': `Bearer ${config.apiKey}`,
++    },
++    body: JSON.stringify({
++      model: config.model,
++      messages: [
++        { role: 'system', content: systemPrompt },
++        { role: 'user', content: userPrompt },
++      ],
++      response_format: { type: 'json_object' },
++      temperature: 0.1,
++    }),
++  });
++
++  if (!response.ok) {
++    throw new Error(`OpenAI API error: ${response.status} ${response.statusText}`);
++  }
++
++  const data = await response.json() as any;
++  return data.choices?.[0]?.message?.content ?? '';
++}
++
++/**
++ * Run the LLM review and return a validated response.
++ * Retries once on validation failure with a correction prompt.
++ */
++export async function runLlmReview(
++  config: GuardConfig,
++  rules: GuardRule[],
++  units: SymbolDiffUnit[],
++): Promise<ReviewResponse> {
++  const systemPrompt = buildSystemPrompt(rules);
++  const userPrompt = buildUserPrompt(units);
++
++  let lastError: string | null = null;
++
++  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
++    const prompt = attempt === 0
++      ? userPrompt
++      : `${userPrompt}\n\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;
++
++    let rawResponse: string;
++    try {
++      rawResponse = config.provider === 'openai'
++        ? await callOpenAI(config, systemPrompt, prompt)
++        : await callGemini(config, systemPrompt, prompt);
++    } catch (err) {
++      throw new Error(
++        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,
++      );
++    }
++
++    // Extract and validate JSON
++    try {
++      const jsonStr = extractJson(rawResponse);
++      const parsed = JSON.parse(jsonStr);
++      const result = ReviewResponseSchema.safeParse(parsed);
++
++      if (result.success) {
++        // Enforce: fixable field must match the rule definition
++        for (const violation of result.data.violations) {
++          const rule = rules.find((r) => r.id === violation.rule_id);
++          if (rule) {
++            violation.fixable = rule.fixable;
++          }
++        }
++        return result.data;
++      }
++
++      lastError = result.error.issues
++        .map((i) => `${i.path.join('.')}: ${i.message}`)
++        .join('; ');
++    } catch (err) {
++      lastError = err instanceof Error ? err.message : String(err);
++    }
++  }
++
++  // All retries exhausted
++  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);
++}
+diff --git a/src/guard/review-runner.ts b/src/guard/review-runner.ts
+new file mode 100644
+index 0000000..73fafc6
+--- /dev/null
++++ b/src/guard/review-runner.ts
+@@ -0,0 +1,110 @@
++/**
++ * Review runner — orchestrates the full guard pipeline:
++ * build symbol diffs → enrich with call context → batch → call LLM → validate.
++ */
++
++import { loadRules, loadGuardConfig } from './rules-loader';
++import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
++import { enrichWithCallContext } from './call-context';
++import { runLlmReview } from './provider';
++import type { GuardResult, ReviewResponse, SymbolDiffUnit } from './types';
++
++/** Maximum symbols to include in a single LLM call. */
++const BATCH_SIZE = 15;
++
++export interface RunOptions {
++  /** Project root directory. */
++  root: string;
++  /** If provided, review this diff instead of staged files. */
++  diffContent?: string;
++  /** Skip cross-file caller/callee context (faster, cheaper). */
++  diffOnly?: boolean;
++  /** Skip symbol cache. */
++  noCache?: boolean;
++}
++
++/**
++ * Run the full guard review pipeline.
++ * Returns a GuardResult with violations, or throws with exit code 2 errors.
++ */
++export async function runGuardReview(options: RunOptions): Promise<GuardResult> {
++  const { root, diffContent, diffOnly = false } = options;
++  const started = Date.now();
++
++  // 1. Load rules
++  const rules = loadRules(root);
++
++  // 2. Load provider config
++  const config = loadGuardConfig(root);
++
++  // 3. Build symbol-level diffs
++  let units: SymbolDiffUnit[];
++  if (diffContent) {
++    units = buildSymbolDiffsFromDiff(root, diffContent);
++  } else {
++    units = buildSymbolDiffs(root);
++  }
++
++  if (units.length === 0) {
++    return {
++      response: {
++        violations: [],
++        status: 'pass',
++        summary: 'No staged changes with identifiable symbols to review.',
++      },
++      rulesUsed: rules,
++      symbolsReviewed: 0,
++      durationMs: Date.now() - started,
++    };
++  }
++
++  // 4. Enrich with call context (unless --diff-only)
++  if (!diffOnly) {
++    units = enrichWithCallContext(units, root);
++  }
++
++  // 5. Batch and review
++  const allViolations: ReviewResponse['violations'] = [];
++  const batches = batchUnits(units, BATCH_SIZE);
++
++  // Run batches concurrently (up to 3 in parallel)
++  const CONCURRENCY = 3;
++  for (let i = 0; i < batches.length; i += CONCURRENCY) {
++    const chunk = batches.slice(i, i + CONCURRENCY);
++    const results = await Promise.all(
++      chunk.map((batch) => runLlmReview(config, rules, batch)),
++    );
++    for (const result of results) {
++      allViolations.push(...result.violations);
++    }
++  }
++
++  // 6. Determine status
++  const hasHighConfidenceFail = allViolations.some(
++    (v) => v.confidence >= 0.7 && (v.severity === 'high' || v.severity === 'critical'),
++  );
++
++  const response: ReviewResponse = {
++    violations: allViolations,
++    status: hasHighConfidenceFail ? 'fail' : 'pass',
++    summary: allViolations.length === 0
++      ? `All ${units.length} symbol(s) pass review.`
++      : `${allViolations.length} violation(s) found across ${units.length} symbol(s).`,
++  };
++
++  return {
++    response,
++    rulesUsed: rules,
++    symbolsReviewed: units.length,
++    durationMs: Date.now() - started,
++  };
++}
++
++/** Split units into batches of the given size. */
++function batchUnits(units: SymbolDiffUnit[], size: number): SymbolDiffUnit[][] {
++  const batches: SymbolDiffUnit[][] = [];
++  for (let i = 0; i < units.length; i += size) {
++    batches.push(units.slice(i, i + size));
++  }
++  return batches;
++}
+diff --git a/src/guard/rules-loader.ts b/src/guard/rules-loader.ts
+new file mode 100644
+index 0000000..fde3c0f
+--- /dev/null
++++ b/src/guard/rules-loader.ts
+@@ -0,0 +1,97 @@
++/**
++ * Load and validate the rules file (.skannr/rules.json or .skannr/rules.yaml).
++ * Returns validated rules or throws with a clear error message.
++ */
++
++import * as fs from 'fs';
++import * as path from 'path';
++import { RulesFileSchema } from './schema';
++import type { GuardRule, GuardConfig } from './types';
++import { GuardConfigSchema } from './schema';
++
++/** Default locations to search for the rules file. */
++const RULES_PATHS = [
++  '.skannr/rules.json',
++  '.skannr/rules.yaml',
++  '.skannr/rules.yml',
++];
++
++/** Load and validate rules from the project root. */
++export function loadRules(root: string): GuardRule[] {
++  const rulesPath = findRulesFile(root);
++  if (!rulesPath) {
++    throw new Error(
++      `No rules file found. Create .skannr/rules.json with your team's review rules.\n` +
++      `Example:\n` +
++      `{\n` +
++      `  "rules": [{\n` +
++      `    "id": "no-any-type",\n` +
++      `    "description": "Do not use the \`any\` type in TypeScript.",\n` +
++      `    "severity": "high",\n` +
++      `    "fixable": true,\n` +
++      `    "category": "type-safety"\n` +
++      `  }]\n` +
++      `}`,
++    );
++  }
++
++  const raw = fs.readFileSync(rulesPath, 'utf-8');
++  let parsed: unknown;
++
++  try {
++    parsed = JSON.parse(raw);
++  } catch {
++    throw new Error(`Failed to parse rules file as JSON: ${rulesPath}`);
++  }
++
++  const result = RulesFileSchema.safeParse(parsed);
++  if (!result.success) {
++    const errors = result.error.issues
++      .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
++      .join('\n');
++    throw new Error(`Invalid rules file (${rulesPath}):\n${errors}`);
++  }
++
++  return result.data.rules;
++}
++
++/** Load guard provider configuration from .skannr/guard.json or env vars. */
++export function loadGuardConfig(root: string): GuardConfig {
++  const configPath = path.join(root, '.skannr', 'guard.json');
++
++  let rawConfig: Record<string, unknown> = {};
++  if (fs.existsSync(configPath)) {
++    try {
++      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
++    } catch {
++      // Fall through to defaults + env
++    }
++  }
++
++  // Env vars override file config
++  const provider = (process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider || 'gemini') as string;
++  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || 'gemini-2.0-flash-exp') as string;
++  const apiKey = process.env.SKANNR_GUARD_API_KEY
++    || process.env.GEMINI_API_KEY
++    || process.env.OPENAI_API_KEY
++    || (rawConfig.apiKey as string | undefined);
++  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);
++
++  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });
++  if (!result.success) {
++    throw new Error(`Invalid guard config: ${result.error.issues.map((i) => i.message).join(', ')}`);
++  }
++
++  return result.data as GuardConfig;
++}
++
++/** Find the first existing rules file in the project. */
++function findRulesFile(root: string): string | null {
++  for (const rel of RULES_PATHS) {
++    const full = path.join(root, rel);
++    if (fs.existsSync(full)) {
++      return full;
++    }
++  }
++  return null;
++}
+diff --git a/src/guard/schema.ts b/src/guard/schema.ts
+new file mode 100644
+index 0000000..b5c339f
+--- /dev/null
++++ b/src/guard/schema.ts
+@@ -0,0 +1,59 @@
++/**
++ * Zod schemas for rules file validation and LLM response contract enforcement.
++ * These ensure we never parse free text — all LLM output is validated against
++ * a strict schema before being used.
++ */
++
++import { z } from 'zod';
++
++// ---------------------------------------------------------------------------
++// Rules file schema
++// ---------------------------------------------------------------------------
++
++export const SeveritySchema = z.enum(['low', 'medium', 'high', 'critical']);
++
++export const RuleSchema = z.object({
++  id: z.string().min(1),
++  description: z.string().min(1),
++  severity: SeveritySchema,
++  fixable: z.boolean(),
++  category: z.string().min(1),
++});
++
++export const RulesFileSchema = z.object({
++  rules: z.array(RuleSchema).min(1),
++});
++
++// ---------------------------------------------------------------------------
++// Violation / LLM response schema
++// ---------------------------------------------------------------------------
++
++export const ViolationSchema = z.object({
++  rule_id: z.string().min(1),
++  file: z.string().min(1),
++  symbol: z.string(),
++  line_start: z.number().int().nonnegative(),
++  line_end: z.number().int().nonnegative(),
++  severity: SeveritySchema,
++  confidence: z.number().min(0).max(1),
++  fixable: z.boolean(),
++  message: z.string().min(1),
++  suggested_fix: z.string().optional(),
++});
++
++export const ReviewResponseSchema = z.object({
++  violations: z.array(ViolationSchema),
++  status: z.enum(['pass', 'fail']),
++  summary: z.string().min(1),
++});
++
++// ---------------------------------------------------------------------------
++// Guard config schema (optional .skannr/guard.json)
++// ---------------------------------------------------------------------------
++
++export const GuardConfigSchema = z.object({
++  provider: z.enum(['gemini', 'openai']).default('gemini'),
++  model: z.string().default('gemini-2.0-flash-exp'),
++  apiKey: z.string().optional(),
++  baseUrl: z.string().optional(),
++});
+diff --git a/src/guard/symbol-diff.ts b/src/guard/symbol-diff.ts
+new file mode 100644
+index 0000000..f7ea03f
+--- /dev/null
++++ b/src/guard/symbol-diff.ts
+@@ -0,0 +1,227 @@
++/**
++ * Build symbol-level diff units from staged git changes.
++ * Uses Skannr's existing parser to identify which symbols changed,
++ * instead of working with raw file diffs.
++ */
++
++import * as path from 'path';
++import * as fs from 'fs';
++import { execSync } from 'child_process';
++import { getAdapter } from '../languages/registry';
++import { readFileContent } from '../scanner';
++import type { Symbol } from '../languages/LanguageAdapter';
++import type { SymbolDiffUnit } from './types';
++
++/** Get the list of staged files (paths relative to root). */
++export function getStagedFiles(root: string): string[] {
++  try {
++    const output = execSync('git diff --cached --name-only --diff-filter=ACMR', {
++      cwd: root,
++      encoding: 'utf-8',
++    });
++    return output.trim().split('\n').filter(Boolean);
++  } catch {
++    return [];
++  }
++}
++
++/** Get the diff text for a specific staged file. */
++function getStagedDiff(root: string, file: string): string {
++  try {
++    return execSync(`git diff --cached -- "${file}"`, {
++      cwd: root,
++      encoding: 'utf-8',
++      maxBuffer: 5 * 1024 * 1024,
++    });
++  } catch {
++    return '';
++  }
++}
++
++/** Get the old (HEAD) version of a file, or null if newly added. */
++function getHeadContent(root: string, file: string): string | null {
++  try {
++    return execSync(`git show HEAD:"${file}"`, {
++      cwd: root,
++      encoding: 'utf-8',
++      maxBuffer: 5 * 1024 * 1024,
++    });
++  } catch {
++    return null;
++  }
++}
++
++/** Extract changed line numbers from a unified diff. */
++function extractChangedLines(diff: string): Set<number> {
++  const lines = new Set<number>();
++  let currentLine = 0;
++
++  for (const line of diff.split('\n')) {
++    const hunkMatch = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
++    if (hunkMatch) {
++      currentLine = parseInt(hunkMatch[1], 10);
++      continue;
++    }
++    if (line.startsWith('+') && !line.startsWith('+++')) {
++      lines.add(currentLine);
++      currentLine++;
++    } else if (line.startsWith('-') && !line.startsWith('---')) {
++      // Deleted lines don't advance the new-file line counter
++    } else {
++      currentLine++;
++    }
++  }
++
++  return lines;
++}
++
++/**
++ * Determine which symbols in a file were affected by the staged changes.
++ * Matches symbols whose line range overlaps any changed line.
++ */
++function findAffectedSymbols(
++  symbols: Symbol[],
++  changedLines: Set<number>,
++  allSymbols: Symbol[],
++): Symbol[] {
++  if (changedLines.size === 0) return [];
++
++  // Build approximate end lines: each symbol extends until the next symbol starts
++  const sorted = [...allSymbols].sort((a, b) => a.line - b.line);
++  const affected: Symbol[] = [];
++
++  for (let i = 0; i < sorted.length; i++) {
++    const sym = sorted[i];
++    const startLine = sym.line;
++    const endLine = i + 1 < sorted.length ? sorted[i + 1].line - 1 : startLine + 50;
++
++    for (let line = startLine; line <= endLine; line++) {
++      if (changedLines.has(line)) {
++        affected.push(sym);
++        break;
++      }
++    }
++  }
++
++  return affected;
++}
++
++/**
++ * Build symbol-level diff units for all staged files in the project.
++ * This is the primary input to the review runner.
++ */
++export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
++  const stagedFiles = getStagedFiles(root);
++  const units: SymbolDiffUnit[] = [];
++
++  for (const relFile of stagedFiles) {
++    const absPath = path.join(root, relFile);
++    if (!fs.existsSync(absPath)) continue;
++
++    const adapter = getAdapter(absPath);
++    const newContent = readFileContent(absPath);
++    if (!newContent) continue;
++
++    const newSymbols = adapter.extractSymbols(newContent);
++    const oldContent = getHeadContent(root, relFile);
++    const oldSymbols = oldContent ? adapter.extractSymbols(oldContent) : [];
++
++    const diff = getStagedDiff(root, relFile);
++    const changedLines = extractChangedLines(diff);
++
++    // Find symbols that overlap changed lines in the new version
++    const affected = findAffectedSymbols(newSymbols, changedLines, newSymbols);
++
++    // Determine change type for each affected symbol
++    const oldSymbolNames = new Set(oldSymbols.map((s) => s.name));
++
++    for (const sym of affected) {
++      if (sym.kind === 'export') continue; // skip synthetic export markers
++
++      const changeType = oldSymbolNames.has(sym.name) ? 'modified' : 'added';
++      const oldSym = oldSymbols.find((s) => s.name === sym.name);
++
++      units.push({
++        file: relFile,
++        symbol: sym.name,
++        changeType,
++        oldSignature: oldSym ? `${oldSym.kind} ${oldSym.name}` : undefined,
++        newSignature: `${sym.kind} ${sym.name}`,
++        callers: [],  // populated by call-context module
++        callees: [],  // populated by call-context module
++        diffText: diff,
++      });
++    }
++
++    // Handle deleted symbols (in old but not in new)
++    if (oldContent) {
++      const newSymbolNames = new Set(newSymbols.map((s) => s.name));
++      for (const oldSym of oldSymbols) {
++        if (oldSym.kind === 'export') continue;
++        if (!newSymbolNames.has(oldSym.name)) {
++          units.push({
++            file: relFile,
++            symbol: oldSym.name,
++            changeType: 'deleted',
++            oldSignature: `${oldSym.kind} ${oldSym.name}`,
++            callers: [],
++            callees: [],
++            diffText: diff,
++          });
++        }
++      }
++    }
++  }
++
++  return units;
++}
++
++/**
++ * Build symbol diffs from a PR diff string (for --pr-mode).
++ */
++export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {
++  const parseDiff = require('parse-diff');
++  const parsedFiles = parseDiff(diffContent);
++  const units: SymbolDiffUnit[] = [];
++
++  for (const file of parsedFiles) {
++    const raw = file.to ?? file.from;
++    if (!raw || raw === '/dev/null') continue;
++    const relFile = raw.replace(/^[ab]\//, '');
++    const absPath = path.join(root, relFile);
++    if (!fs.existsSync(absPath)) continue;
++
++    const adapter = getAdapter(absPath);
++    const content = readFileContent(absPath);
++    if (!content) continue;
++
++    const symbols = adapter.extractSymbols(content);
++    const changedLines = new Set<number>();
++
++    for (const chunk of file.chunks) {
++      for (const change of chunk.changes) {
++        if (change.type === 'add' || change.type === 'del') {
++          const ln = (change as any).ln;
++          if (typeof ln === 'number') changedLines.add(ln);
++        }
++      }
++    }
++
++    const affected = findAffectedSymbols(symbols, changedLines, symbols);
++
++    for (const sym of affected) {
++      if (sym.kind === 'export') continue;
++      units.push({
++        file: relFile,
++        symbol: sym.name,
++        changeType: 'modified',
++        newSignature: `${sym.kind} ${sym.name}`,
++        callers: [],
++        callees: [],
++        diffText: file.chunks.map((c: any) => c.content).join('\n'),
++      });
++    }
++  }
++
++  return units;
++}
+diff --git a/src/guard/types.ts b/src/guard/types.ts
+new file mode 100644
+index 0000000..c3b4c58
+--- /dev/null
++++ b/src/guard/types.ts
+@@ -0,0 +1,68 @@
++/**
++ * Shared type definitions for the guard module.
++ */
++
++/** Severity levels for rules and violations. */
++export type Severity = 'low' | 'medium' | 'high' | 'critical';
++
++/** A team-defined review rule. */
++export interface GuardRule {
++  id: string;
++  description: string;
++  severity: Severity;
++  fixable: boolean;
++  category: string;
++}
++
++/** A single symbol-level diff unit sent to the LLM for review. */
++export interface SymbolDiffUnit {
++  file: string;
++  symbol: string;
++  changeType: 'added' | 'modified' | 'deleted';
++  oldSignature?: string;
++  newSignature?: string;
++  callers: string[];
++  callees: string[];
++  diffText: string;
++}
++
++/** A violation found by the review. */
++export interface Violation {
++  rule_id: string;
++  file: string;
++  symbol: string;
++  line_start: number;
++  line_end: number;
++  severity: Severity;
++  confidence: number;
++  fixable: boolean;
++  message: string;
++  suggested_fix?: string;
++}
++
++/** The structured response contract from the LLM. */
++export interface ReviewResponse {
++  violations: Violation[];
++  status: 'pass' | 'fail';
++  summary: string;
++}
++
++/** Result of a full guard run. */
++export interface GuardResult {
++  response: ReviewResponse;
++  rulesUsed: GuardRule[];
++  symbolsReviewed: number;
++  durationMs: number;
++}
++
++/** Guard configuration (provider, model, etc.). */
++export interface GuardConfig {
++  /** LLM provider: 'gemini' | 'openai' */
++  provider: 'gemini' | 'openai';
++  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */
++  model: string;
++  /** API key (resolved from env if not set). */
++  apiKey?: string;
++  /** OpenAI-compatible base URL (for openai provider). */
++  baseUrl?: string;
++}
+diff --git a/src/mcp-server.ts b/src/mcp-server.ts
+index 51c0a65..674bdfb 100644
+--- a/src/mcp-server.ts
++++ b/src/mcp-server.ts
+@@ -84,6 +84,33 @@ export async function startMcpServer(): Promise<void> {
+           required: ['root'],
+         },
+       },
++      {
++        name: 'guard_review',
++        description:
++          'Review staged or diff changes against team-defined rules. Returns structured violations with severity, confidence, and fixability.',
++        inputSchema: {
++          type: 'object',
++          properties: {
++            root: {
++              type: 'string',
++              description: 'Absolute path to the repo root',
++            },
++            diff: {
++              type: 'string',
++              description: 'Unified diff content (if omitted, reviews staged files)',
++            },
++            diff_only: {
++              type: 'boolean',
++              description: 'Skip cross-file context for faster review (default: false)',
++            },
++            fix: {
++              type: 'boolean',
++              description: 'Apply auto-fixes for fixable violations (default: false)',
++            },
++          },
++          required: ['root'],
++        },
++      },
+     ],
+   }));
+ 
+@@ -143,6 +170,28 @@ export async function startMcpServer(): Promise<void> {
+       };
+     }
+ 
++    if (toolName === 'guard_review') {
++      const { runGuard, formatGuardJson } = await import('./guard/index');
++      const root = String(args.root ?? '');
++      const diffContent =
++        typeof args.diff === 'string' && args.diff.length > 0
++          ? args.diff
++          : undefined;
++      const diffOnly = args.diff_only === true;
++      const fix = args.fix === true;
++
++      const { result } = await runGuard({
++        root,
++        diffOnly,
++        fix,
++        ...(diffContent ? { prMode: false } : {}),
++      });
++
++      return {
++        content: [{ type: 'text', text: formatGuardJson(result) }],
++      };
++    }
++
+     throw new Error(`Unknown tool: ${toolName}`);
+   });
+ 
+diff --git a/tests/guard.test.ts b/tests/guard.test.ts
+new file mode 100644
+index 0000000..c4e423d
+--- /dev/null
++++ b/tests/guard.test.ts
+@@ -0,0 +1,331 @@
++/**
++ * Tests for skannr guard: schema validation, symbol diff, fix scoping,
++ * and the gga regression case (prepended text before JSON).
++ */
++
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++
++// Mock web-tree-sitter to avoid WASM loading
++jest.mock('web-tree-sitter', () => ({
++  default: {
++    init: jest.fn().mockResolvedValue(undefined),
++    Language: { load: jest.fn().mockResolvedValue(null) },
++  },
++}), { virtual: true });
++jest.mock('../src/languages/TreeSitterAdapter', () => ({
++  TreeSitterAdapter: class {
++    name = 'tree-sitter';
++    extensions = ['.py', '.pyi', '.go', '.rs', '.java'];
++    canHandle() { return false; }
++    generateSkeleton() { return { skeleton: '', lineRanges: [] }; }
++    extractSymbols() { return []; }
++    extractImports() { return []; }
++    initializeSync() {}
++    async initialize() {}
++  },
++}));
++
++import { RulesFileSchema, ReviewResponseSchema } from '../src/guard/schema';
++import { getFixableViolations, previewFixes, applyFixes } from '../src/guard/fix-applier';
++import { installHook, uninstallHook } from '../src/guard/hook-installer';
++import type { Violation } from '../src/guard/types';
++
++describe('guard schema validation', () => {
++  describe('RulesFileSchema', () => {
++    it('accepts a valid rules file', () => {
++      const valid = {
++        rules: [
++          {
++            id: 'no-any-type',
++            description: 'Do not use any type',
++            severity: 'high',
++            fixable: true,
++            category: 'type-safety',
++          },
++        ],
++      };
++      const result = RulesFileSchema.safeParse(valid);
++      expect(result.success).toBe(true);
++    });
++
++    it('rejects rules file with missing fields', () => {
++      const invalid = {
++        rules: [{ id: 'test' }], // missing description, severity, fixable, category
++      };
++      const result = RulesFileSchema.safeParse(invalid);
++      expect(result.success).toBe(false);
++    });
++
++    it('rejects empty rules array', () => {
++      const invalid = { rules: [] };
++      const result = RulesFileSchema.safeParse(invalid);
++      expect(result.success).toBe(false);
++    });
++
++    it('rejects invalid severity', () => {
++      const invalid = {
++        rules: [{
++          id: 'test',
++          description: 'desc',
++          severity: 'extreme', // invalid
++          fixable: true,
++          category: 'cat',
++        }],
++      };
++      const result = RulesFileSchema.safeParse(invalid);
++      expect(result.success).toBe(false);
++    });
++  });
++
++  describe('ReviewResponseSchema', () => {
++    it('accepts a valid pass response', () => {
++      const valid = {
++        violations: [],
++        status: 'pass',
++        summary: 'All good.',
++      };
++      const result = ReviewResponseSchema.safeParse(valid);
++      expect(result.success).toBe(true);
++    });
++
++    it('accepts a valid fail response with violations', () => {
++      const valid = {
++        violations: [{
++          rule_id: 'no-any-type',
++          file: 'src/foo.ts',
++          symbol: 'getUser',
++          line_start: 10,
++          line_end: 12,
++          severity: 'high',
++          confidence: 0.92,
++          fixable: true,
++          message: 'Uses any type',
++          suggested_fix: 'req: Request',
++        }],
++        status: 'fail',
++        summary: '1 violation found.',
++      };
++      const result = ReviewResponseSchema.safeParse(valid);
++      expect(result.success).toBe(true);
++    });
++
++    it('rejects response with invalid status', () => {
++      const invalid = {
++        violations: [],
++        status: 'maybe',
++        summary: 'Not sure.',
++      };
++      const result = ReviewResponseSchema.safeParse(invalid);
++      expect(result.success).toBe(false);
++    });
++
++    it('rejects violation with confidence > 1', () => {
++      const invalid = {
++        violations: [{
++          rule_id: 'test',
++          file: 'a.ts',
++          symbol: 'x',
++          line_start: 1,
++          line_end: 2,
++          severity: 'low',
++          confidence: 1.5,
++          fixable: false,
++          message: 'msg',
++        }],
++        status: 'fail',
++        summary: 'fail',
++      };
++      const result = ReviewResponseSchema.safeParse(invalid);
++      expect(result.success).toBe(false);
++    });
++  });
++
++  describe('gga regression: prepended text before JSON', () => {
++    it('ReviewResponseSchema parses clean JSON regardless of how it arrives', () => {
++      // The provider contract extracts JSON from response text.
++      // This test validates that the schema itself works with clean JSON —
++      // the extractJson() function in provider.ts handles stripping preamble.
++      const responseWithPreamble = `Sure! Here's my analysis:
++
++{
++  "violations": [],
++  "status": "pass",
++  "summary": "No issues found."
++}`;
++      // Extract JSON (simulating what provider.ts does)
++      const firstBrace = responseWithPreamble.indexOf('{');
++      const lastBrace = responseWithPreamble.lastIndexOf('}');
++      const jsonStr = responseWithPreamble.slice(firstBrace, lastBrace + 1);
++      const parsed = JSON.parse(jsonStr);
++      const result = ReviewResponseSchema.safeParse(parsed);
++      expect(result.success).toBe(true);
++      expect(result.data!.status).toBe('pass');
++    });
++  });
++});
++
++describe('guard fix scoping', () => {
++  it('getFixableViolations filters to fixable:true with suggested_fix only', () => {
++    const violations: Violation[] = [
++      {
++        rule_id: 'fixable-rule',
++        file: 'a.ts',
++        symbol: 'fn1',
++        line_start: 1,
++        line_end: 3,
++        severity: 'high',
++        confidence: 0.9,
++        fixable: true,
++        message: 'issue',
++        suggested_fix: 'fixed code',
++      },
++      {
++        rule_id: 'not-fixable',
++        file: 'b.ts',
++        symbol: 'fn2',
++        line_start: 5,
++        line_end: 7,
++        severity: 'high',
++        confidence: 0.8,
++        fixable: false,
++        message: 'another issue',
++      },
++      {
++        rule_id: 'fixable-no-fix',
++        file: 'c.ts',
++        symbol: 'fn3',
++        line_start: 10,
++        line_end: 12,
++        severity: 'medium',
++        confidence: 0.7,
++        fixable: true,
++        message: 'issue but no fix',
++        // no suggested_fix
++      },
++    ];
++
++    const fixable = getFixableViolations(violations);
++    expect(fixable.length).toBe(1);
++    expect(fixable[0].rule_id).toBe('fixable-rule');
++  });
++
++  it('applyFixes only modifies files for fixable violations', () => {
++    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-fix-'));
++
++    // Create test files
++    fs.writeFileSync(
++      path.join(tempDir, 'fixable.ts'),
++      'line 1\nconst x: any = 5;\nline 3\nline 4\n',
++    );
++    fs.writeFileSync(
++      path.join(tempDir, 'not-fixable.ts'),
++      'line 1\nline 2\nline 3\n',
++    );
++
++    const violations: Violation[] = [
++      {
++        rule_id: 'fix-this',
++        file: 'fixable.ts',
++        symbol: 'x',
++        line_start: 2,
++        line_end: 2,
++        severity: 'high',
++        confidence: 0.95,
++        fixable: true,
++        message: 'use unknown',
++        suggested_fix: 'const x: unknown = 5;',
++      },
++      {
++        rule_id: 'no-fix',
++        file: 'not-fixable.ts',
++        symbol: 'y',
++        line_start: 2,
++        line_end: 2,
++        severity: 'high',
++        confidence: 0.9,
++        fixable: false,
++        message: 'architectural issue',
++      },
++    ];
++
++    const results = applyFixes(violations, tempDir);
++
++    // Only the fixable one was applied
++    expect(results.length).toBe(1);
++    expect(results[0].applied).toBe(true);
++    expect(results[0].rule_id).toBe('fix-this');
++
++    // Verify file contents
++    const fixedContent = fs.readFileSync(path.join(tempDir, 'fixable.ts'), 'utf-8');
++    expect(fixedContent).toContain('const x: unknown = 5;');
++    expect(fixedContent).not.toContain('any');
++
++    // Not-fixable file should be unchanged
++    const untouchedContent = fs.readFileSync(path.join(tempDir, 'not-fixable.ts'), 'utf-8');
++    expect(untouchedContent).toBe('line 1\nline 2\nline 3\n');
++
++    fs.rmSync(tempDir, { recursive: true, force: true });
++  });
++});
++
++describe('guard hook installer', () => {
++  let tempDir: string;
++
++  beforeEach(() => {
++    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-hook-'));
++    fs.mkdirSync(path.join(tempDir, '.git', 'hooks'), { recursive: true });
++  });
++
++  afterEach(() => {
++    fs.rmSync(tempDir, { recursive: true, force: true });
++  });
++
++  it('installs hook in empty hooks dir', () => {
++    const { installed, message } = installHook(tempDir);
++    expect(installed).toBe(true);
++    const hookContent = fs.readFileSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'), 'utf-8');
++    expect(hookContent).toContain('skannr guard');
++    expect(hookContent).toContain('#!/bin/sh');
++  });
++
++  it('appends to existing hook without overwriting', () => {
++    const existingHook = '#!/bin/sh\necho "existing hook"\n';
++    fs.writeFileSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'), existingHook);
++
++    const { installed } = installHook(tempDir);
++    expect(installed).toBe(true);
++
++    const hookContent = fs.readFileSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'), 'utf-8');
++    expect(hookContent).toContain('existing hook');
++    expect(hookContent).toContain('skannr guard');
++  });
++
++  it('does not double-install', () => {
++    installHook(tempDir);
++    const { message } = installHook(tempDir);
++    expect(message).toContain('already installed');
++  });
++
++  it('uninstalls cleanly', () => {
++    installHook(tempDir);
++    const { removed } = uninstallHook(tempDir);
++    expect(removed).toBe(true);
++
++    // Hook file should be gone (was the only content)
++    expect(fs.existsSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'))).toBe(false);
++  });
++
++  it('uninstall preserves other hook content', () => {
++    const existingHook = '#!/bin/sh\necho "keep me"\n';
++    fs.writeFileSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'), existingHook);
++
++    installHook(tempDir);
++    uninstallHook(tempDir);
++
++    const hookContent = fs.readFileSync(path.join(tempDir, '.git', 'hooks', 'pre-commit'), 'utf-8');
++    expect(hookContent).toContain('keep me');
++    expect(hookContent).not.toContain('skannr guard');
++  });
++});

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-benchmark-docs",
+  "verdict": "clean",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [],
+  "clean": {
+    "rationale": "The change touches only documentation JSX and JSON data files under uca-landing. No executable source, CLI, MCP, or Guard code changed. Inspected the diff against the parent commit; no ordinary functional defect found.",
+    "filesReviewed": [
+      "uca-landing/src/docs/content.jsx",
+      "uca-landing/src/docs/pages/Benchmarks.jsx",
+      "uca-landing/src/docs/pages/Limitations.jsx",
+      "uca-landing/src/docs/data/ranking-results.json",
+      "uca-landing/src/docs/data/token-bench.json",
+      "uca-landing/src/docs/data/typeorm-driver-rerun.json"
+    ],
+    "checks": [
+      "Documentation and data files only",
+      "No package or runtime source changed"
+    ]
+  }
+}

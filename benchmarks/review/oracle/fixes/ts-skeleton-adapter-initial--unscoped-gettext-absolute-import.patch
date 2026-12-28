@@ -1,0 +1,844 @@
+diff --git a/README.md b/README.md
+index 05176c7..be02e4b 100644
+--- a/README.md
++++ b/README.md
+@@ -59,20 +59,20 @@ The routing block tells agents to read files under about 120 lines directly, and
+ 
+ | Target | Files | Lines | Raw tokens | Skeleton tokens | Token reduction | Input cost saved per query* | Median skeleton time (ms) | Per file (ms) |
+ |---|---:|---:|---:|---:|---:|---:|---:|---:|
+-| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,950 | 67.6% | $0.0311 | 2,015 | 112 |
+-| skannr `src` (medium) | 48 | 9,144 | 69,284 | 20,346 | 70.6% | $0.1223 | 5,601 | 117 |
+-| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 50,879 | 60.2% | $0.1924 | 10,221 | 93 |
++| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,812 | 68.4% | $0.0314 | 3,732 | 207 |
++| skannr `src` (medium) | 50 | 10,757 | 86,781 | 25,088 | 71.1% | $0.1542 | 13,204 | 264 |
++| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,298 | 61.4% | $0.1963 | 19,628 | 178 |
+ 
+ \* Assumed reference rate of $2.50 per 1M input tokens, applied to the measured token counts. It is not a measured price.
+ 
+ Tokens: o200k_base (gpt-tokenizer). Time: median of the timed runs for building every skeleton in the target, including reading the files.
+ 
+-Measured at skannr commit `c5a0edb` on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
++Measured at skannr `a018a76` plus the fix for [#28](https://github.com/7vignesh/skannr/issues/28) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
+ 
+ How to read it:
+ 
+-- **Token counts are exact for `o200k_base`** and were identical in all three runs. Other models tokenize differently.
+-- **Times are not stable on this machine.** I ran the same code three times. Median skeleton time for skannr `src/guard` (small): 2,036, 2,290, 2,015 ms. For skannr `src` (medium): 18,346, 16,571, 5,601 ms. For trpc/trpc `packages/server/src` @8405090 (large): 32,699, 9,848, 10,221 ms. The table above is the third and last run, not a selection; it was the fastest of the three for two of the three targets. The first run called the script with `npx tsx`, the others with `npm run bench:tokens`. When I checked after the second run the laptop was on battery (34%) with several other programs open, and I did not control for that, so treat the times as rough.
++- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same 50 files of `src` give 25,136 skeleton tokens from a 48-character and from a 149-character path. On tRPC, which did not change, the fix alone took the skeletons from 50,879 to 49,298 tokens (3.1% fewer). `src` itself grew from 48 to 50 files between the two measurements, so its row is not comparable with older numbers. Other models tokenize differently.
++- **Times are not stable on this machine, and this run was slow.** The five timed runs for tRPC were 39,687, 24,823, 18,424, 19,628 and 18,214 ms; an earlier run of the code before this fix gave 10,221 ms. The fix does not add work (it passes the declaration node to the same type lookup), so treat the change in time as noise on a laptop that was not controlled, not as a result. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
+ - **The dollar column is an assumption applied to measured tokens.** It is what the token difference would cost at the stated reference rate if you sent the whole directory raw instead of as skeletons. No model was called.
+ - **This is a different measurement from [Performance](#performance).** The table compresses every file in a directory and does no ranking. The `skannr benchmark` command (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)) asks a question and returns the 10 best-matching files as skeletons, so its reduction against the whole module also includes the effect of leaving files out. Neither replaces the other.
+ - **Only TypeScript was measured**, on three directories, on one machine.
+diff --git a/benchmarks/results/token-bench.json b/benchmarks/results/token-bench.json
+index 92d47da..8628979 100644
+--- a/benchmarks/results/token-bench.json
++++ b/benchmarks/results/token-bench.json
+@@ -1,9 +1,9 @@
+ {
+   "schemaVersion": 1,
+   "environment": {
+-    "generatedAt": "2026-11-24T22:40:20.642Z",
+-    "skannrCommit": "c5a0edb8eabfbd99b79840d93ec03b5732ed39b7",
+-    "skannrSourceModified": false,
++    "generatedAt": "2026-11-30T11:57:47.444Z",
++    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
++    "skannrSourceModified": true,
+     "node": "v22.21.1",
+     "platform": "win32 x64",
+     "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+@@ -27,22 +27,22 @@
+       "rawChars": 72275,
+       "rawTokens": 18375,
+       "rawSha256": "79c474a9e33972ec",
+-      "skeletonChars": 23737,
+-      "skeletonTokens": 5950,
+-      "reductionPct": 67.61904761904762,
+-      "costSavedUsd": 0.0310625,
++      "skeletonChars": 23204,
++      "skeletonTokens": 5812,
++      "reductionPct": 68.37006802721089,
++      "costSavedUsd": 0.0314075,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          2014.6147999999998,
+-          2038.6602000000003,
+-          1987.9004999999997,
+-          2022.2386999999999,
+-          1989.9806000000008
++          3454.0872999999992,
++          3210.4206000000013,
++          5260.1721,
++          3915.6448999999993,
++          3732.144199999999
+         ],
+-        "medianMs": 2014.6147999999998,
+-        "medianPerFileMs": 111.92304444444443
++        "medianMs": 3732.144199999999,
++        "medianPerFileMs": 207.3413444444444
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -50,27 +50,27 @@
+     {
+       "label": "skannr `src` (medium)",
+       "path": "src",
+-      "files": 48,
+-      "lines": 9144,
+-      "rawChars": 284265,
+-      "rawTokens": 69284,
+-      "rawSha256": "3d5e9e01a291d210",
+-      "skeletonChars": 82572,
+-      "skeletonTokens": 20346,
+-      "reductionPct": 70.63391259165175,
+-      "costSavedUsd": 0.12234500000000001,
++      "files": 50,
++      "lines": 10757,
++      "rawChars": 350781,
++      "rawTokens": 86781,
++      "rawSha256": "9c213dbaa203ed07",
++      "skeletonChars": 100754,
++      "skeletonTokens": 25088,
++      "reductionPct": 71.09044606538298,
++      "costSavedUsd": 0.1542325,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          5546.862400000002,
+-          5601.2664,
+-          5520.8874,
+-          5605.463099999994,
+-          5715.113900000004
++          12565.735400000005,
++          18975.980599999995,
++          11685.233500000002,
++          15775.247300000003,
++          13203.731100000005
+         ],
+-        "medianMs": 5601.2664,
+-        "medianPerFileMs": 116.69305000000001
++        "medianMs": 13203.731100000005,
++        "medianPerFileMs": 264.0746220000001
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -83,22 +83,22 @@
+       "rawChars": 526924,
+       "rawTokens": 127823,
+       "rawSha256": "fb7fe482553fb130",
+-      "skeletonChars": 205008,
+-      "skeletonTokens": 50879,
+-      "reductionPct": 60.195739420917995,
+-      "costSavedUsd": 0.19236,
++      "skeletonChars": 198307,
++      "skeletonTokens": 49298,
++      "reductionPct": 61.43260602551967,
++      "costSavedUsd": 0.1963125,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          9987.561599999994,
+-          10320.9326,
+-          10161.386700000003,
+-          10534.678800000009,
+-          10220.843999999997
++          39687.239,
++          24823.237400000013,
++          18423.9455,
++          19627.946999999986,
++          18213.63459999999
+         ],
+-        "medianMs": 10220.843999999997,
+-        "medianPerFileMs": 92.91676363636361
++        "medianMs": 19627.946999999986,
++        "medianPerFileMs": 178.43588181818168
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+diff --git a/src/cache.ts b/src/cache.ts
+index 6032d3d..8f95ac8 100644
+--- a/src/cache.ts
++++ b/src/cache.ts
+@@ -62,7 +62,7 @@ export class CacheManager {
+     enhancedRanking?: boolean,
+     limit?: number
+   ): string {
+-    const input = `${root}|${question}|${(moduleKeys || []).join(',')}|${enhancedRanking}|${limit}|why-v1|lr-v1|py-ts1|ts-ranges-2`;
++    const input = `${root}|${question}|${(moduleKeys || []).join(',')}|${enhancedRanking}|${limit}|why-v1|lr-v1|py-ts1|ts-ranges-2|ts-types-2`;
+     return crypto.createHash('md5').update(input).digest('hex');
+   }
+ 
+diff --git a/src/languages/TypeScriptAdapter.ts b/src/languages/TypeScriptAdapter.ts
+index d36d80c..3d228ef 100644
+--- a/src/languages/TypeScriptAdapter.ts
++++ b/src/languages/TypeScriptAdapter.ts
+@@ -5,7 +5,7 @@ import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
+ 
+ export class TypeScriptAdapter implements LanguageAdapter {
+   name = 'typescript';
+-  version = 'ts-1';
++  version = 'ts-2';
+   extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
+ 
+   canHandle(filePath: string): boolean {
+@@ -270,7 +270,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     for (const prop of properties) {
+       const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
+       const propName = prop.getName();
+-      const propType = prop.getType().getText();
++      const propType = prop.getType().getText(prop);
+       const propLine = propModifiers
+         ? `  ${propModifiers} ${propName}: ${propType};`
+         : `  ${propName}: ${propType};`;
+@@ -318,12 +318,12 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const modifiers = method.getModifiers().map((m: any) => m.getText()).join(' ');
+     const params = method.getParameters().map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     }).join(', ');
+ 
+-    const returnType = method.getReturnType().getText();
++    const returnType = method.getReturnType().getText(method);
+ 
+     let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
+     signature += `(${params}): ${returnType} {`;
+@@ -357,7 +357,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const params = ctor.getParameters().map((p: any) => {
+       const pModifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       const paramStr = `${pName}${optional}: ${pType}`;
+       return pModifiers ? `${pModifiers} ${paramStr}` : paramStr;
+@@ -392,12 +392,12 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const modifiers = func.getModifiers().map((m: any) => m.getText()).join(' ');
+     const params = func.getParameters().map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     }).join(', ');
+ 
+-    const returnType = func.getReturnType().getText();
++    const returnType = func.getReturnType().getText(func);
+ 
+     let signature = modifiers ? `${modifiers} function` : 'function';
+     signature += ` ${name}(${params}): ${returnType} {`;
+@@ -431,7 +431,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+       this.recordRange(lineRanges, `${declarationKind} ${name}`, ds, de);
+       lines.push(this.annotatedLine(filePath, rootDir, ds, de, 0));
+ 
+-      const type = decl.getType().getText();
++      const type = decl.getType().getText(decl);
+       const initializer = decl.getInitializer();
+ 
+       let value = '';
+diff --git a/src/mapper.ts b/src/mapper.ts
+index e3b7234..709791a 100644
+--- a/src/mapper.ts
++++ b/src/mapper.ts
+@@ -184,7 +184,7 @@ function processClassWithMapping(
+   for (const prop of properties) {
+     const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
+     const propName = prop.getName();
+-    const propType = prop.getType().getText();
++    const propType = prop.getType().getText(prop);
+     const propLine = propModifiers
+       ? `  ${propModifiers} ${propName}: ${propType};`
+       : `  ${propName}: ${propType};`;
+@@ -258,12 +258,12 @@ function processMethodSignature(method: any, symbolId: string): string {
+   const params = method.getParameters()
+     .map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     })
+     .join(', ');
+-  const returnType = method.getReturnType().getText();
++  const returnType = method.getReturnType().getText(method);
+ 
+   let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
+   signature += `(${params}): ${returnType} {`;
+@@ -285,7 +285,7 @@ function processConstructorSignature(ctor: any, symbolId: string): string {
+     .map((p: any) => {
+       const modifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       const paramStr = `${pName}${optional}: ${pType}`;
+       return modifiers ? `${modifiers} ${paramStr}` : paramStr;
+@@ -330,12 +330,12 @@ function processFunctionWithMapping(
+   const params = func.getParameters()
+     .map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText();
++      const pType = p.getType().getText(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     })
+     .join(', ');
+-  const returnType = func.getReturnType().getText();
++  const returnType = func.getReturnType().getText(func);
+ 
+   let signature = modifiers ? `${modifiers} function` : 'function';
+   signature += ` ${funcName}(${params}): ${returnType} {`;
+@@ -363,7 +363,7 @@ function processVariableStatementWithMapping(
+ 
+   for (const decl of declarations) {
+     const name = decl.getName();
+-    const type = decl.getType().getText();
++    const type = decl.getType().getText(decl);
+     const initializer = decl.getInitializer();
+ 
+     if (initializer) {
+diff --git a/tests/path-independence.test.ts b/tests/path-independence.test.ts
+new file mode 100644
+index 0000000..62717ad
+--- /dev/null
++++ b/tests/path-independence.test.ts
+@@ -0,0 +1,115 @@
++/**
++ * #28: skeletons must not embed the checkout's absolute path, and their size must
++ * not depend on where the project is checked out.
++ */
++
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++
++import { buildSkeletonForFile } from '../src/skeletonizer';
++import { buildSkeletonWithMapping } from '../src/mapper';
++import { countTokens } from '../src/tokenizer';
++
++/**
++ * Types used across params, returns, properties, constructor params and variables.
++ * ts-morph prints a type declared in the same file as import("<absolute path>/file").Name
++ * when it is not given the enclosing node, which is what #28 is about.
++ */
++const FILES: Record<string, string> = {
++  'src/report.ts': [
++    'export interface Report { title: string }',
++    'export type Level = "low" | "high";',
++    '',
++    'export function render(report: Report, level?: Level): Report {',
++    '  return report;',
++    '}',
++    '',
++    'export class Renderer {',
++    '  last: Report = { title: "" };',
++    '  constructor(private readonly initial: Report) {}',
++    '  draw(report: Report): Report[] {',
++    '    return [report, this.initial];',
++    '  }',
++    '}',
++    '',
++    'export const empty: Report = { title: "" };',
++    'export const pick = (r: Report): Level => "low";',
++  ].join('\n'),
++};
++
++function checkout(parent: string): string {
++  const root = fs.realpathSync(fs.mkdtempSync(path.join(parent, 'skannr-checkout-')));
++  for (const [rel, body] of Object.entries(FILES)) {
++    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
++    fs.writeFileSync(path.join(root, rel), body);
++  }
++  return root;
++}
++
++const roots: string[] = [];
++afterAll(() => {
++  for (const r of roots) fs.rmSync(r, { recursive: true, force: true });
++});
++
++function pathForms(root: string): string[] {
++  return [root, root.split(path.sep).join('/'), root.split('\\').join('/').toLowerCase()];
++}
++
++describe('skeletons are independent of the checkout location (#28)', () => {
++  const short = checkout(os.tmpdir());
++  // A much longer parent path, as in the issue (57 vs 125 characters).
++  const deepParent = path.join(os.tmpdir(), 'a-much-longer-parent-directory-name', 'nested', 'deeper', 'still-deeper');
++  fs.mkdirSync(deepParent, { recursive: true });
++  const long = checkout(deepParent);
++  roots.push(short, long, path.join(os.tmpdir(), 'a-much-longer-parent-directory-name'));
++
++  const build = (root: string): string => buildSkeletonForFile(path.join(root, 'src', 'report.ts'), root).skeleton;
++
++  it('a skeleton built from an absolute path contains no absolute path and no import("...") type', () => {
++    for (const root of [short, long]) {
++      const sk = build(root);
++      expect(sk).not.toContain('import("');
++      for (const form of pathForms(root)) expect(sk.toLowerCase()).not.toContain(form.toLowerCase());
++      expect(sk).toContain('function render(report: Report, level?: Level): Report');
++      expect(sk).toContain('draw(report: Report): Report[]');
++      expect(sk).toContain('constructor(private readonly initial: Report)');
++      expect(sk).toContain('last: Report;');
++      expect(sk).toContain('const empty: Report');
++    }
++  });
++
++  it('the same files give identical skeleton text and token counts from two locations', () => {
++    expect(build(long)).toBe(build(short));
++    expect(countTokens(build(long))).toBe(countTokens(build(short)));
++  });
++
++  it('the --with-mapping skeleton is path-independent too', () => {
++    const a = buildSkeletonWithMapping(path.join(short, 'src', 'report.ts'), short).skeleton;
++    const b = buildSkeletonWithMapping(path.join(long, 'src', 'report.ts'), long).skeleton;
++    for (const [sk, root] of [[a, short], [b, long]] as const) {
++      expect(sk).not.toContain('import("');
++      for (const form of pathForms(root)) expect(sk.toLowerCase()).not.toContain(form.toLowerCase());
++    }
++    expect(b).toBe(a);
++  });
++});
++
++describe('this repository (#28 regression over real source)', () => {
++  it('no skeleton of src/ contains the checkout path or an import("...") type', () => {
++    const repo = path.resolve(__dirname, '..');
++    const files = (fs.readdirSync(path.join(repo, 'src'), { recursive: true }) as string[])
++      .map(String)
++      .filter((f) => f.endsWith('.ts'))
++      .map((f) => path.join(repo, 'src', f));
++    expect(files.length).toBeGreaterThan(40);
++    const offenders: string[] = [];
++    for (const f of files) {
++      const sk = buildSkeletonForFile(f, repo).skeleton;
++      if (sk.includes('import("') || pathForms(repo).some((p) => sk.toLowerCase().includes(p.toLowerCase()))) {
++        offenders.push(path.relative(repo, f));
++      }
++    }
++    expect(offenders).toEqual([]);
++  }, 120_000);
++});
+diff --git a/uca-landing/package.json b/uca-landing/package.json
+index 6be1076..9fa68fa 100644
+--- a/uca-landing/package.json
++++ b/uca-landing/package.json
+@@ -6,7 +6,8 @@
+   "scripts": {
+     "dev": "vite",
+     "build": "vite build",
+-    "preview": "vite preview"
++    "preview": "vite preview",
++    "check:links": "node scripts/check-landing-links.mjs"
+   },
+   "dependencies": {
+     "lucide-react": "^0.525.0",
+diff --git a/uca-landing/scripts/check-landing-links.mjs b/uca-landing/scripts/check-landing-links.mjs
+new file mode 100644
+index 0000000..d37ece2
+--- /dev/null
++++ b/uca-landing/scripts/check-landing-links.mjs
+@@ -0,0 +1,128 @@
++#!/usr/bin/env node
++/**
++ * Headless link check for the built landing site (uca-landing/dist).
++ *
++ * Renders every docs route and the home page in headless Chrome (the site is
++ * client-rendered, so links only exist after React runs), collects every
++ * <a href>, and checks:
++ *   - internal routes: each must render a real page (not the 404 view, not the
++ *     docs "Page not found" view), and an #anchor must exist on that page;
++ *   - external links: each must answer with a non-error HTTP status.
++ *
++ * Usage: node scripts/check-landing-links.mjs [--base http://localhost:4317] [--chrome <path>] [--skip-external]
++ * Requires a running `vite preview` (or any server) for the built site at --base.
++ */
++
++import { execFileSync } from 'node:child_process'
++import { existsSync } from 'node:fs'
++
++const args = process.argv.slice(2)
++const opt = (name, fallback) => {
++  const i = args.indexOf(name)
++  return i >= 0 ? args[i + 1] : fallback
++}
++const BASE = opt('--base', 'http://localhost:4317').replace(/\/$/, '')
++const SKIP_EXTERNAL = args.includes('--skip-external')
++const CHROME =
++  opt('--chrome') ||
++  [
++    process.env.CHROME_PATH,
++    'C:/Program Files/Google/Chrome/Application/chrome.exe',
++    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
++    '/usr/bin/google-chrome',
++    '/usr/bin/chromium',
++    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
++  ].find((p) => p && existsSync(p))
++
++if (!CHROME) {
++  console.error('No Chrome/Edge found. Pass --chrome <path> or set CHROME_PATH.')
++  process.exit(2)
++}
++
++/** Render a route and return its DOM after scripts ran. */
++function render(route) {
++  return execFileSync(
++    CHROME,
++    // --timeout waits in real time. --virtual-time-budget never settles on the home page, whose typewriter
++    // animation keeps scheduling timers, and the call then hangs.
++    ['--headless=new', '--disable-gpu', '--no-first-run', '--timeout=3000', '--dump-dom', BASE + route],
++    { encoding: 'utf-8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 },
++  )
++}
++
++const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
++const hrefs = (html) => [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((m) => decode(m[1]))
++const ids = (html) => new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))
++const isNotFound = (html) => /Page not found/.test(html)
++
++// Discover docs routes from the docs index page's sidebar.
++const start = ['/', '/docs']
++const pages = new Map()
++const queue = [...start]
++while (queue.length) {
++  const route = queue.shift()
++  if (pages.has(route)) continue
++  const html = render(route)
++  pages.set(route, html)
++  for (const h of hrefs(html)) {
++    if (h.startsWith('/docs/') && !h.includes('#')) {
++      const r = h.split('?')[0]
++      if (!pages.has(r) && !queue.includes(r)) queue.push(r)
++    }
++  }
++}
++
++const problems = []
++const external = new Set()
++let internalChecked = 0
++
++for (const [route, html] of pages) {
++  if (isNotFound(html)) problems.push(`${route}: renders "Page not found"`)
++  for (const h of hrefs(html)) {
++    if (/^https?:\/\//.test(h)) {
++      if (!h.startsWith(BASE)) external.add(h)
++      continue
++    }
++    if (h.startsWith('mailto:') || h.startsWith('tel:')) continue
++    const url = new URL(h, BASE + route)
++    const target = url.pathname.replace(/\/$/, '') || '/'
++    const anchor = url.hash.slice(1)
++    internalChecked++
++    let targetHtml = pages.get(target)
++    if (targetHtml === undefined) {
++      targetHtml = render(target)
++      pages.set(target, targetHtml)
++    }
++    if (isNotFound(targetHtml)) problems.push(`${route}: link ${h} -> page not found`)
++    else if (anchor && !ids(targetHtml).has(decodeURIComponent(anchor))) problems.push(`${route}: link ${h} -> no element with id="${anchor}"`)
++  }
++}
++
++let externalChecked = 0
++if (!SKIP_EXTERNAL) {
++  for (const url of [...external].sort()) {
++    externalChecked++
++    // npmjs.com answers 403 to every scripted client. Check the package in the registry instead.
++    const npmPkg = url.match(/^https:\/\/(?:www\.)?npmjs\.com\/package\/((?:@[^/]+\/)?[^/?#]+)/)
++    const probe = npmPkg ? `https://registry.npmjs.org/${npmPkg[1]}` : url
++    let status = 0
++    try {
++      let res = await fetch(probe, { method: 'HEAD', redirect: 'follow' })
++      if (res.status === 405 || res.status === 403) res = await fetch(probe, { method: 'GET', redirect: 'follow' })
++      status = res.status
++    } catch (e) {
++      problems.push(`external ${url}: ${e.message}`)
++      continue
++    }
++    // GitHub answers 429 to bursts; treat rate limiting as "unknown", not broken.
++    if (status >= 400 && status !== 429) problems.push(`external ${url}: HTTP ${status}`)
++  }
++}
++
++console.log(`pages rendered: ${pages.size}; internal links checked: ${internalChecked}; external links checked: ${externalChecked}${SKIP_EXTERNAL ? ' (skipped)' : ''}`)
++if (problems.length) {
++  console.log(`${problems.length} problem(s):`)
++  for (const p of problems) console.log('  ' + p)
++  process.exit(1)
++}
++console.log('no broken links')
+diff --git a/uca-landing/src/docs/data/token-bench.json b/uca-landing/src/docs/data/token-bench.json
+index 92d47da..8628979 100644
+--- a/uca-landing/src/docs/data/token-bench.json
++++ b/uca-landing/src/docs/data/token-bench.json
+@@ -1,9 +1,9 @@
+ {
+   "schemaVersion": 1,
+   "environment": {
+-    "generatedAt": "2026-11-24T22:40:20.642Z",
+-    "skannrCommit": "c5a0edb8eabfbd99b79840d93ec03b5732ed39b7",
+-    "skannrSourceModified": false,
++    "generatedAt": "2026-11-30T11:57:47.444Z",
++    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
++    "skannrSourceModified": true,
+     "node": "v22.21.1",
+     "platform": "win32 x64",
+     "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+@@ -27,22 +27,22 @@
+       "rawChars": 72275,
+       "rawTokens": 18375,
+       "rawSha256": "79c474a9e33972ec",
+-      "skeletonChars": 23737,
+-      "skeletonTokens": 5950,
+-      "reductionPct": 67.61904761904762,
+-      "costSavedUsd": 0.0310625,
++      "skeletonChars": 23204,
++      "skeletonTokens": 5812,
++      "reductionPct": 68.37006802721089,
++      "costSavedUsd": 0.0314075,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          2014.6147999999998,
+-          2038.6602000000003,
+-          1987.9004999999997,
+-          2022.2386999999999,
+-          1989.9806000000008
++          3454.0872999999992,
++          3210.4206000000013,
++          5260.1721,
++          3915.6448999999993,
++          3732.144199999999
+         ],
+-        "medianMs": 2014.6147999999998,
+-        "medianPerFileMs": 111.92304444444443
++        "medianMs": 3732.144199999999,
++        "medianPerFileMs": 207.3413444444444
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -50,27 +50,27 @@
+     {
+       "label": "skannr `src` (medium)",
+       "path": "src",
+-      "files": 48,
+-      "lines": 9144,
+-      "rawChars": 284265,
+-      "rawTokens": 69284,
+-      "rawSha256": "3d5e9e01a291d210",
+-      "skeletonChars": 82572,
+-      "skeletonTokens": 20346,
+-      "reductionPct": 70.63391259165175,
+-      "costSavedUsd": 0.12234500000000001,
++      "files": 50,
++      "lines": 10757,
++      "rawChars": 350781,
++      "rawTokens": 86781,
++      "rawSha256": "9c213dbaa203ed07",
++      "skeletonChars": 100754,
++      "skeletonTokens": 25088,
++      "reductionPct": 71.09044606538298,
++      "costSavedUsd": 0.1542325,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          5546.862400000002,
+-          5601.2664,
+-          5520.8874,
+-          5605.463099999994,
+-          5715.113900000004
++          12565.735400000005,
++          18975.980599999995,
++          11685.233500000002,
++          15775.247300000003,
++          13203.731100000005
+         ],
+-        "medianMs": 5601.2664,
+-        "medianPerFileMs": 116.69305000000001
++        "medianMs": 13203.731100000005,
++        "medianPerFileMs": 264.0746220000001
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -83,22 +83,22 @@
+       "rawChars": 526924,
+       "rawTokens": 127823,
+       "rawSha256": "fb7fe482553fb130",
+-      "skeletonChars": 205008,
+-      "skeletonTokens": 50879,
+-      "reductionPct": 60.195739420917995,
+-      "costSavedUsd": 0.19236,
++      "skeletonChars": 198307,
++      "skeletonTokens": 49298,
++      "reductionPct": 61.43260602551967,
++      "costSavedUsd": 0.1963125,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          9987.561599999994,
+-          10320.9326,
+-          10161.386700000003,
+-          10534.678800000009,
+-          10220.843999999997
++          39687.239,
++          24823.237400000013,
++          18423.9455,
++          19627.946999999986,
++          18213.63459999999
+         ],
+-        "medianMs": 10220.843999999997,
+-        "medianPerFileMs": 92.91676363636361
++        "medianMs": 19627.946999999986,
++        "medianPerFileMs": 178.43588181818168
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+diff --git a/uca-landing/src/docs/examples/ttl-cache.skeleton.txt b/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
+index f7752dd..59e1519 100644
+--- a/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
++++ b/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
+@@ -39,7 +39,7 @@ export type Clock = () => number;
+ 
+ /** Load key=value lines from a file into a cache. */
+ // src/ttl-cache.ts:38-48
+-export function loadFromFile(path: string, cache: import("<project>/src/ttl-cache").TtlCache, now: number): number {
++export function loadFromFile(path: string, cache: TtlCache, now: number): number {
+   /* trimmed */
+ }
+ 
+diff --git a/uca-landing/src/docs/pages/AgentWorkflows.jsx b/uca-landing/src/docs/pages/AgentWorkflows.jsx
+index 6dd6833..555a35e 100644
+--- a/uca-landing/src/docs/pages/AgentWorkflows.jsx
++++ b/uca-landing/src/docs/pages/AgentWorkflows.jsx
+@@ -43,10 +43,12 @@ export default function AgentWorkflows() {
+           <strong><C>root</C> must be an absolute path.</strong> The tool descriptions say so and there is no default.
+         </p>
+         <p>
+-          <strong>The result carries local paths.</strong> The tool descriptions make no savings claim (see the{' '}
+-          <a href="/docs/benchmarks">benchmarks</a> for measured figures). Results include file paths and, in some type
+-          annotations, the absolute path of your machine (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>); the agent
+-          and its model provider receive both.
++          <strong>The result carries file paths.</strong> The tool descriptions make no savings claim (see the{' '}
++          <a href="/docs/benchmarks">benchmarks</a> for measured figures). Each file&apos;s path is relative to the
++          project, but <C>scan_codebase</C> also returns the project&apos;s absolute <C>root</C>, which is the path you passed
++          in. The agent and its model provider receive both. Since the fix for{' '}
++          <a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>, type annotations in skeletons no longer
++          contain the absolute path of your machine.
+         </p>
+       </Callout>
+ 
+diff --git a/uca-landing/src/docs/pages/Api.jsx b/uca-landing/src/docs/pages/Api.jsx
+index 5599355..0738be5 100644
+--- a/uca-landing/src/docs/pages/Api.jsx
++++ b/uca-landing/src/docs/pages/Api.jsx
+@@ -154,8 +154,9 @@ function countTokens(text: string): number`}
+       <p>
+         <C>buildSkeletonForFile</C> never throws. If the file cannot be read it returns a skeleton that is the comment{' '}
+         <C>/* Failed to parse file: ENOENT: no such file or directory, ... */</C>. <C>rootDir</C> is optional. The header
+-        reads <C>/* Skeleton of a.ts */</C> either way. Types inferred from imports can still print your absolute path
+-        inside <C>import(&quot;...&quot;)</C> (<a href={ISSUE + '28'}>#28</a>), so check a skeleton before you publish it.
++        reads <C>/* Skeleton of a.ts */</C> either way. Types are printed as the source names them, without the{' '}
++        <C>import(&quot;&lt;absolute path&gt;&quot;)</C> wrapper older versions added (<a href={ISSUE + '28'}>#28</a>), so the
++        skeleton does not depend on where the project is checked out.
+       </p>
+       <p>
+         <C>countTokens</C> is a heuristic, not a model tokenizer. It splits on whitespace and punctuation and counts the
+diff --git a/uca-landing/src/docs/pages/AstSkeletonCompression.jsx b/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
+index 87ed3bb..a95c2f7 100644
+--- a/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
++++ b/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
+@@ -48,7 +48,7 @@ export default function AstSkeletonCompression() {
+ 
+       <h2>How much it saves, honestly</h2>
+       <p>
+-        For the file above, the displayed source is 344 tokens and the displayed skeleton is 294, which is 14.5% smaller
++        For the file above, the displayed source is 344 tokens and the displayed skeleton is 285, which is 17.2% smaller
+         (<C>o200k_base</C>, counted on exactly the text shown). A short file with short bodies saves little because the
+         skeleton adds a header and a comment per declaration. The saving grows when functions are long.
+       </p>
+@@ -57,7 +57,7 @@ export default function AstSkeletonCompression() {
+         in one ranking test they were 4.3% <em>larger</em>. See <a href="/docs/benchmarks">Token &amp; Latency Benchmarks</a>.
+       </p>
+ 
+-      <Callout tone="warn" title="Four defects you can see in the skeleton above">
++      <Callout tone="warn" title="Three defects you can see in the skeleton above">
+         <p>
+           <strong>A named type became <C>any</C>.</strong> The source says{' '}
+           <C>private entries = new Map&lt;string, CacheEntry&gt;()</C>. The skeleton says <C>private entries: any</C>. Types
+@@ -69,12 +69,6 @@ export default function AstSkeletonCompression() {
+           <C>string</C> in the skeleton. An agent reading only the skeleton would believe <C>get</C> never returns nothing
+           (<a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
+         </p>
+-        <p>
+-          <strong>Your local path appears in the type of <C>cache</C>.</strong> It is printed as{' '}
+-          <C>import(&quot;&lt;project&gt;/src/ttl-cache&quot;).TtlCache</C>, where <C>&lt;project&gt;</C> stands in for the
+-          real absolute path on your machine. That path goes to whatever receives the skeleton, and it makes the skeleton
+-          longer the deeper your project sits (<a href="https://github.com/7vignesh/skannr/issues/28">issue #28</a>).
+-        </p>
+         <p>
+           <strong>The logic of <C>loadFromFile</C> is gone,</strong> as intended. You can see that it takes a path, a cache
+           and a time and returns a number, but not that it skips lines without an <C>=</C>. If the answer to your question
+diff --git a/uca-landing/src/docs/pages/Benchmarks.jsx b/uca-landing/src/docs/pages/Benchmarks.jsx
+index f2c9b19..07d64c4 100644
+--- a/uca-landing/src/docs/pages/Benchmarks.jsx
++++ b/uca-landing/src/docs/pages/Benchmarks.jsx
+@@ -88,8 +88,9 @@ export default function Benchmarks() {
+         </p>
+       </Callout>
+       <p>
+-        Skeleton size also depends on where the project is checked out, because absolute paths leak into some types (
+-        <a href={ISSUE + '28'}>#28</a>). The <C>src</C> row would differ slightly in another directory.
++        Skeleton size does not depend on where the project is checked out. Before the fix for{' '}
++        <a href={ISSUE + '28'}>#28</a>, absolute paths leaked into some types, and the same files gave a larger skeleton
++        in a deeper directory. That fix alone made the tRPC skeletons 3.1% smaller (50,879 to 49,298 tokens).
+       </p>
+ 
+       <h2>Ranking benchmark: skannr benchmark</h2>
+diff --git a/uca-landing/src/docs/pages/Limitations.jsx b/uca-landing/src/docs/pages/Limitations.jsx
+index 93c01b0..7ec02cd 100644
+--- a/uca-landing/src/docs/pages/Limitations.jsx
++++ b/uca-landing/src/docs/pages/Limitations.jsx
+@@ -49,7 +49,8 @@ export default function Limitations() {
+       <p>
+         The same scenario was run again on that commit to see why. The totals differ slightly from the published
+         run ({int(totalRaw)} raw and {int(totalSkel)} skeleton tokens, instead of {int(driver.topFilesSkeletonTokens)}),
+-        because skeleton size depends on the path of the checkout (<a href={ISSUE + '28'}>#28</a>). The breakdown by file:
++        because at the time skeleton size depended on the path of the checkout (<a href={ISSUE + '28'}>#28</a>, fixed
++        since). The breakdown by file:
+       </p>
+       <Table
+         head={['File', 'Raw tokens', 'Skeleton tokens']}
+@@ -64,8 +65,8 @@ export default function Limitations() {
+         </li>
+         <li>
+           <strong>What the skeleton added to that file:</strong> {int(b.importPathWrappers)} <C>import(&quot;...&quot;)</C>{' '}
+-          wrappers around type names, which carry your local absolute path ({int(b.importPathWrapperTokens)} tokens,{' '}
+-          <a href={ISSUE + '28'}>#28</a>), and {int(b.lineRangeComments)} line-range comments ({int(b.lineRangeCommentTokens)}{' '}
++          wrappers around type names, which carried your local absolute path ({int(b.importPathWrapperTokens)} tokens,{' '}
++          <a href={ISSUE + '28'}>#28</a>; these are no longer printed), and {int(b.lineRangeComments)} line-range comments ({int(b.lineRangeCommentTokens)}{' '}
+           tokens). Without both, the skeleton would be {int(b.skeletonWithoutBoth)} tokens, below the source&apos;s{' '}
+           {int(b.raw)}.
+         </li>
+@@ -95,11 +96,10 @@ export default function Limitations() {
+           annotations printed without the null.
+         </li>
+         <li>
+-          <strong>Your local path appears in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>). Types declared in
+-          another file print as <C>import(&quot;&lt;absolute path&gt;/src/x&quot;).Name</C>. The path is in the JSON that the
+-          CLI and the MCP tool return, so it reaches any model provider that receives it. It also makes the size of a
+-          skeleton depend on where the project is checked out: the same 48 files gave 21,417 and 22,425 skeleton tokens in
+-          two locations, a 4.7% difference.
++          <strong>Your local path used to appear in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>, fixed). Types
++          declared in the same file printed as <C>import(&quot;&lt;absolute path&gt;/src/x&quot;).Name</C>, and the same 48
++          files gave 21,417 and 22,425 skeleton tokens in two locations. Types are now printed as the source names them,
++          and the skeleton is the same wherever the project is checked out.
+         </li>
+       </ul>
+ 

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "caseId": "cache-stdout",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "cache-hit-console-log",
+      "title": "Cache-hit path writes a diagnostic line to stdout",
+      "severity": "medium",
+      "causalFlaw": "The cached-result return path calls console.log with a \"Cache hit!\" diagnostic before returning the analysis result.",
+      "consequence": "A second identical run emits a human notice on stdout ahead of the JSON or Markdown report, so the output no longer parses and machine consumers break.",
+      "locations": [
+        {
+          "file": "src/index.ts",
+          "lineStart": 93,
+          "lineEnd": 95
+        }
+      ],
+      "changedPaths": [
+        "src/index.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/index.ts",
+          "line": 94,
+          "quote": "console.log(`📦 Cache hit! Using cached analysis result`);"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/index.ts"
+        ],
+        "flawTerms": [
+          "console.log",
+          "cache hit",
+          "cache-hit",
+          "cached",
+          "stdout",
+          "diagnostic"
+        ],
+        "consequenceTerms": [
+          "json",
+          "parse",
+          "--json",
+          "markdown",
+          "machine-readable",
+          "second run",
+          "warm",
+          "corrupt",
+          "output"
+        ]
+      },
+      "fixCommit": "974c4c3388eeba4ac3b708858c1b81f5a74af51e",
+      "regressionReferences": [
+        {
+          "commit": "974c4c3388eeba4ac3b708858c1b81f5a74af51e",
+          "path": "tests/cli-cache-output.test.ts",
+          "testName": "%s emits only its report on cold and cached runs"
+        }
+      ],
+      "fixPatch": "oracle/fixes/cache-stdout--cache-hit-console-log.patch"
+    }
+  ],
+  "clean": null
+}

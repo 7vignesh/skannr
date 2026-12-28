@@ -1,0 +1,567 @@
+diff --git a/README.md b/README.md
+index 81c55fd..0e5b9c7 100644
+--- a/README.md
++++ b/README.md
+@@ -167,6 +167,7 @@ skannr guard
+ skannr guard --fix
+ skannr guard --fix --dry-run
+ skannr guard --pr-mode
++skannr guard --scanners-only --base origin/main   # no model, no API key: scanners only
+ skannr guard --base origin/develop
+ skannr guard --json
+ ```
+@@ -215,7 +216,12 @@ Custom rules (optional):
+ 
+ ### GitHub Action
+ 
+-Run guard on every pull request. Add a repository secret named `GEMINI_API_KEY` (or `OPENAI_API_KEY`), then create `.github/workflows/skannr.yml`:
++Run guard on every pull request. It works in two modes:
++
++- **No API key: scanners only.** The Action runs gitleaks on the pull request's commits and fails the job on a secret. It makes no model call, so there is **no AI review** in this mode, and the job summary and PR comment say so. No secret or key is needed, and it also runs on pull requests from forks.
++- **With a key: AI review plus the scanners.** Add a repository secret named `GEMINI_API_KEY` (or `OPENAI_API_KEY`) and pass it as an input.
++
++Create `.github/workflows/skannr.yml`:
+ 
+ ```yaml
+ name: Skannr Guard
+@@ -255,8 +261,9 @@ The action reviews the diff between the PR base branch and the PR head, writes t
+ Outputs: `status` (`pass`, `fail`, `skipped`, or `error`) and `report-path`.
+ 
+ Behavior to know:
+-- No API key: the action skips the review, adds a notice, and passes. Pull requests from forks do not receive secrets, so they are skipped.
++- No API key: the action runs the scanners only (see above) and says there was no AI review. Pull requests from forks do not receive secrets, so they always run in this mode.
+ - Tool errors (provider outage, bad key) produce a warning and do not fail the job. Only guard violations fail it.
++- You can run the same check locally with `skannr guard --scanners-only --base origin/main`.
+ - With `scanners: true` (the default) the action installs gitleaks, so a secret added in the PR fails the review even if the LLM misses it or the provider is down. If the download or checksum check fails, it warns and guard runs without gitleaks. semgrep and osv-scanner are not installed; add your own install steps before the action to enable them.
+ - The action sends the PR diff to the provider you configure. Do not use `pull_request_target` with this action: it would run on untrusted fork code with your secrets.
+ - `@v0.3.0` pins a release. `@main` tracks the latest code.
+diff --git a/action.yml b/action.yml
+index 050f89f..4def290 100644
+--- a/action.yml
++++ b/action.yml
+@@ -1,5 +1,5 @@
+ name: 'Skannr Guard'
+-description: 'Review pull request changes against your rules with skannr guard'
++description: 'Scan pull requests for secrets with no API key. Add a Gemini or OpenAI key for an AI review against your rules.'
+ author: '7vignesh'
+ branding:
+   icon: 'shield'
+@@ -65,18 +65,15 @@ runs:
+           echo "present=true" >> "$GITHUB_OUTPUT"
+         else
+           echo "present=false" >> "$GITHUB_OUTPUT"
+-          echo "::notice title=Skannr Guard skipped::No provider configured. Set the gemini-api-key or openai-api-key input from a repository secret. Pull requests from forks do not receive secrets."
+-          echo "Skannr Guard skipped: no provider configured (no gemini-api-key or openai-api-key)." >> "$GITHUB_STEP_SUMMARY"
++          echo "::notice title=Skannr Guard::No API key set, so this run is the scanners only. There is no AI review. Set gemini-api-key or openai-api-key from a repository secret to add one. Pull requests from forks do not receive secrets."
+         fi
+ 
+     - name: Set up Node
+-      if: steps.key.outputs.present == 'true'
+       uses: actions/setup-node@v7
+       with:
+         node-version: '22'
+ 
+     - name: Build skannr
+-      if: steps.key.outputs.present == 'true'
+       shell: bash
+       working-directory: ${{ github.action_path }}
+       run: |
+@@ -84,7 +81,7 @@ runs:
+         npm run build
+ 
+     - name: Install gitleaks
+-      if: steps.key.outputs.present == 'true' && inputs.scanners == 'true'
++      if: inputs.scanners == 'true'
+       shell: bash
+       env:
+         GITLEAKS_VERSION: '8.30.1'
+@@ -123,13 +120,14 @@ runs:
+         FAIL_ON_VIOLATIONS: ${{ inputs.fail-on-violations }}
+         SKANNR_DIR: ${{ github.action_path }}
+       run: |
++        # With no key there is no model to call: run the scanners only. The model
++        # settings are not exported at all in that mode.
++        MODE_FLAG=""
+         if [ "$KEY_PRESENT" != "true" ]; then
+-          echo "status=skipped" >> "$GITHUB_OUTPUT"
+-          exit 0
+-        fi
+-
++          MODE_FLAG="--scanners-only"
++          unset GEMINI_API_KEY OPENAI_API_KEY OPENAI_BASE_URL SKANNR_GUARD_MODEL
+         # Pick the provider explicitly so guard does not probe for local CLIs.
+-        if [ -n "$GEMINI_API_KEY" ]; then
++        elif [ -n "$GEMINI_API_KEY" ]; then
+           export SKANNR_GUARD_PROVIDER=gemini
+           unset OPENAI_API_KEY
+         else
+@@ -138,7 +136,7 @@ runs:
+           # cannot redirect the API key to another host.
+           export OPENAI_BASE_URL="${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+         fi
+-        [ -n "$SKANNR_GUARD_MODEL" ] || unset SKANNR_GUARD_MODEL
++        [ -n "${SKANNR_GUARD_MODEL:-}" ] || unset SKANNR_GUARD_MODEL
+ 
+         BASE="${INPUT_BASE:-$PR_BASE}"
+         if [ -z "$BASE" ]; then
+@@ -158,7 +156,7 @@ runs:
+ 
+         REPORT="$RUNNER_TEMP/skannr-guard-report.json"
+         set +e
+-        node "$SKANNR_DIR/dist/cli.js" guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" --json > "$REPORT"
++        node "$SKANNR_DIR/dist/cli.js" guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" $MODE_FLAG --json > "$REPORT"
+         CODE=$?
+         set -e
+ 
+diff --git a/src/action-summary.ts b/src/action-summary.ts
+index 6c18d6a..7fc5312 100644
+--- a/src/action-summary.ts
++++ b/src/action-summary.ts
+@@ -34,6 +34,8 @@ export interface GuardReport {
+   symbolsReviewed: number;
+   rulesUsed: number;
+   durationMs: number;
++  /** Absent in reports written before scanners-only existed: treated as an LLM review. */
++  reviewMode?: 'llm' | 'scanners-only';
+ }
+ 
+ /**
+@@ -56,12 +58,20 @@ function truncate(value: string, max: number): string {
+ 
+ /** Render a guard report as markdown. */
+ export function formatGuardMarkdown(report: GuardReport): string {
+-  const lines: string[] = [
+-    COMMENT_MARKER,
+-    `### Skannr Guard: ${report.status.toUpperCase()}`,
+-    '',
+-    `${escapeCell(report.summary)} Reviewed ${report.symbolsReviewed} symbol(s) against ${report.rulesUsed} rule(s) in ${report.durationMs}ms.`,
+-  ];
++  const scannersOnly = report.reviewMode === 'scanners-only';
++  const lines: string[] = scannersOnly
++    ? [
++        COMMENT_MARKER,
++        `### Skannr Guard (scanners only): ${report.status.toUpperCase()}`,
++        '',
++        `**No AI review ran.** This check is the deterministic scanners only. ${escapeCell(report.summary)}`,
++      ]
++    : [
++        COMMENT_MARKER,
++        `### Skannr Guard: ${report.status.toUpperCase()}`,
++        '',
++        `${escapeCell(report.summary)} Reviewed ${report.symbolsReviewed} symbol(s) against ${report.rulesUsed} rule(s) in ${report.durationMs}ms.`,
++      ];
+ 
+   if (report.violations.length > 0) {
+     lines.push('', '| Severity | Location | Rule | Confidence | Message |', '|---|---|---|---|---|');
+diff --git a/src/cli.ts b/src/cli.ts
+index 8a81e30..a26cc57 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -734,6 +734,7 @@ const guardCommand = program
+   .option('--base <ref>', 'base ref for the PR diff (implies --pr-mode, default: origin/main)')
+   .option('--diff-only', 'skip cross-file context (faster, cheaper)')
+   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
++  .option('--scanners-only', 'run only the scanners: no model call, no API key (not an AI review)')
+   .option('--json', 'output as JSON')
+   .action(async (cmdOpts: {
+     root: string;
+@@ -743,6 +744,7 @@ const guardCommand = program
+     base?: string;
+     diffOnly?: boolean;
+     scanners?: boolean;
++    scannersOnly?: boolean;
+     json?: boolean;
+   }) => {
+     try {
+@@ -755,6 +757,7 @@ const guardCommand = program
+         base: cmdOpts.base,
+         diffOnly: cmdOpts.diffOnly,
+         noScanners: cmdOpts.scanners === false,
++        scannersOnly: cmdOpts.scannersOnly,
+         json: cmdOpts.json,
+       });
+ 
+diff --git a/src/guard/index.ts b/src/guard/index.ts
+index 29fa78d..7a68e37 100644
+--- a/src/guard/index.ts
++++ b/src/guard/index.ts
+@@ -20,6 +20,8 @@ export interface GuardCliOptions {
+   diffOnly?: boolean;
+   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
+   noScanners?: boolean;
++  /** Run only the scanners: no model call, no API key. */
++  scannersOnly?: boolean;
+   json?: boolean;
+ }
+ 
+@@ -28,7 +30,7 @@ export interface GuardCliOptions {
+  * Exit codes: 0 = pass, 1 = fail (violations), 2 = tool error.
+  */
+ export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {
+-  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false } = options;
++  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false, scannersOnly = false } = options;
+   const absoluteRoot = path.resolve(root);
+ 
+   // Get PR diff if in --pr-mode
+@@ -70,6 +72,7 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
+     baseRef,
+     diffOnly,
+     noScanners,
++    scannersOnly,
+   });
+ 
+   // Handle --fix
+@@ -102,7 +105,11 @@ export function formatGuardText(result: GuardResult): string {
+   lines.push('');
+   lines.push(`  Status: ${response.status.toUpperCase()}`);
+   lines.push(`  ${response.summary}`);
+-  lines.push(`  Reviewed ${result.symbolsReviewed} symbol(s) against ${result.rulesUsed.length} rule(s) in ${result.durationMs}ms`);
++  if (result.reviewMode === 'scanners-only') {
++    lines.push(`  Scanners only: no AI review ran (${result.durationMs}ms)`);
++  } else {
++    lines.push(`  Reviewed ${result.symbolsReviewed} symbol(s) against ${result.rulesUsed.length} rule(s) in ${result.durationMs}ms`);
++  }
+   if (result.scanners) {
+     const { ran, skipped } = result.scanners;
+     lines.push(`  Scanners run: ${ran.length > 0 ? ran.join(', ') : 'none'}`);
+@@ -146,6 +153,7 @@ export function formatGuardJson(result: GuardResult): string {
+     summary: result.response.summary,
+     violations: result.response.violations,
+     symbolsReviewed: result.symbolsReviewed,
++    reviewMode: result.reviewMode,
+     rulesUsed: result.rulesUsed.length,
+     durationMs: result.durationMs,
+     ...(result.scanners ? { scanners: result.scanners } : {}),
+diff --git a/src/guard/review-runner.ts b/src/guard/review-runner.ts
+index 9bc09ff..f529503 100644
+--- a/src/guard/review-runner.ts
++++ b/src/guard/review-runner.ts
+@@ -25,6 +25,8 @@ export interface RunOptions {
+   baseRef?: string;
+   /** Skip the deterministic scanners (gitleaks, semgrep, osv-scanner). */
+   noScanners?: boolean;
++  /** Run only the scanners: no provider is resolved and no model is called. */
++  scannersOnly?: boolean;
+ }
+ 
+ /** Same threshold the LLM findings have always used: a confident high/critical finding fails the review. */
+@@ -37,14 +39,18 @@ function isBlocking(v: Violation): boolean {
+  * Returns a GuardResult with violations, or throws with exit code 2 errors.
+  */
+ export async function runGuardReview(options: RunOptions): Promise<GuardResult> {
+-  const { root, diffContent, baseRef, diffOnly = false, noScanners = false } = options;
++  const { root, diffContent, baseRef, diffOnly = false, noScanners = false, scannersOnly = false } = options;
+   const started = Date.now();
+ 
++  if (scannersOnly && noScanners) {
++    throw new Error('--scanners-only and --no-scanners together: nothing would run.');
++  }
++
+   // 1. Load rules
+   const rules = loadRules(root);
+ 
+-  // 2. Load provider config
+-  const config = loadGuardConfig(root);
++  // 2. Load provider config. Scanners-only never needs a provider or a key.
++  const config = scannersOnly ? undefined : loadGuardConfig(root);
+ 
+   // 2b. Deterministic scanners. They run before the symbol check so a secret in a
+   //     file with no parsed symbols (.env, a lockfile) is still scanned, and they
+@@ -54,6 +60,25 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult>
+     : runScanners({ root, mode: diffContent ? 'range' : 'staged', diffText: diffContent, baseRef });
+   const scannerViolations = scan?.violations ?? [];
+ 
++  if (scannersOnly) {
++    const ran = scan?.report.ran ?? [];
++    const ranText = ran.length > 0 ? `Scanners run: ${ran.join(', ')}.` : 'No scanner could run.';
++    return {
++      response: {
++        violations: scannerViolations,
++        status: scannerViolations.some(isBlocking) ? 'fail' : 'pass',
++        summary: scannerViolations.length > 0
++          ? `Scanners only, no AI review. ${scannerViolations.length} violation(s) found. ${ranText}`
++          : `Scanners only, no AI review. No scanner findings. ${ranText}`,
++      },
++      rulesUsed: rules,
++      symbolsReviewed: 0,
++      durationMs: Date.now() - started,
++      scanners: scan?.report,
++      reviewMode: 'scanners-only',
++    };
++  }
++
+   // 3. Build symbol-level diffs
+   let units: SymbolDiffUnit[];
+   if (diffContent) {
+@@ -75,6 +100,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult>
+       symbolsReviewed: 0,
+       durationMs: Date.now() - started,
+       scanners: scan?.report,
++      reviewMode: 'llm',
+     };
+   }
+ 
+@@ -93,7 +119,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult>
+     for (let i = 0; i < batches.length; i += CONCURRENCY) {
+       const chunk = batches.slice(i, i + CONCURRENCY);
+       const results = await Promise.all(
+-        chunk.map((batch) => runLlmReview(config, rules, batch)),
++        chunk.map((batch) => runLlmReview(config!, rules, batch)),
+       );
+       for (const result of results) {
+         allViolations.push(...result.violations);
+@@ -115,6 +141,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult>
+       symbolsReviewed: units.length,
+       durationMs: Date.now() - started,
+       scanners: scan?.report,
++      reviewMode: 'llm',
+     };
+   }
+ 
+@@ -143,6 +170,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult>
+     symbolsReviewed: units.length,
+     durationMs: Date.now() - started,
+     scanners: scan?.report,
++    reviewMode: 'llm',
+   };
+ }
+ 
+diff --git a/src/guard/types.ts b/src/guard/types.ts
+index 1a2197b..bdee3f8 100644
+--- a/src/guard/types.ts
++++ b/src/guard/types.ts
+@@ -70,6 +70,8 @@ export interface GuardResult {
+   durationMs: number;
+   /** Present when scanners were attempted for this review. */
+   scanners?: ScannerReport;
++  /** `llm` when a model reviewed the change; `scanners-only` when only the deterministic scanners ran. */
++  reviewMode: 'llm' | 'scanners-only';
+ }
+ 
+ /** Guard configuration (provider, model, etc.). */
+diff --git a/tests/action.test.ts b/tests/action.test.ts
+index 621b231..18c9c10 100644
+--- a/tests/action.test.ts
++++ b/tests/action.test.ts
+@@ -81,6 +81,38 @@ describe('formatGuardMarkdown', () => {
+   });
+ });
+ 
++describe('formatGuardMarkdown, scanners-only (#97)', () => {
++  const only = (overrides: Partial<GuardReport> = {}): GuardReport =>
++    report({
++      reviewMode: 'scanners-only',
++      status: 'pass',
++      violations: [],
++      summary: 'Scanners only, no AI review. No scanner findings. Scanners run: gitleaks.',
++      symbolsReviewed: 0,
++      ...overrides,
++    });
++
++  it('leads with "no AI review ran" and does not claim symbols were reviewed', () => {
++    const md = formatGuardMarkdown(only());
++    expect(md).toContain('Skannr Guard (scanners only): PASS');
++    expect(md).toContain('No AI review ran');
++    expect(md).not.toMatch(/vulnerable dependenc/i); // only say what actually ran
++    expect(md).not.toContain('Reviewed 0 symbol(s)');
++    expect(md.startsWith(COMMENT_MARKER)).toBe(true);
++  });
++
++  it('still lists scanner findings', () => {
++    const md = formatGuardMarkdown(only({ status: 'fail', violations: report().violations }));
++    expect(md).toContain('Skannr Guard (scanners only): FAIL');
++    expect(md).toContain('| critical | src/config.ts:3 |');
++  });
++
++  it('a normal report is unchanged', () => {
++    expect(formatGuardMarkdown(report())).toContain('Skannr Guard: FAIL');
++    expect(formatGuardMarkdown(report())).not.toContain('scanners only');
++  });
++});
++
+ describe('runGuard --base', () => {
+   afterEach(() => mockedReview.mockReset());
+ 
+@@ -109,6 +141,7 @@ describe('runGuard --base', () => {
+         rulesUsed: [],
+         symbolsReviewed: 0,
+         durationMs: 1,
++        reviewMode: 'llm',
+       });
+ 
+       const { exitCode } = await runGuard({ root: repo, base: 'main' });
+@@ -162,10 +195,10 @@ describe('action.yml', () => {
+       expect(text.replace(/\r\n/g, '\n')).toMatch(/^ {2}scanners:\n {4}description: .*\n {4}required: false\n {4}default: 'true'$/m);
+     });
+ 
+-    it('installs gitleaks only when scanners is true and a key is present', () => {
++    it('installs gitleaks when scanners is true, with or without a key', () => {
+       const step = stepBody('Install gitleaks');
+-      expect(step).toContain("steps.key.outputs.present == 'true'");
+       expect(step).toContain("inputs.scanners == 'true'");
++      expect(step).not.toContain('steps.key.outputs.present');
+     });
+ 
+     it('pins an exact release and verifies the sha256 before extracting', () => {
+@@ -191,6 +224,40 @@ describe('action.yml', () => {
+     });
+   });
+ 
++  describe('no API key (#97)', () => {
++    function stepBody(name: string): string {
++      const i = text.indexOf(`- name: ${name}`);
++      expect(i).toBeGreaterThan(-1);
++      const rest = text.slice(i + 1);
++      const next = rest.search(/\n {4}- name: /);
++      return rest.slice(0, next === -1 ? undefined : next);
++    }
++
++    it('sets up Node and builds skannr whether or not a key is present', () => {
++      for (const name of ['Set up Node', 'Build skannr']) {
++        expect(stepBody(name)).not.toContain('steps.key.outputs.present');
++      }
++    });
++
++    it('with no key it runs guard --scanners-only instead of skipping', () => {
++      const run = stepBody('Run skannr guard');
++      expect(run).toContain('--scanners-only');
++      expect(run).not.toMatch(/status=skipped/);
++      // the model-only environment must not be exported in that mode
++      expect(run).toMatch(/KEY_PRESENT.*!= *"?true"?/);
++    });
++
++    it('passes --scanners-only only when there is no key', () => {
++      const run = stepBody('Run skannr guard');
++      expect(run).toMatch(/MODE_FLAG=.*--scanners-only/);
++      expect(run).toContain('guard --root "$GITHUB_WORKSPACE" --base "origin/${BASE}" $MODE_FLAG --json');
++    });
++
++    it('says in the no-key notice that it is a scan, not an AI review', () => {
++      expect(stepBody('Check for an API key')).toMatch(/no AI review/i);
++    });
++  });
++
+   it('never interpolates ${{ }} expressions inside run scripts', () => {
+     const blocks = runBlocks(text);
+     expect(blocks.length).toBeGreaterThanOrEqual(4);
+diff --git a/tests/demo.test.ts b/tests/demo.test.ts
+index b02fe6a..e6ad335 100644
+--- a/tests/demo.test.ts
++++ b/tests/demo.test.ts
+@@ -104,6 +104,7 @@ describe('runDemo', () => {
+         summary: '1 violation(s) found across 1 symbol(s).',
+       },
+       rulesUsed: [],
++      reviewMode: 'llm',
+       symbolsReviewed: 1,
+       durationMs: 5,
+     });
+diff --git a/tests/guard-cli.test.ts b/tests/guard-cli.test.ts
+index 747739e..c519652 100644
+--- a/tests/guard-cli.test.ts
++++ b/tests/guard-cli.test.ts
+@@ -41,4 +41,11 @@ describe('skannr guard options', () => {
+     expect(r.status).toBe(1);
+     expect(r.stderr).toContain("unknown option '--no-cache'");
+   });
++
++  it('lists --scanners-only and rejects it together with --no-scanners (#97)', () => {
++    expect(runCli(['guard', '--help'], dir).stdout).toContain('--scanners-only');
++    const r = runCli(['guard', '--scanners-only', '--no-scanners'], dir);
++    expect(r.status).toBe(2);
++    expect(r.stderr).toMatch(/nothing would run/i);
++  });
+ });
+diff --git a/tests/runner-scanners.test.ts b/tests/runner-scanners.test.ts
+index 0f26ba7..818f131 100644
+--- a/tests/runner-scanners.test.ts
++++ b/tests/runner-scanners.test.ts
+@@ -214,6 +214,7 @@ describe('output formatting', () => {
+     rulesUsed: [],
+     symbolsReviewed: 0,
+     durationMs: 5,
++    reviewMode: 'llm' as const,
+   };
+ 
+   it('prints which scanners ran and which were skipped, and omits an empty Symbol line', () => {
+@@ -227,9 +228,80 @@ describe('output formatting', () => {
+     expect(text).not.toContain('Symbol:');
+   });
+ 
++  it('says no AI review ran, and records reviewMode, for a scanners-only result', () => {
++    const result = { ...base, reviewMode: 'scanners-only' as const, scanners: { ran: ['gitleaks'], skipped: [] } };
++    expect(formatGuardText(result)).toContain('Scanners only: no AI review ran');
++    expect(formatGuardText(result)).not.toContain('Reviewed 0 symbol(s)');
++    expect(JSON.parse(formatGuardJson(result)).reviewMode).toBe('scanners-only');
++  });
++
+   it('includes the scanner report and violation source in JSON', () => {
+     const json = JSON.parse(formatGuardJson({ ...base, scanners: { ran: ['gitleaks'], skipped: [] } }));
+     expect(json.scanners).toEqual({ ran: ['gitleaks'], skipped: [] });
+     expect(json.violations[0].source).toBe('gitleaks');
+   });
++
++  describe('scannersOnly (#97)', () => {
++    it('makes no provider call and returns the scanner findings', async () => {
++      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
++      try {
++        mockedScan.mockReturnValue({ violations: [secret], report: { ran: ['gitleaks'], skipped: [] } });
++        const result = await runGuardReview({ root: repo, scannersOnly: true });
++        expect(mockedLlm).not.toHaveBeenCalled();
++        expect(result.response.violations).toHaveLength(1);
++        expect(result.response.status).toBe('fail');
++        expect(result.reviewMode).toBe('scanners-only');
++      } finally {
++        fs.rmSync(repo, { recursive: true, force: true });
++      }
++    });
++
++    it('passes, and says so, when the scanners find nothing', async () => {
++      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
++      try {
++        mockedScan.mockReturnValue({ violations: [], report: { ran: ['gitleaks'], skipped: [] } });
++        const result = await runGuardReview({ root: repo, scannersOnly: true });
++        expect(mockedLlm).not.toHaveBeenCalled();
++        expect(result.response.status).toBe('pass');
++        expect(result.response.summary).toMatch(/no ai review/i);
++        expect(result.response.summary).toContain('gitleaks');
++      } finally {
++        fs.rmSync(repo, { recursive: true, force: true });
++      }
++    });
++
++    it('does not read provider config or keys', async () => {
++      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
++      const loadConfig = jest.spyOn(require('../src/guard/rules-loader'), 'loadGuardConfig');
++      try {
++        mockedScan.mockReturnValue({ violations: [], report: { ran: [], skipped: [] } });
++        await runGuardReview({ root: repo, scannersOnly: true });
++        expect(loadConfig).not.toHaveBeenCalled();
++      } finally {
++        loadConfig.mockRestore();
++        fs.rmSync(repo, { recursive: true, force: true });
++      }
++    });
++
++    it('refuses to run when scanners are also disabled', async () => {
++      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
++      try {
++        await expect(runGuardReview({ root: repo, scannersOnly: true, noScanners: true })).rejects.toThrow(/nothing would run/i);
++      } finally {
++        fs.rmSync(repo, { recursive: true, force: true });
++      }
++    });
++
++    it('a normal review reports reviewMode "llm"', async () => {
++      const repo = buildRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_NEW });
++      try {
++        mockedScan.mockReturnValue({ violations: [], report: { ran: [], skipped: [] } });
++        mockedLlm.mockResolvedValue({ violations: [], status: 'pass', summary: 's' });
++        const result = await runGuardReview({ root: repo });
++        expect(result.reviewMode).toBe('llm');
++      } finally {
++        fs.rmSync(repo, { recursive: true, force: true });
++      }
++    });
++  });
+ });

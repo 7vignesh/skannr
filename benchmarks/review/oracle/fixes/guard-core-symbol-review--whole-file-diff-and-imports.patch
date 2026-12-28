@@ -1,0 +1,372 @@
+diff --git a/src/guard/call-context.ts b/src/guard/call-context.ts
+index e1eea2c..ed59d6a 100644
+--- a/src/guard/call-context.ts
++++ b/src/guard/call-context.ts
+@@ -10,13 +10,14 @@ import { analyzeDependencyGraph } from '../ranker-enhanced';
+ import { getAdapter } from '../languages/registry';
+ import { buildReverseGraph } from '../blast-radius';
+ import { loadConfig } from '../config';
++import { symbolRangeByName } from './symbol-diff';
+ import type { SymbolDiffUnit } from './types';
+ 
+ /**
+  * Enrich symbol diff units with caller and callee context.
+  * Uses the project's dependency graph to find:
+  * - callers: files that import the changed file (reverse deps)
+- * - callees: files that the changed file imports (forward deps)
++ * - callees: the modules that the changed symbol itself uses (via the file's imports)
+  */
+ export function enrichWithCallContext(
+   units: SymbolDiffUnit[],
+@@ -57,20 +58,12 @@ export function enrichWithCallContext(
+       }
+     }
+ 
+-    // Find callees (files this file imports)
+-    const callees: string[] = [];
+-    const normalizedFileRel = fileRel.split(path.sep).join('/');
+-    for (const [key, imports] of forwardGraph.entries()) {
+-      const normalizedKey = key.split(path.sep).join('/');
+-      if (normalizedKey === normalizedFileRel) {
+-        callees.push(...imports);
+-        break;
+-      }
+-    }
++    // Callees: the modules this symbol's own text uses, not every import of the file.
++    const callees = symbolCallees(unit, root);
+ 
+     // Format as "file:symbol" where possible
+     unit.callers = [...new Set(callers)].slice(0, 10).map((c) => formatCallerRef(c, root));
+-    unit.callees = [...new Set(callees)].slice(0, 10);
++    unit.callees = callees.slice(0, 10);
+   }
+ 
+   return units;
+@@ -99,3 +92,57 @@ function formatCallerRef(callerFile: string, root: string): string {
+   }
+   return callerFile;
+ }
++
++/**
++ * Names bound by each import of a file, mapped to the module they come from.
++ * `import fs from 'fs'`, `import * as fs` and `import { a as b }` bind `fs`/`b`;
++ * `from x import y` (Python) binds `y`. Relative modules are resolved against the file.
++ */
++function importBindings(content: string, fileRel: string): Map<string, string> {
++  const bindings = new Map<string, string>();
++  const resolve = (mod: string): string =>
++    mod.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(fileRel), mod)) : mod;
++
++  const esm = /import\s+(?:type\s+)?([^;'"]+?)\s+from\s+['"]([^'"]+)['"]/g;
++  let m: RegExpExecArray | null;
++  while ((m = esm.exec(content)) !== null) {
++    const mod = resolve(m[2]);
++    const clause = m[1];
++    const named = clause.match(/\{([^}]*)\}/);
++    if (named) {
++      for (const part of named[1].split(',')) {
++        const local = part.trim().split(/\s+as\s+/).pop()?.replace(/^type\s+/, '').trim();
++        if (local) bindings.set(local, mod);
++      }
++    }
++    const ns = clause.match(/\*\s+as\s+([A-Za-z_$][\w$]*)/);
++    if (ns) bindings.set(ns[1], mod);
++    const def = clause.replace(/\{[^}]*\}/, '').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, '').replace(/,/g, ' ').trim();
++    if (def) for (const d of def.split(/\s+/)) if (/^[A-Za-z_$][\w$]*$/.test(d)) bindings.set(d, mod);
++  }
++
++  const py = /^\s*from\s+([A-Za-z0-9_./]+)\s+import\s+([^\n#]+)/gm;
++  while ((m = py.exec(content)) !== null) {
++    for (const part of m[2].replace(/[()]/g, '').split(',')) {
++      const local = part.trim().split(/\s+as\s+/).pop()?.trim();
++      if (local && /^[A-Za-z_]\w*$/.test(local)) bindings.set(local, m[1]);
++    }
++  }
++  return bindings;
++}
++
++/** Modules a changed symbol's text refers to, found by looking for the file's import names inside it. */
++function symbolCallees(unit: SymbolDiffUnit, root: string): string[] {
++  const abs = path.join(root, unit.file);
++  const content = readFileContent(abs);
++  if (!content) return [];
++  const range = symbolRangeByName(getAdapter(abs).extractSymbols(content), unit.symbol);
++  if (!range) return [];
++  const lines = content.split(/\r?\n/);
++  const text = lines.slice(range[0] - 1, range[1]).join('\n');
++  const used = new Set<string>();
++  for (const [name, mod] of importBindings(content, unit.file.split(path.sep).join('/'))) {
++    if (new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(text)) used.add(mod);
++  }
++  return [...used];
++}
+diff --git a/src/guard/symbol-diff.ts b/src/guard/symbol-diff.ts
+index a25574c..1ff62b1 100644
+--- a/src/guard/symbol-diff.ts
++++ b/src/guard/symbol-diff.ts
+@@ -9,7 +9,7 @@ import * as fs from 'fs';
+ import { execSync } from 'child_process';
+ import { getAdapter } from '../languages/registry';
+ import { readFileContent } from '../scanner';
+-import type { Symbol } from '../languages/LanguageAdapter';
++import type { Symbol, CodeSymbol } from '../languages/LanguageAdapter';
+ import type { SymbolDiffUnit } from './types';
+ 
+ /** Get the list of staged files (paths relative to root). */
+@@ -75,6 +75,99 @@ function extractChangedLines(diff: string): Set<number> {
+   return lines;
+ }
+ 
++/** A symbol's estimated line span in the new file: it runs until the next symbol starts. */
++function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
++  // Synthetic `export` markers all sit at line 1 and carry no real range.
++  const real = allSymbols.filter((s) => s.kind !== 'export').sort((a, b) => a.line - b.line);
++  return real.map((sym, i) => ({
++    sym,
++    start: sym.line,
++    end: i + 1 < real.length ? real[i + 1].line - 1 : sym.line + 50,
++  }));
++}
++
++/** Line span of the named symbol, or null when the file has no such symbol. */
++export function symbolRangeByName(symbols: CodeSymbol[], name: string): [number, number] | null {
++  const hit = symbolSpans(symbols).find((x) => x.sym.name === name);
++  return hit ? [hit.start, hit.end] : null;
++}
++
++/**
++ * Cut a single-file unified diff down to the lines that belong to one symbol:
++ * its added lines, deletions that sit inside it, and up to `context` unchanged
++ * lines either side. Hunk headers are recomputed for the trimmed lines. Returns
++ * the original diff when nothing in it maps to the symbol.
++ */
++export function scopeDiffToRange(diff: string, start: number, end: number, lastLine: number, context = 3): string {
++  const header: string[] = [];
++  const hunks: Array<{ oldStart: number; newStart: number; lines: string[] }> = [];
++  for (const row of diff.split('\n')) {
++    const m = row.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
++    if (m) {
++      hunks.push({ oldStart: parseInt(m[1], 10), newStart: parseInt(m[2], 10), lines: [] });
++    } else if (hunks.length === 0) {
++      header.push(row);
++    } else {
++      hunks[hunks.length - 1].lines.push(row);
++    }
++  }
++  if (hunks.length === 0) return diff;
++  const lastHunk = hunks[hunks.length - 1];
++  while (lastHunk.lines.length > 0 && lastHunk.lines[lastHunk.lines.length - 1] === '') lastHunk.lines.pop();
++
++  const out: string[] = [];
++  for (const h of hunks) {
++    let o = h.oldStart;
++    let n = h.newStart;
++    const rows = h.lines.map((text) => {
++      const kind = text[0] === '+' ? '+' : text[0] === '-' ? '-' : text[0] === '\\' ? '\\' : ' ';
++      const row = { text, kind, oldBefore: o, newBefore: n, rel: false };
++      if (kind === '+') {
++        row.rel = n >= start && n <= end;
++        n++;
++      } else if (kind === '-') {
++        // The deletion sits between new lines n-1 and n.
++        row.rel = n - 1 >= start && n <= end && n <= lastLine;
++        o++;
++      } else if (kind === ' ') {
++        o++;
++        n++;
++      }
++      return row;
++    });
++    // Keep every relevant row plus up to `context` unchanged rows either side, then emit each
++    // contiguous run as its own hunk with a recomputed header.
++    // Context is unchanged lines only: added or removed lines that belong to a neighbouring symbol stay out.
++    const keep = rows.map(
++      (r, i) =>
++        r.rel ||
++        (r.kind === ' ' && rows.slice(Math.max(0, i - context), i + context + 1).some((x) => x.rel)),
++    );
++    let i = 0;
++    while (i < rows.length) {
++      if (!keep[i]) { i++; continue; }
++      let j = i;
++      while (j + 1 < rows.length && keep[j + 1]) j++;
++      const kept = rows.slice(i, j + 1);
++      if (kept.some((r) => r.rel)) {
++        const oldCount = kept.filter((r) => r.kind === '-' || r.kind === ' ').length;
++        const newCount = kept.filter((r) => r.kind === '+' || r.kind === ' ').length;
++        out.push(`@@ -${kept[0].oldBefore},${oldCount} +${kept[0].newBefore},${newCount} @@`, ...kept.map((r) => r.text));
++      }
++      i = j + 1;
++    }
++  }
++  return out.length === 0 ? diff : [...header, ...out].join('\n');
++}
++
++/** The part of a file's diff that belongs to one symbol (whole diff if the symbol cannot be located). */
++function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
++  const range = symbolRangeByName(symbols, name);
++  if (!range) return diff;
++  const lastLine = content.replace(/\r?\n$/, '').split('\n').length;
++  return scopeDiffToRange(diff, range[0], range[1], lastLine);
++}
++
+ /**
+  * Determine which symbols in a file were affected by the staged changes.
+  * Matches symbols whose line range overlaps any changed line.
+@@ -163,7 +256,7 @@ export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
+         newSignature: `${sym.kind} ${sym.name}`,
+         callers: [],  // populated by call-context module
+         callees: [],  // populated by call-context module
+-        diffText: diff,
++        diffText: scopeToSymbol(diff, newSymbols, sym.name, newContent),
+       });
+     }
+ 
+@@ -259,7 +352,7 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
+         newSignature: `${sym.kind} ${sym.name}`,
+         callers: [],
+         callees: [],
+-        diffText: renderChunks(file.chunks),
++        diffText: scopeToSymbol(renderChunks(file.chunks), symbols, sym.name, content),
+       });
+     }
+   }
+diff --git a/tests/guard-prompt-scope.test.ts b/tests/guard-prompt-scope.test.ts
+new file mode 100644
+index 0000000..7908553
+--- /dev/null
++++ b/tests/guard-prompt-scope.test.ts
+@@ -0,0 +1,133 @@
++/**
++ * Guard prompt scope (#89): each symbol gets the hunks that touch it, and its
++ * "callees" are the imports its own text uses, not the whole file's imports.
++ */
++
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++import { execSync } from 'child_process';
++import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from '../src/guard/symbol-diff';
++import { enrichWithCallContext } from '../src/guard/call-context';
++
++function git(root: string, args: string): string {
++  return execSync(`git ${args}`, { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
++}
++
++function newRepo(base: string): string {
++  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-scope-'));
++  git(root, 'init -b main');
++  git(root, 'config user.email t@t.local');
++  git(root, 'config user.name t');
++  git(root, 'config commit.gpgsign false');
++  fs.mkdirSync(path.join(root, 'src'));
++  fs.writeFileSync(path.join(root, 'src', 'a.ts'), base);
++  git(root, 'add -A');
++  git(root, 'commit -m base');
++  return root;
++}
++
++/** A function with `pad` filler statements so two functions sit more than a hunk apart. */
++function fn(name: string, marker: string, pad = 12): string {
++  const body = Array.from({ length: pad }, (_, i) => `  const ${name}${i} = ${i};`).join('\n');
++  return `export function ${name}(): string {\n${body}\n  return '${marker}';\n}\n`;
++}
++
++const BASE = `${fn('alpha', 'alpha-old')}\n${fn('beta', 'beta-old')}`;
++const EDITED = `${fn('alpha', 'alpha-new')}\n${fn('beta', 'beta-new')}`;
++
++describe('per-symbol diff scope', () => {
++  it('PR mode: each symbol gets only its own hunk', () => {
++    const root = newRepo(BASE);
++    git(root, 'checkout -b feature');
++    fs.writeFileSync(path.join(root, 'src', 'a.ts'), EDITED);
++    git(root, 'commit -am feature');
++    const units = buildSymbolDiffsFromDiff(root, git(root, 'diff main...feature'));
++    const alpha = units.find((u) => u.symbol === 'alpha')!;
++    const beta = units.find((u) => u.symbol === 'beta')!;
++    expect(alpha.diffText).toContain("+  return 'alpha-new';");
++    expect(alpha.diffText).not.toContain('beta-new');
++    expect(beta.diffText).toContain("+  return 'beta-new';");
++    expect(beta.diffText).not.toContain('alpha-new');
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++
++  it('staged mode: each symbol gets only its own hunk, and keeps the file header', () => {
++    const root = newRepo(BASE);
++    fs.writeFileSync(path.join(root, 'src', 'a.ts'), EDITED);
++    git(root, 'add -A');
++    const units = buildSymbolDiffs(root);
++    const alpha = units.find((u) => u.symbol === 'alpha')!;
++    const beta = units.find((u) => u.symbol === 'beta')!;
++    expect(alpha.diffText).toContain('diff --git a/src/a.ts b/src/a.ts');
++    expect(alpha.diffText).toContain('alpha-new');
++    expect(alpha.diffText).not.toContain('beta-new');
++    expect(beta.diffText).toContain('beta-new');
++    expect(beta.diffText).not.toContain('alpha-new');
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++
++  it('a newly added file: a symbol does not receive its neighbours\' added lines', () => {
++    const root = newRepo('export const x = 1;\n');
++    git(root, 'checkout -b feature');
++    fs.writeFileSync(
++      path.join(root, 'src', 'b.ts'),
++      "export const ONE = 'one-line';\n\nexport const TWO = 'two-line';\n\nexport function three(): string {\n  return 'three-line';\n}\n",
++    );
++    git(root, 'add -A');
++    git(root, 'commit -m add');
++    const units = buildSymbolDiffsFromDiff(root, git(root, 'diff main...feature'));
++    const two = units.find((u) => u.symbol === 'TWO')!;
++    expect(two.diffText).toContain("two-line");
++    expect(two.diffText).not.toContain('one-line');
++    expect(two.diffText).not.toContain('three-line');
++    expect(two.diffText).toMatch(/^@@ -0,0 \+3,2 @@/m);
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++
++  it('a symbol whose change is past the first 100 diff lines still shows it', () => {
++    const big = fn('huge', 'huge-old', 150);
++    const root = newRepo(`${big}\n${fn('tail', 'tail-old')}`);
++    git(root, 'checkout -b feature');
++    fs.writeFileSync(path.join(root, 'src', 'a.ts'), `${big.replace(/const huge(\d+) = /g, 'let huge$1 = ').replace(/huge-old/g, 'huge-new')}\n${fn('tail', 'tail-new')}`);
++    git(root, 'commit -am feature');
++    const units = buildSymbolDiffsFromDiff(root, git(root, 'diff main...feature'));
++    const tail = units.find((u) => u.symbol === 'tail')!;
++    expect(tail.diffText.split('\n').length).toBeLessThan(40);
++    expect(tail.diffText).toContain("+  return 'tail-new';");
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++});
++
++describe('callees', () => {
++  const SRC = `import * as fs from 'fs';
++import { join as joinPath } from 'path';
++import os from 'os';
++import type { Thing } from './types';
++
++export function reads(p: string): string {
++  return fs.readFileSync(joinPath(p, 'x'), 'utf-8');
++}
++
++export function pure(a: number): number {
++  return a + 1;
++}
++
++export function usesType(t: Thing): string {
++  return String(t) + os.EOL;
++}
++`;
++
++  it('lists only the imports the symbol itself uses, by module', () => {
++    const root = newRepo('export const x = 1;\n');
++    git(root, 'checkout -b feature');
++    fs.writeFileSync(path.join(root, 'src', 'a.ts'), SRC);
++    git(root, 'commit -am feature');
++    const units = enrichWithCallContext(buildSymbolDiffsFromDiff(root, git(root, 'diff main...feature')), root);
++    const by = Object.fromEntries(units.map((u) => [u.symbol, u.callees]));
++    expect(by.reads.sort()).toEqual(['fs', 'path']);
++    expect(by.pure).toEqual([]);
++    expect(by.usesType.sort()).toEqual(['os', 'src/types']);
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++});

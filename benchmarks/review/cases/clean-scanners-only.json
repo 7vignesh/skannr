@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "clean-scanners-only",
+  "split": "holdout",
+  "series": "clean-scanners-only",
+  "title": "feat(guard): scanners-only mode so the Action works with no API key (#97) (#100)",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "243343d1bd06c669b38db7b528a6a0737944e396",
+    "candidateCommit": "bb8bfecba203ca918ec4213ab96ae7f607291117",
+    "fixCommits": [],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/97"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "README.md",
+    "action.yml",
+    "src/action-summary.ts",
+    "src/cli.ts",
+    "src/guard/index.ts",
+    "src/guard/review-runner.ts",
+    "src/guard/types.ts",
+    "tests/action.test.ts",
+    "tests/demo.test.ts",
+    "tests/guard-cli.test.ts",
+    "tests/runner-scanners.test.ts"
+  ],
+  "requirements": [
+    "Allow Guard to run deterministic scanners without a model or API key and state clearly that no AI review ran."
+  ],
+  "fixture": {
+    "id": "clean-scanners-only",
+    "baseDir": "fixtures/clean-scanners-only/base",
+    "candidateDir": "fixtures/clean-scanners-only/candidate",
+    "candidatePatch": "fixtures/clean-scanners-only/candidate.patch",
+    "sha256": "4f02038e8da66b9de07371a3d4fb85e63941c6364707c73596341309c22b174c"
+  }
+}

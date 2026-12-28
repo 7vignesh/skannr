@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "telemetry-stdout",
+  "split": "calibration",
+  "series": "telemetry-2026-05",
+  "title": "feat(cli): opt-in anonymous usage telemetry (PROMPT 9)",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "56f2013daaa7d0d7fff0abe8c3c1f5389843d620",
+    "candidateCommit": "c7a44d007accfa7729146f2e3defaac2773f6cf3",
+    "fixCommits": [
+      "4115268ed35cf5ccdf27647c1a2ce64a25035dc6"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/39"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "package.json",
+    "src/cli.ts",
+    "src/telemetry.ts",
+    "src/watcher.ts"
+  ],
+  "requirements": [
+    "Add opt-in anonymous usage telemetry with a first-run consent prompt, deferred opt-in and explicit --telemetry-on/--telemetry-off controls.",
+    "Telemetry failures should be silent and must not interrupt normal CLI analysis."
+  ],
+  "fixture": {
+    "id": "telemetry-stdout",
+    "baseDir": "fixtures/telemetry-stdout/base",
+    "candidateDir": "fixtures/telemetry-stdout/candidate",
+    "candidatePatch": "fixtures/telemetry-stdout/candidate.patch",
+    "sha256": "ea6a0e4dbf9fed61ab2d990566e90b14ba684c3416c7a8405719899780c1529c"
+  }
+}

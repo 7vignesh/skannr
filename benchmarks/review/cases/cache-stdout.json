@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "cache-stdout",
+  "split": "holdout",
+  "series": "cache-output-2026-03",
+  "title": "feat: integrate caching into analyzeProject function",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "2f27526a256c0ac68228b1ffb95ae29a8515a6ba",
+    "candidateCommit": "fd6d7465fbb2b3461e80f47ee0a5c3e658d7b476",
+    "fixCommits": [
+      "974c4c3388eeba4ac3b708858c1b81f5a74af51e"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/41"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "src/index.ts"
+  ],
+  "requirements": [
+    "Integrate caching into analyzeProject so repeated analyses can reuse cached results without changing existing analysis behavior."
+  ],
+  "fixture": {
+    "id": "cache-stdout",
+    "baseDir": "fixtures/cache-stdout/base",
+    "candidateDir": "fixtures/cache-stdout/candidate",
+    "candidatePatch": "fixtures/cache-stdout/candidate.patch",
+    "sha256": "276c24794a3169a5f7c69b28a266ab3ab4d91c4dc4f216d73ea06d5cee1b65f0"
+  }
+}

@@ -1,0 +1,188 @@
+# Guard review-quality corpus (R0)
+
+This directory holds the pinned baseline and the blinded correctness corpus for
+the local-first independent correctness review roadmap ([#104](https://github.com/7vignesh/skannr/issues/104),
+[#105](https://github.com/7vignesh/skannr/issues/105)). It was created for
+[#118](https://github.com/7vignesh/skannr/issues/118) (R0.a) and is consumed by
+[#116](https://github.com/7vignesh/skannr/issues/116) (R0.b).
+
+## Baseline pin
+
+`baseline.json` pins the starting point before any Guard changes:
+
+- Commit `92a1365188a49c8dc90773392f1f8ac1a6e88f90` (2026-12-09,
+  `feat(action): model-free token impact comment for the files a PR changes (#99) (#102)`).
+- Package `skannr@0.3.1`, Node engine `>=20`, and the tool versions used to
+  generate the corpus (Node, npm, git, TypeScript, Jest, ts-jest, Zod).
+- SHA-256 of every `src/guard/**/*.ts` file at that commit, legacy Guard public
+  entry points (`runGuard`, `runGuardReview`, `formatGuardText`/`formatGuardJson`)
+  and behavior notes (exit codes 0/1/2, scanners-only path, default rules).
+- CI matrix and `liveModelRunsAuthorized: false`. No live or paid model run is
+  authorized or performed by R0.
+
+The baseline commit and Guard file hashes were captured before any R0 or later
+Guard source changes. `tests/review-corpus.test.ts` verifies the pinned hashes
+against the baseline commit object when available (otherwise it checks that the
+pinned files exist and the hashes are well-formed). Later Guard source changes
+are expected and do not invalidate the baseline pin.
+
+## Source and license
+
+Every case is taken from genuine commit history of this repository,
+[7vignesh/skannr](https://github.com/7vignesh/skannr), under the MIT license.
+No defect, label, evidence line, or result is invented. For each case:
+
+- `source.baseCommit` is the parent of `source.candidateCommit`.
+- `fixtures/<id>/base/` and `fixtures/<id>/candidate/` contain the exact
+  `git show <rev>:<path>` bytes for the changed paths at the base and candidate
+  commits. Only changed paths are materialized, to keep the corpus small.
+- `fixtures/<id>/candidate.patch` is the genuine diff between base and
+  candidate (`git diff --no-color --no-ext-diff --binary <base> <candidate> -- <changedPaths>`).
+- `oracle/fixes/<case>--<defect>.patch` is the genuine fix commit diff
+  (`git diff <fix>^ <fix>`). Fix patches are never part of reviewer input.
+
+`.gitattributes` marks fixture files and patches `-text` so checkout line
+endings cannot alter integrity hashes or patch application on Windows.
+
+## Layout
+
+```
+benchmarks/review/
+  baseline.json                    pinned baseline and tool versions
+  cases/<case-id>.json             case manifest with candidate-time requirements and curator provenance
+  fixtures/<fixture-id>/
+    base/                          base snapshot of changed paths (absent when the change only adds files)
+    candidate/                     candidate snapshot of changed paths
+    candidate.patch                base -> candidate patch
+  oracle/<case-id>.json            ground truth, evidence, match terms, clean adjudication
+  oracle/fixes/<case>--<defect>.patch
+  README.md
+```
+
+All manifests and oracle files use strict Zod schemas
+(`src/review-benchmark/schema.ts`). The reviewer-visible input is produced only
+by `buildReviewerInput()` in `src/review-benchmark/corpus.ts`, which returns the
+case id, requirements, base snapshot files and `candidate.patch`. It never
+returns oracle labels, fix commits, issue references, regression test names or
+fix patches. Requirements describe the candidate commit's stated intent using
+candidate-time wording, not the later fix acceptance criteria. Manifest
+provenance fields (`source.fixCommits`, `source.issueRefs`) exist for audit and
+are not part of reviewer input.
+
+## Blinding, validation and leak checks
+
+`validateCorpus()` / `validateCase()` in `src/review-benchmark/corpus.ts` check:
+
+- Strict manifest and oracle schemas (no unknown fields; candidate differs from
+  base; fix commit cannot equal candidate; unique changed paths and defect ids).
+- Fixture layout contains only `base`, `candidate`, `candidate.patch`; fixture
+  SHA-256 is recomputed over every file; `changedPaths` match the fixture files.
+- `candidate.patch` applies cleanly to a temporary copy of `base` and produces a
+  tree byte-identical to `candidate`.
+- Oracle evidence quote exists on the cited line of the candidate snapshot;
+  locations are within changed paths and file bounds; `match.files` are changed
+  paths; defect fix commits match the manifest and every fix patch.
+- Regression test names listed in `oracle.regressionReferences` are added by
+  the fix patch (so they exist in the fix, not before it) and are absent from
+  the candidate snapshot and `candidate.patch`.
+- Reviewer requirements are free of oracle defect ids/titles, fix commits,
+  future regression test names and curator issue URLs; they are derived from
+  candidate-time commit intent rather than later fix descriptions.
+- The fix commit SHA is absent from `candidate.patch`, and fix patches live only
+  under `oracle/`, never inside fixture input.
+- Clean cases carry a rationale, reviewed files (all in `changedPaths`) and
+  checks; they have no defects or fix commits.
+- Every series appears in one split only; every case id is unique.
+- Baseline hashes pin the Guard source files.
+
+## Corpus composition (pilot)
+
+11 pilot cases: 7 defect changes covering 11 confirmed ordinary functional
+defects, and 4 clean changes. Related changes stay in one series/split.
+When one candidate snapshot introduced multiple defects, they are listed
+together in that case's oracle so a finding for one real defect is never scored
+as noise on another case with the same snapshot.
+
+| Split | Case | Series | Base | Candidate | Fix | Verdict | Defect / commit subject |
+|---|---|---|---|---|---|---|---|
+| holdout | agent-cli-forwarding | agent-cli-2026-07 | 03dec48 | bf633a0 | 847860e | defect (high) | Agent subcommand forwards only `--root` and no `--interactive` or `--question` |
+| holdout | cache-stdout | cache-output-2026-03 | 2f27526 | fd6d746 | 974c4c3 | defect (medium) | Cache-hit path writes a diagnostic line to stdout |
+| holdout | clean-benchmark-docs | clean-benchmark-docs | 7d79788 | 7eb5213 | - | clean | `docs: add benchmarks and limitations pages (#49)` |
+| holdout | clean-scanners-only | clean-scanners-only | 243343d | bb8bfec | - | clean | `feat(guard): scanners-only mode so the Action works with no API key (#97) (#100)` |
+| holdout | ts-skeleton-adapter-initial | typescript-adapter-2026-05 | a50b7ba | 086d956 | aac5b28 | defect (medium) | TypeScript `getText()` without a node prints absolute import paths in skeletons |
+| holdout | ts-skeleton-adapter-initial | typescript-adapter-2026-05 | a50b7ba | 086d956 | 94226d2 | defect (high) | Per-file skeletons rely on the checker instead of written annotations |
+| calibration | clean-update-cli | clean-update-cli | d02d3e3 | 283c9a8 | - | clean | `feat(cli): add skannr update` |
+| calibration | guard-kiro-provider | guard-cli-providers | 92eee1a | dba1612 | 243343d | defect (high) | Kiro CLI is invoked with workspace tools and returns its own status JSON |
+| calibration | ranker-regex-metachar | ranking-regex-2026-04 | 18b1c07 | e1d73a5 | d893338 | defect (high) | Question terms are interpolated into `RegExp` without escaping |
+| calibration | telemetry-stdout | telemetry-2026-05 | 56f2013 | c7a44d0 | 4115268 | defect (medium) | Telemetry consent banner is written to stdout |
+| development | clean-accuracy-harness | clean-accuracy-harness | 94b9d31 | c5a0edb | - | clean | `feat(benchmarks): add accuracy evaluation harness (#26)` |
+| development | guard-core-symbol-review | guard-core-2026-07 | 966fe58 | 64a64f7 | 3080e46 | defect (high) | Synthetic export marker collapses top-of-file symbol range |
+| development | guard-core-symbol-review | guard-core-2026-07 | 966fe58 | 64a64f7 | e695bc1 | defect (high) | PR-mode units carry parse-diff chunk headers instead of changed lines |
+| development | guard-core-symbol-review | guard-core-2026-07 | 966fe58 | 64a64f7 | 16eb744 | defect (medium) | Deleted-line old coordinates are matched against new-file symbol positions |
+| development | guard-core-symbol-review | guard-core-2026-07 | 966fe58 | 64a64f7 | c4c7a20 | defect (medium) | Per-symbol prompts contain the whole file diff and every file import |
+
+Full 40-character SHAs, requirements, changed paths, evidence locations and
+regression references are in each `cases/*.json` and `oracle/*.json`.
+
+Split totals: development 2 cases / 4 defects; calibration 4 cases / 3 defects;
+holdout 5 cases / 4 defects. Clean cases: 4 (3 code/docs changes and 1
+documentation/data-only change).
+
+## Curation method and labels
+
+Cases were selected from historical commits that are ordinary functional
+defects (not security or dependency hunting), were later fixed, and have
+regression tests in the fix commit. Each oracle label was checked against the
+candidate snapshot: evidence quotes, changed paths, causal flaw and consequence
+were read directly from the diff and surrounding source. Clean cases were
+adjudicated by direct diff inspection against the parent commit and must have
+no known later fix for the change.
+
+The curator is the Qoder automated review agent, not a human reviewer:
+`curation.humanConfirmed` is `false` for every case and
+`curation.adjudicatedBy` records the agent. Labels are therefore agent-adjudicated
+and still need independent human confirmation; they are not presented as
+human-verified.
+
+Reviewer-facing requirements were written from each candidate commit's own
+message and feature contract (and are checked for oracle leakage), so the task
+description does not enumerate the later fix's acceptance criteria. Oracle
+defect labels remain curator metadata derived from the historical fix commits
+and regression tests.
+
+## Tests
+
+Deterministic offline Jest tests run in the existing `npm test` workflow:
+
+```bash
+npx jest tests/review-corpus.test.ts
+```
+
+To inspect the corpus validation directly:
+
+```bash
+npx tsx -e "import { validateCorpus } from './src/review-benchmark/corpus'; const r = validateCorpus(undefined, { verifyPatches: true }); console.log(r.cases.length, r.problems);"
+```
+
+## Limitations
+
+- **Pilot scale.** 11 cases (11 defects, 4 clean) start the R0 pilot. The phase
+  exit target is 40 independently confirmed defects, 10 vetted clean changes and
+  at least 20 held-out PRs; only 5 holdout cases exist so far.
+- **Selection bias.** Cases are retrospective commits from one repository,
+  chosen because defects were later fixed and covered by tests. They are not a
+  random sample of live PRs, and two candidate snapshots are large feature
+  commits (`guard-core-symbol-review` with 4 defects and
+  `ts-skeleton-adapter-initial` with 2 defects).
+- **Agent adjudication.** Labels and clean verdicts were made by an automated
+  review agent through direct inspection; independent human confirmation is
+  pending (`humanConfirmed: false`).
+- **Partial snapshots.** Fixtures contain only paths changed between base and
+  candidate, which is sufficient for diff review and patch replay but not for
+  running a full project build or typecheck of a historical checkout.
+- **No live model results.** R0.a records the pinned baseline and corpus only.
+  No live model, frontier-review or paid comparison has been run; those require
+  explicit authorization and are handled in R0.b.
+- **Clean-case coverage.** Four clean cases include documentation-only changes;
+  more non-trivial clean changes are needed before false-positive rates are
+  representative.

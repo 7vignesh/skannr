@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ts-skeleton-adapter-initial",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "unscoped-gettext-absolute-import",
+      "title": "TypeScript getText() without a node prints absolute import paths in skeletons",
+      "severity": "medium",
+      "causalFlaw": "TypeScriptAdapter calls Type.getText() without passing the enclosing declaration node, so ts-morph prints a type declared in the same file as import(\"<absolute path>/file\").Name.",
+      "consequence": "Skeletons contain the checkout absolute path and differ between checkout locations, making output non-deterministic, changing token counts, and creating path-dependent cache behavior.",
+      "locations": [
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 198,
+          "lineEnd": 201
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 234,
+          "lineEnd": 241
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 260,
+          "lineEnd": 270
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 286,
+          "lineEnd": 295
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 316,
+          "lineEnd": 318
+        }
+      ],
+      "changedPaths": [
+        "src/languages/TypeScriptAdapter.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "line": 200,
+          "quote": "const propType = prop.getType().getText();"
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "line": 241,
+          "quote": "const returnType = method.getReturnType().getText();"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/languages/TypeScriptAdapter.ts"
+        ],
+        "flawTerms": [
+          "gettext()",
+          "enclosing node",
+          "without node",
+          "without passing",
+          "absolute path",
+          "import(",
+          "checkout",
+          "path-dependent",
+          "path dependent"
+        ],
+        "consequenceTerms": [
+          "checkout location",
+          "nondeterministic",
+          "non-deterministic",
+          "different path",
+          "different locations",
+          "token count",
+          "bytes differ",
+          "identical",
+          "path"
+        ]
+      },
+      "fixCommit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+      "regressionReferences": [
+        {
+          "commit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+          "path": "tests/path-independence.test.ts",
+          "testName": "a skeleton built from an absolute path contains no absolute path and no import(\"...\") type"
+        },
+        {
+          "commit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+          "path": "tests/path-independence.test.ts",
+          "testName": "the same files give identical skeleton text and token counts from two locations"
+        }
+      ],
+      "fixPatch": "oracle/fixes/ts-skeleton-adapter-initial--unscoped-gettext-absolute-import.patch"
+    },
+    {
+      "id": "checker-types-collapse-to-any",
+      "title": "Per-file skeletons rely on the checker instead of written annotations",
+      "severity": "high",
+      "causalFlaw": "Skeletons print types through ts-morph getType().getText() rather than the written annotation. Each skeleton project contains one file, so imports cannot resolve and composite types containing imported names collapse to any, with null and undefined also dropped.",
+      "consequence": "Generated skeleton signatures and fields misstate public TypeScript types, hiding nullable contracts and imported type structure from agents and reviewers.",
+      "locations": [
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 198,
+          "lineEnd": 201
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 234,
+          "lineEnd": 243
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 260,
+          "lineEnd": 270
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 286,
+          "lineEnd": 295
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "lineStart": 316,
+          "lineEnd": 318
+        }
+      ],
+      "changedPaths": [
+        "src/languages/TypeScriptAdapter.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "line": 200,
+          "quote": "const propType = prop.getType().getText();"
+        },
+        {
+          "file": "src/languages/TypeScriptAdapter.ts",
+          "line": 241,
+          "quote": "const returnType = method.getReturnType().getText();"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/languages/TypeScriptAdapter.ts"
+        ],
+        "flawTerms": [
+          "written annotation",
+          "written type",
+          "gettype().gettext",
+          "type checker",
+          "collapsed to any",
+          "collapses to any",
+          "composite",
+          "imported type",
+          "unresolved import"
+        ],
+        "consequenceTerms": [
+          "skeleton",
+          "any",
+          "null",
+          "undefined",
+          "signature",
+          "loses",
+          "dropped",
+          "misstate",
+          "public type"
+        ]
+      },
+      "fixCommit": "94226d246d7bf591cb9dcddbdfca610f7b7b485b",
+      "regressionReferences": [
+        {
+          "commit": "94226d246d7bf591cb9dcddbdfca610f7b7b485b",
+          "path": "tests/type-preservation.test.ts",
+          "testName": "an imported intersection with an inline object prints as written, not any"
+        },
+        {
+          "commit": "94226d246d7bf591cb9dcddbdfca610f7b7b485b",
+          "path": "tests/type-preservation.test.ts",
+          "testName": "an imported T | null / T | undefined keeps the null and undefined"
+        }
+      ],
+      "fixPatch": "oracle/fixes/ts-skeleton-adapter-initial--checker-types-collapse-to-any.patch"
+    }
+  ],
+  "clean": null
+}

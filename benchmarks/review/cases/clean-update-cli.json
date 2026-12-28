@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "clean-update-cli",
+  "split": "calibration",
+  "series": "clean-update-cli",
+  "title": "feat(cli): add skannr update",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "d02d3e3e44038b583ba0d6dab3411c35d72cee47",
+    "candidateCommit": "283c9a8b6511c4f7c6ba099f7741552282c37990",
+    "fixCommits": [],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/83"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "CHANGELOG.md",
+    "README.md",
+    "src/cli.ts",
+    "src/update.ts",
+    "tests/update.test.ts"
+  ],
+  "requirements": [
+    "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+  ],
+  "fixture": {
+    "id": "clean-update-cli",
+    "baseDir": "fixtures/clean-update-cli/base",
+    "candidateDir": "fixtures/clean-update-cli/candidate",
+    "candidatePatch": "fixtures/clean-update-cli/candidate.patch",
+    "sha256": "d6cbfb1791f2ad804dc9486100b0ff8355a1a123c45c1d7e31ac47b8665ad5cd"
+  }
+}

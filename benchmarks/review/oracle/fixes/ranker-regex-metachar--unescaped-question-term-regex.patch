@@ -1,0 +1,351 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f71cda7..8026977 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -13,6 +13,7 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
+ 
+ - **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
+ - **Skeletons print TypeScript types as the source wrote them.** Imported unions and intersections no longer collapse to `any`, and `| null` / `| undefined` are kept. Over skannr's own `src/`: 6 named types printed as `any` became 0, and 48 of 49 nullable annotations losing the null became 0 ([#29](https://github.com/7vignesh/skannr/issues/29)).
++- **A question containing `[`, `(`, `?`, `+` or another regular-expression character no longer exits with `Invalid regular expression`.** Both rankers now match the question's punctuation literally, and drop sentence punctuation (`? ! . , ; :` and quotes) from the ends of words, so `work?` still matches `work` ([#38](https://github.com/7vignesh/skannr/issues/38)).
+ 
+ ### Changed
+ 
+diff --git a/src/ranker-enhanced.ts b/src/ranker-enhanced.ts
+index 7514467..3c6e0ed 100644
+--- a/src/ranker-enhanced.ts
++++ b/src/ranker-enhanced.ts
+@@ -7,6 +7,7 @@ import { readFileContent } from './scanner';
+ import { RankedFile } from './types';
+ import { getAdapter } from './languages/registry';
+ import { buildWhyString } from './why';
++import { splitQuestionWords, wholeWordPattern } from './ranker';
+ 
+ export interface EnhancedRankedFile extends RankedFile {
+   reasons: string[];
+@@ -156,7 +157,7 @@ function calculateCrossRerankScore(filePath: string, content: string, question:
+     if (pathLower.includes(term)) {
+       score += 0.1;
+     }
+-    const termRegex = new RegExp(`\\b${term}\\b`, 'g');
++    const termRegex = new RegExp(wholeWordPattern(term), 'g');
+     const occurrences = (contentLower.match(termRegex) || []).length;
+     if (occurrences > 0) {
+       score += Math.min(occurrences * 0.03, 0.2);
+@@ -190,10 +191,7 @@ export function calculateEnhancedScore(
+   }
+ 
+   const reasons: string[] = [];
+-  const questionLower = question.toLowerCase();
+-  const questionWords = questionLower
+-    .split(/\s+/)
+-    .filter(word => word.length > 2);
++  const questionWords = splitQuestionWords(question);
+ 
+   if (questionWords.length === 0) {
+     return { score: 0.5, reasons: ['No meaningful keywords'] };
+@@ -236,7 +234,7 @@ export function calculateEnhancedScore(
+ 
+   // 3. Content frequency analysis
+   for (const word of questionWords) {
+-    const regex = new RegExp(`\\b${word}\\b`, 'gi');
++    const regex = new RegExp(wholeWordPattern(word), 'gi');
+     const matches = contentLower.match(regex) || [];
+     const frequency = matches.length;
+     
+diff --git a/src/ranker.ts b/src/ranker.ts
+index ec85cfa..a1c5484 100644
+--- a/src/ranker.ts
++++ b/src/ranker.ts
+@@ -12,6 +12,26 @@ import {
+   questionTerms,
+ } from './why';
+ 
++export function escapeRegExp(text: string): string {
++  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++}
++
++/** `\b` only on edges that are word characters, so `foo(` still matches `foo()`. */
++export function wholeWordPattern(term: string): string {
++  const start = /^\w/.test(term) ? '\\b' : '';
++  const end = /\w$/.test(term) ? '\\b' : '';
++  return `${start}${escapeRegExp(term)}${end}`;
++}
++
++/** Lowercased words of the question, without sentence punctuation at their edges ("work?" -> "work"). */
++export function splitQuestionWords(question: string): string[] {
++  return question
++    .toLowerCase()
++    .split(/\s+/)
++    .map(word => word.replace(/^[?!.,;:"'`]+|[?!.,;:"'`]+$/g, ''))
++    .filter(word => word.length > 2);
++}
++
+ /**
+  * Simple keyword-based relevance scoring
+  * Returns a score between 0 and 1
+@@ -25,10 +45,7 @@ export function calculateRelevanceScore(
+     return 0;
+   }
+ 
+-  const questionLower = question.toLowerCase();
+-  const questionWords = questionLower
+-    .split(/\s+/)
+-    .filter(word => word.length > 2); // Ignore very short words
++  const questionWords = splitQuestionWords(question); // Ignores very short words
+ 
+   if (questionWords.length === 0) {
+     return 0.5; // Neutral score if no meaningful words
+@@ -56,7 +73,7 @@ export function calculateRelevanceScore(
+     }
+ 
+     // Content match (lower weight, but counted)
+-    const contentMatches = (contentLower.match(new RegExp(word, 'g')) || []).length;
++    const contentMatches = (contentLower.match(new RegExp(escapeRegExp(word), 'g')) || []).length;
+     // Cap content matches contribution
+     score += Math.min(contentMatches * 0.1, 2);
+   }
+diff --git a/tests/cli-output.test.ts b/tests/cli-output.test.ts
+new file mode 100644
+index 0000000..a2a1b9b
+--- /dev/null
++++ b/tests/cli-output.test.ts
+@@ -0,0 +1,64 @@
++/**
++ * End-to-end runs of the CLI with an isolated home directory and working
++ * directory, so telemetry config and the query cache start empty.
++ */
++
++import { spawnSync } from 'child_process';
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++
++const CLI = path.join(__dirname, '..', 'src', 'cli.ts');
++const FIXTURE_ROOT = path.join(__dirname, 'fixtures');
++
++interface Sandbox {
++  home: string;
++  cwd: string;
++}
++
++function makeSandbox(): Sandbox {
++  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-cli-'));
++  const home = path.join(base, 'home');
++  const cwd = path.join(base, 'cwd');
++  fs.mkdirSync(home);
++  fs.mkdirSync(cwd);
++  return { home, cwd };
++}
++
++function optOutOfTelemetry(sb: Sandbox): void {
++  fs.mkdirSync(path.join(sb.home, '.skannr'), { recursive: true });
++  fs.writeFileSync(
++    path.join(sb.home, '.skannr', 'config.json'),
++    JSON.stringify({ enabled: false, anonymousId: 'test', askedAt: new Date().toISOString(), explicitOptOut: true }),
++  );
++}
++
++function runCli(sb: Sandbox, args: string[]) {
++  const r = spawnSync(process.execPath, [require.resolve('tsx/cli'), CLI, ...args], {
++    cwd: sb.cwd,
++    encoding: 'utf-8',
++    env: { ...process.env, HOME: sb.home, USERPROFILE: sb.home },
++    timeout: 120_000,
++  });
++  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
++}
++
++describe('skannr question flow (end to end)', () => {
++  let sb: Sandbox;
++
++  beforeEach(() => {
++    sb = makeSandbox();
++  });
++
++  afterEach(() => {
++    fs.rmSync(path.dirname(sb.home), { recursive: true, force: true });
++  });
++
++  it('answers a question containing regular-expression characters', () => {
++    optOutOfTelemetry(sb);
++    const r = runCli(sb, ['what does permission[ (do) $ +?', '--root', FIXTURE_ROOT, '--json', '--skip-cache']);
++    expect(r.stderr).not.toContain('Invalid regular expression');
++    expect(r.status).toBe(0);
++    expect(JSON.parse(r.stdout).files.length).toBeGreaterThan(0);
++  });
++});
+diff --git a/tests/ranker-enhanced.test.ts b/tests/ranker-enhanced.test.ts
+index 2b3b1c4..e154cfa 100644
+--- a/tests/ranker-enhanced.test.ts
++++ b/tests/ranker-enhanced.test.ts
+@@ -1,7 +1,7 @@
+ import * as fs from 'fs';
+ import * as os from 'os';
+ import * as path from 'path';
+-import { rankFilesEnhanced } from '../src/ranker-enhanced';
++import { calculateEnhancedScore, rankFilesEnhanced } from '../src/ranker-enhanced';
+ 
+ describe('rankFilesEnhanced hybrid retrieval', () => {
+   let tempDir: string;
+@@ -68,3 +68,46 @@ describe('rankFilesEnhanced hybrid retrieval', () => {
+     expect(ranked[0].path <= ranked[1].path).toBe(true);
+   });
+ });
++
++describe('enhanced ranker with regular-expression characters in the question', () => {
++  const METACHARS = ['[', '(', ')', '{', '}', '*', '+', '?', '.', '^', '$', '|', '\\'];
++
++  it.each(METACHARS)('calculateEnhancedScore does not throw on %s', (ch) => {
++    expect(() =>
++      calculateEnhancedScore('/src/foo.ts', 'export function foo() {}', `what does foo${ch} do`),
++    ).not.toThrow();
++  });
++
++  it.each(METACHARS)('rankFilesEnhanced does not throw on %s', (ch) => {
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ranker-meta-'));
++    try {
++      const file = path.join(dir, 'foo.ts');
++      fs.writeFileSync(file, 'export function foo() { return 1; }\n', 'utf-8');
++      const ranked = rankFilesEnhanced([file], `what does foo${ch} do`, 5, dir);
++      expect(ranked.map((r) => r.path)).toEqual([file]);
++    } finally {
++      fs.rmSync(dir, { recursive: true, force: true });
++    }
++  });
++
++  it.each(METACHARS)('calculateEnhancedScore matches %s literally inside a word', (ch) => {
++    const question = `what does foo${ch}bar do`;
++    const literal = calculateEnhancedScore('/src/x.ts', `x foo${ch}bar y`, question);
++    const other = calculateEnhancedScore('/src/x.ts', 'x fooXbar y', question);
++    expect(literal.score).toBeGreaterThan(other.score);
++  });
++
++  it('ignores sentence punctuation at the end of a word', () => {
++    const content = 'export function work() {}\n// the cache will work';
++    expect(calculateEnhancedScore('/src/cache.ts', content, 'how does the cache work?').score).toBe(
++      calculateEnhancedScore('/src/cache.ts', content, 'how does the cache work').score,
++    );
++  });
++
++  it('counts a term ending in a symbol, such as foo(, as a literal match', () => {
++    const withCall = calculateEnhancedScore('/src/x.ts', 'foo(); foo(); foo();', 'call foo(');
++    const without = calculateEnhancedScore('/src/x.ts', 'food; foobar;', 'call foo(');
++    expect(withCall.reasons.some((r) => r.includes('"foo("'))).toBe(true);
++    expect(without.reasons.some((r) => r.includes('"foo("'))).toBe(false);
++  });
++});
+diff --git a/tests/ranker.test.ts b/tests/ranker.test.ts
+index bc164c7..0577971 100644
+--- a/tests/ranker.test.ts
++++ b/tests/ranker.test.ts
+@@ -2,7 +2,7 @@
+  * Tests for file ranking functionality
+  */
+ 
+-import { calculateRelevanceScore, rankFiles } from '../src/ranker';
++import { calculateRelevanceScore, rankFiles, splitQuestionWords } from '../src/ranker';
+ 
+ describe('calculateRelevanceScore', () => {
+   it('should return 0 for null content', () => {
+@@ -77,3 +77,35 @@ describe('rankFiles', () => {
+     }
+   });
+ });
++
++describe('questions with regular-expression characters', () => {
++  const METACHARS = ['[', '(', ')', '{', '}', '*', '+', '?', '.', '^', '$', '|', '\\'];
++
++  it.each(METACHARS)('does not throw on %s', (ch) => {
++    expect(() =>
++      calculateRelevanceScore('/src/foo.ts', 'const foo = 1;', `what does foo${ch} do`),
++    ).not.toThrow();
++  });
++
++  it.each(METACHARS)('matches %s literally inside a word', (ch) => {
++    const question = `what does foo${ch}bar do`;
++    const literal = calculateRelevanceScore('/src/a.ts', `x foo${ch}bar y`, question);
++    const other = calculateRelevanceScore('/src/a.ts', 'x fooXbar y', question);
++    expect(literal).toBeGreaterThan(other);
++  });
++
++  it('matches the characters literally', () => {
++    const literal = calculateRelevanceScore('/src/a.ts', 'price is $500 + more', '$500');
++    const absent = calculateRelevanceScore('/src/a.ts', 'price is 500 more', '$500');
++    expect(literal).toBeGreaterThan(absent);
++    expect(absent).toBe(0);
++  });
++
++  it('ignores sentence punctuation at the end of a word', () => {
++    const content = 'the cache will work, and work again';
++    expect(calculateRelevanceScore('/src/cache.ts', content, 'how does the cache work?')).toBe(
++      calculateRelevanceScore('/src/cache.ts', content, 'how does the cache work'),
++    );
++    expect(splitQuestionWords('"Where" is rankFiles() used? (really).')).toEqual(['where', 'rankfiles()', 'used', '(really)']);
++  });
++});
+diff --git a/uca-landing/src/docs/pages/Api.jsx b/uca-landing/src/docs/pages/Api.jsx
+index 0738be5..c62a8ba 100644
+--- a/uca-landing/src/docs/pages/Api.jsx
++++ b/uca-landing/src/docs/pages/Api.jsx
+@@ -46,7 +46,7 @@ export default function Api() {
+         head={['Option', 'Type', 'Default', 'Notes']}
+         rows={[
+           ['root', 'string', 'required', 'Project directory.'],
+-          ['question', 'string', 'required', <>Natural language. Regular-expression characters crash the rankers (<a href={ISSUE + '38'}>#38</a>).</>],
++          ['question', 'string', 'required', 'Natural language. Punctuation is matched literally.'],
+           ['limit', 'number', '10', 'Files to return. The CLI also uses 10; the MCP tool uses 8.'],
+           ['moduleKeys', 'string[]', 'auto-discovered', <>Directories to scan, relative to root or to src, lib, packages, apps, modules. An unknown key throws "No matching modules found for keys: ...". Files directly under src/ need a key such as "src" (<a href={ISSUE + '40'}>#40</a>).</>],
+           ['moduleDefinitions', 'Record<string, string[]>', 'none', 'A module name mapped to directories. This is what "modules" in code-analyzer.config.json becomes.'],
+diff --git a/uca-landing/src/docs/pages/Cli.jsx b/uca-landing/src/docs/pages/Cli.jsx
+index be4197c..c002a13 100644
+--- a/uca-landing/src/docs/pages/Cli.jsx
++++ b/uca-landing/src/docs/pages/Cli.jsx
+@@ -64,8 +64,7 @@ export default function Cli() {
+         <p>
+           Two notices can be printed before the JSON and make it invalid: the first-run telemetry banner (
+           <a href={ISSUE + '39'}>#39</a>; run <C>skannr --telemetry-off</C> once) and a &quot;Cache hit&quot; line on a repeated
+-          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>). A question containing regular-expression
+-          characters such as <C>(</C> or <C>[</C> crashes the ranker (<a href={ISSUE + '38'}>#38</a>).
++          query (<a href={ISSUE + '41'}>#41</a>; add <C>--skip-cache</C>).
+         </p>
+       </Callout>
+       <p>
+diff --git a/uca-landing/src/docs/pages/Limitations.jsx b/uca-landing/src/docs/pages/Limitations.jsx
+index ebf209a..bc365e8 100644
+--- a/uca-landing/src/docs/pages/Limitations.jsx
++++ b/uca-landing/src/docs/pages/Limitations.jsx
+@@ -134,10 +134,6 @@ export default function Limitations() {
+ 
+       <h2>Inputs that break it</h2>
+       <ul className="my-4 list-disc space-y-2 pl-6">
+-        <li>
+-          A question containing regular-expression characters such as <C>(</C> or <C>[</C> crashes both rankers and exits
+-          with code 1 (<a href={ISSUE + '38'}>#38</a>).
+-        </li>
+         <li>
+           Files directly under <C>src/</C> are not scanned unless you pass <C>--modules src</C> (
+           <a href={ISSUE + '40'}>#40</a>).
+diff --git a/uca-landing/src/docs/pages/RelevanceRanking.jsx b/uca-landing/src/docs/pages/RelevanceRanking.jsx
+index 91b99bb..7d00a47 100644
+--- a/uca-landing/src/docs/pages/RelevanceRanking.jsx
++++ b/uca-landing/src/docs/pages/RelevanceRanking.jsx
+@@ -57,14 +57,11 @@ export default function RelevanceRanking() {
+         many times. That works well for questions that name a concept the code is organized around, and badly for a
+         question whose words only appear inside function bodies.
+       </p>
+-      <Callout tone="warn" title="Punctuation in the question can crash the plain ranker">
+-        <p>
+-          The words are put into a regular expression without escaping. A question containing <C>[</C> or <C>(</C> (for
+-          example <C>skannr &quot;what does foo[ do&quot;</C>) exits with <C>Invalid regular expression</C> and status 1 (
+-          <a href="https://github.com/7vignesh/skannr/issues/38">issue #38</a>). The enhanced ranker has the same defect.
+-          Leave brackets and parentheses out of the question for now.
+-        </p>
+-      </Callout>
++      <p>
++        Punctuation in the question is matched literally: <C>foo(</C> counts occurrences of <C>foo(</C>, and characters
++        such as <C>[</C>, <C>$</C> or <C>+</C> have no special meaning. Sentence punctuation at the start or end of a word
++        (<C>? ! . , ; :</C> and quotes) is dropped, so <C>work?</C> is matched as <C>work</C>.
++      </p>
+ 
+       <h2>The enhanced ranker</h2>
+       <p>It computes three scores for every file and blends them:</p>

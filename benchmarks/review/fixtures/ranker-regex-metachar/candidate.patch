@@ -1,0 +1,527 @@
+diff --git a/src/benchmark.ts b/src/benchmark.ts
+index ba974f0..7ba31f5 100644
+--- a/src/benchmark.ts
++++ b/src/benchmark.ts
+@@ -30,6 +30,10 @@ interface BenchmarkResult {
+   analyzedSkeletonTokens: number;
+   tokenReductionVsFullScan: number;   // skeleton vs full-repo scan
+   tokenReductionVsTopN: number;       // skeleton vs top-N original files
++  top1KeywordCoverage: number;
++  avgTopKKeywordCoverage: number;
++  pathIntentMatchRate: number;
++  directoryDiversity: number;
+   enhancedRanking: boolean;
+   executionTimeMs: number;
+   topFiles: {
+@@ -41,6 +45,63 @@ interface BenchmarkResult {
+   }[];
+ }
+ 
++function extractQueryTerms(query: string): string[] {
++  return query
++    .toLowerCase()
++    .split(/[^a-z0-9]+/)
++    .filter(term => term.length > 2);
++}
++
++function computeKeywordCoverage(pathValue: string, skeleton: string, terms: string[]): number {
++  if (terms.length === 0) return 0;
++  const haystack = `${pathValue} ${skeleton}`.toLowerCase();
++  const hits = terms.filter(term => haystack.includes(term)).length;
++  return hits / terms.length;
++}
++
++function computeRankingQuality(
++  files: { path: string; skeleton: string }[],
++  query: string
++): {
++  top1KeywordCoverage: number;
++  avgTopKKeywordCoverage: number;
++  pathIntentMatchRate: number;
++  directoryDiversity: number;
++} {
++  if (files.length === 0) {
++    return {
++      top1KeywordCoverage: 0,
++      avgTopKKeywordCoverage: 0,
++      pathIntentMatchRate: 0,
++      directoryDiversity: 0,
++    };
++  }
++
++  const terms = extractQueryTerms(query);
++  const topK = files.slice(0, Math.min(5, files.length));
++  const coverages = topK.map(file => computeKeywordCoverage(file.path, file.skeleton, terms));
++
++  const top1KeywordCoverage = coverages[0] ?? 0;
++  const avgTopKKeywordCoverage = coverages.reduce((sum, value) => sum + value, 0) / topK.length;
++
++  const pathIntentMatches = topK.filter(file =>
++    terms.some(term => file.path.toLowerCase().includes(term))
++  ).length;
++  const pathIntentMatchRate = pathIntentMatches / topK.length;
++
++  const uniqueDirs = new Set(
++    topK.map(file => path.dirname(file.path).toLowerCase())
++  );
++  const directoryDiversity = uniqueDirs.size / topK.length;
++
++  return {
++    top1KeywordCoverage,
++    avgTopKKeywordCoverage,
++    pathIntentMatchRate,
++    directoryDiversity,
++  };
++}
++
+ export const BENCHMARK_SCENARIOS: BenchmarkScenario[] = [
+   { moduleKey: 'lib-server-functions', query: 'send message to room', limit: 10 },
+   { moduleKey: 'authorization', query: 'user permissions and access control', limit: 10 },
+@@ -136,6 +197,11 @@ async function benchmarkProject(
+       ? ((analyzedOriginal - analyzedSkeleton) / analyzedOriginal) * 100
+       : 0;
+ 
++  const rankingQuality = computeRankingQuality(
++    result.files.map(file => ({ path: file.path, skeleton: file.skeleton })),
++    query
++  );
++
+   return {
+     projectName,
+     projectRoot: moduleFullPath,
+@@ -147,6 +213,10 @@ async function benchmarkProject(
+     analyzedSkeletonTokens: analyzedSkeleton,
+     tokenReductionVsFullScan,
+     tokenReductionVsTopN,
++    top1KeywordCoverage: rankingQuality.top1KeywordCoverage,
++    avgTopKKeywordCoverage: rankingQuality.avgTopKKeywordCoverage,
++    pathIntentMatchRate: rankingQuality.pathIntentMatchRate,
++    directoryDiversity: rankingQuality.directoryDiversity,
+     enhancedRanking: options.enhancedRanking ?? true,
+     executionTimeMs,
+     topFiles,
+@@ -176,6 +246,10 @@ function formatResults(results: BenchmarkResult[]): string {
+     lines.push(`        Skeleton tokens sent : ${r.analyzedSkeletonTokens.toLocaleString()}`);
+     lines.push(`        Reduction vs full scan  : ${r.tokenReductionVsFullScan.toFixed(1)}% ⬇️`);
+     lines.push(`        Reduction vs top-N raw  : ${r.tokenReductionVsTopN.toFixed(1)}% ⬇️`);
++    lines.push(`        Top-1 keyword coverage  : ${(r.top1KeywordCoverage * 100).toFixed(1)}%`);
++    lines.push(`        Avg top-K coverage      : ${(r.avgTopKKeywordCoverage * 100).toFixed(1)}%`);
++    lines.push(`        Path intent match rate  : ${(r.pathIntentMatchRate * 100).toFixed(1)}%`);
++    lines.push(`        Directory diversity     : ${(r.directoryDiversity * 100).toFixed(1)}%`);
+     lines.push(`        Execution time          : ${r.executionTimeMs}ms`);
+     lines.push('');
+     lines.push(`    📁  Top Ranked Files:`);
+@@ -197,6 +271,12 @@ function formatResults(results: BenchmarkResult[]): string {
+     results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length;
+   const avgReductionTopN =
+     results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length;
++  const avgTop1Coverage =
++    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;
++  const avgTopKCoverage =
++    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;
++  const avgPathIntentMatch =
++    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;
+   const avgTime =
+     results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length;
+ 
+@@ -205,6 +285,9 @@ function formatResults(results: BenchmarkResult[]): string {
+   lines.push(`    Benchmarks run               : ${results.length}`);
+   lines.push(`    Avg reduction vs full scan   : ${avgReductionFullScan.toFixed(1)}%`);
+   lines.push(`    Avg reduction vs top-N raw   : ${avgReductionTopN.toFixed(1)}%`);
++  lines.push(`    Avg top-1 coverage           : ${(avgTop1Coverage * 100).toFixed(1)}%`);
++  lines.push(`    Avg top-K coverage           : ${(avgTopKCoverage * 100).toFixed(1)}%`);
++  lines.push(`    Avg path intent match rate   : ${(avgPathIntentMatch * 100).toFixed(1)}%`);
+   lines.push(`    Avg execution time           : ${avgTime.toFixed(0)}ms`);
+   lines.push('═══════════════════════════════════════════════════════════════════════\n');
+ 
+@@ -223,6 +306,12 @@ function saveResults(results: BenchmarkResult[], outputPath: string): void {
+         results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length,
+       avgReductionVsTopN:
+         results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length,
++      avgTop1KeywordCoverage:
++        results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length,
++      avgTopKKeywordCoverage:
++        results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length,
++      avgPathIntentMatchRate:
++        results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length,
+       avgExecutionTimeMs:
+         results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length,
+     },
+diff --git a/src/ranker-enhanced.ts b/src/ranker-enhanced.ts
+index 0cdb9ff..3710362 100644
+--- a/src/ranker-enhanced.ts
++++ b/src/ranker-enhanced.ts
+@@ -22,6 +22,154 @@ interface FileMetadata {
+   linesOfCode: number;
+ }
+ 
++interface HybridScoreBreakdown {
++  lexical: number;
++  enhanced: number;
++  structural: number;
++  dependency: number;
++  rerank: number;
++}
++
++interface PreRankRecord {
++  file: EnhancedRankedFile;
++  metadata: FileMetadata | null;
++  content: string;
++  baseScore: number;
++}
++
++function splitIdentifierTokens(input: string): string[] {
++  return input
++    .replace(/([a-z])([A-Z])/g, '$1 $2')
++    .split(/[^a-zA-Z0-9]+/)
++    .map(token => token.toLowerCase())
++    .filter(token => token.length > 2);
++}
++
++function expandQueryTerms(question: string): string[] {
++  const baseTerms = splitIdentifierTokens(question);
++  const expansions: Record<string, string[]> = {
++    auth: ['authentication', 'authorize', 'permission', 'access'],
++    authentication: ['auth', 'login', 'permission', 'session'],
++    permission: ['authorization', 'role', 'policy', 'access'],
++    message: ['messages', 'chat', 'room', 'send'],
++    upload: ['file', 'media', 'attachment', 'storage'],
++    endpoint: ['route', 'api', 'controller', 'handler'],
++    encryption: ['crypto', 'key', 'cipher', 'secure'],
++  };
++
++  const out = new Set<string>(baseTerms);
++  for (const term of baseTerms) {
++    const aliases = expansions[term];
++    if (!aliases) continue;
++    for (const alias of aliases) {
++      out.add(alias);
++    }
++  }
++  return Array.from(out);
++}
++
++function normalizeToUnit(values: number[]): number[] {
++  if (values.length === 0) return [];
++  const min = Math.min(...values);
++  const max = Math.max(...values);
++  if (max === min) {
++    return values.map(() => 0.5);
++  }
++  return values.map(value => (value - min) / (max - min));
++}
++
++function calculateLexicalScore(filePath: string, fileContent: string, terms: string[]): number {
++  if (terms.length === 0) return 0.5;
++
++  const pathTokens = splitIdentifierTokens(filePath);
++  const contentTokens = splitIdentifierTokens(fileContent);
++
++  let raw = 0;
++  for (const term of terms) {
++    const pathMatches = pathTokens.filter(token => token.includes(term)).length;
++    const contentMatches = contentTokens.filter(token => token === term).length;
++
++    if (pathMatches > 0) {
++      raw += Math.min(pathMatches * 2, 6);
++    }
++
++    if (contentMatches > 0) {
++      raw += Math.min(Math.sqrt(contentMatches), 4);
++    }
++  }
++
++  return Math.min(raw / (terms.length * 5), 1);
++}
++
++function calculateStructuralScore(
++  filePath: string,
++  question: string,
++  metadata: FileMetadata | null,
++  terms: string[]
++): number {
++  if (!metadata) return 0;
++
++  let score = 0;
++  const q = question.toLowerCase();
++
++  const exportHits = metadata.exports.filter(exp =>
++    terms.some(term => exp.toLowerCase().includes(term))
++  ).length;
++  score += Math.min(exportHits * 0.2, 0.5);
++
++  const importHits = metadata.imports.filter(imp =>
++    terms.some(term => imp.toLowerCase().includes(term))
++  ).length;
++  score += Math.min(importHits * 0.05, 0.2);
++
++  const density = metadata.linesOfCode > 0
++    ? metadata.symbolCount / Math.max(metadata.linesOfCode / 100, 1)
++    : 0;
++  score += Math.min(density * 0.05, 0.2);
++
++  if ((q.includes('where') || q.includes('entry') || q.includes('flow')) && filePath.includes('index')) {
++    score += 0.1;
++  }
++  if ((q.includes('permission') || q.includes('auth')) && filePath.includes('auth')) {
++    score += 0.15;
++  }
++  if ((q.includes('message') || q.includes('send')) && (filePath.includes('message') || filePath.includes('room'))) {
++    score += 0.15;
++  }
++
++  return Math.min(score, 1);
++}
++
++function calculateCrossRerankScore(filePath: string, content: string, question: string, terms: string[]): number {
++  const q = question.toLowerCase();
++  const contentLower = content.toLowerCase();
++  const pathLower = filePath.toLowerCase();
++
++  let score = 0;
++  for (const term of terms) {
++    if (pathLower.includes(term)) {
++      score += 0.1;
++    }
++    const termRegex = new RegExp(`\\b${term}\\b`, 'g');
++    const occurrences = (contentLower.match(termRegex) || []).length;
++    if (occurrences > 0) {
++      score += Math.min(occurrences * 0.03, 0.2);
++    }
++  }
++
++  // Phrase and intent matches get a strong rerank boost.
++  if (contentLower.includes(q) || pathLower.includes(q)) {
++    score += 0.25;
++  }
++
++  const hasVerbIntent = /(how|where|why|send|check|validate|authorize|upload)/.test(q);
++  if (hasVerbIntent && /(function|class|return|export)/.test(contentLower)) {
++    score += 0.1;
++  }
++
++  return Math.min(score, 1);
++}
++
+ /**
+  * Enhanced relevance scoring with multiple factors
+  */
+@@ -269,54 +417,94 @@ export function rankFilesEnhanced(
+   rootPath?: string
+ ): EnhancedRankedFile[] {
+   const resolvedRoot = rootPath || process.cwd();
+-  const rankedFiles: EnhancedRankedFile[] = [];
++  const expandedTerms = expandQueryTerms(question);
++  const records: PreRankRecord[] = [];
+ 
+-  // First pass: Calculate base scores with metadata
++  // First pass: collect raw component scores.
+   for (const filePath of filePaths) {
+-    const content = readFileContent(filePath);
++    const content = readFileContent(filePath) || '';
+     const metadata = extractFileMetadata(filePath);
+-    const { score, reasons } = calculateEnhancedScore(filePath, content, question, metadata || undefined);
+-
+-    rankedFiles.push({
+-      path: filePath,
+-      score,
+-      reasons,
+-      symbolCount: metadata?.symbolCount,
+-      dependencies: metadata?.imports,
++    const enhancedScore = calculateEnhancedScore(filePath, content, question, metadata || undefined);
++    const lexicalScore = calculateLexicalScore(filePath, content, expandedTerms);
++    const structuralScore = calculateStructuralScore(filePath, question, metadata, expandedTerms);
++    const reasons = [...enhancedScore.reasons];
++
++    const baseScore = (
++      lexicalScore * 0.5 +
++      enhancedScore.score * 0.3 +
++      structuralScore * 0.2
++    );
++
++    records.push({
++      file: {
++        path: filePath,
++        score: 0,
++        reasons,
++        symbolCount: metadata?.symbolCount,
++        dependencies: metadata?.imports,
++      },
++      metadata,
++      content,
++      baseScore,
+     });
+   }
+ 
+-  // Second pass: Boost scores based on dependencies
++  if (records.length === 0) {
++    return [];
++  }
++
++  // Second pass: dependency-aware score contribution.
+   const dependencyMap = analyzeDependencyGraph(filePaths, resolvedRoot);
+-  
+-  for (const file of rankedFiles) {
+-    const relativePath = path.relative(resolvedRoot, file.path);
+-    const deps = dependencyMap.get(relativePath) || [];
+-    
+-    // Boost score if this file is imported by highly-ranked files
++  const dependencyScores: number[] = [];
++
++  for (const record of records) {
++    const relativePath = path.relative(resolvedRoot, record.file.path);
+     let dependencyBoost = 0;
+-    for (const otherFile of rankedFiles) {
+-      const otherRelPath = path.relative(resolvedRoot, otherFile.path);
++
++    for (const otherRecord of records) {
++      if (otherRecord.file.path === record.file.path) continue;
++      const otherRelPath = path.relative(resolvedRoot, otherRecord.file.path);
+       const otherDeps = dependencyMap.get(otherRelPath) || [];
+-      
+       if (otherDeps.some(dep => dep.includes(path.basename(relativePath, '.ts')))) {
+-        dependencyBoost += otherFile.score * 0.1;
++        dependencyBoost += Math.max(otherRecord.baseScore, 0) * 0.15;
+       }
+     }
+ 
+-    if (dependencyBoost > 0) {
+-      file.score += dependencyBoost;
+-      file.reasons.push(`Imported by ${Math.round(dependencyBoost * 100)} highly relevant files`);
++    dependencyScores.push(dependencyBoost);
++  }
++
++  const normalizedDependencyScores = normalizeToUnit(dependencyScores);
++
++  // Third pass: normalize and combine hybrid components.
++  const normalizedBaseScores = normalizeToUnit(records.map(record => record.baseScore));
++  records.forEach((record, index) => {
++    const combined = normalizedBaseScores[index] * 0.85 + normalizedDependencyScores[index] * 0.15;
++    record.file.score = combined;
++
++    if (normalizedDependencyScores[index] > 0.2) {
++      record.file.reasons.push(`Dependency centrality boost: ${(normalizedDependencyScores[index] * 100).toFixed(0)}%`);
++    }
++  });
++
++  // Fourth pass: cross-rerank on top candidates.
++  records.sort((a, b) => b.file.score - a.file.score || a.file.path.localeCompare(b.file.path));
++  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));
++  const topRecords = records.slice(0, rerankWindow);
++  for (const record of topRecords) {
++    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);
++    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);
++    if (rerank > 0.2) {
++      record.file.reasons.push(`Cross-rerank relevance: ${(rerank * 100).toFixed(0)}%`);
+     }
+   }
+ 
+   // Sort by score descending
+-  rankedFiles.sort((a, b) => {
+-    if (b.score !== a.score) {
+-      return b.score - a.score;
++  records.sort((a, b) => {
++    if (b.file.score !== a.file.score) {
++      return b.file.score - a.file.score;
+     }
+-    return a.path.localeCompare(b.path);
++    return a.file.path.localeCompare(b.file.path);
+   });
+ 
+-  return rankedFiles.slice(0, limit);
++  return records.slice(0, limit).map(record => record.file);
+ }
+diff --git a/tests/benchmark.test.ts b/tests/benchmark.test.ts
+index 728280b..88ba3dc 100644
+--- a/tests/benchmark.test.ts
++++ b/tests/benchmark.test.ts
+@@ -25,5 +25,14 @@ describe('Benchmark Tests', () => {
+     // Verify that the project root matches the expected module path
+     const expectedPath = path.join(rcMeteorRoot, 'app/lib/server/functions');
+     expect(benchmarkResult.projectRoot).toBe(expectedPath);
++
++    expect(benchmarkResult.top1KeywordCoverage).toBeGreaterThanOrEqual(0);
++    expect(benchmarkResult.top1KeywordCoverage).toBeLessThanOrEqual(1);
++    expect(benchmarkResult.avgTopKKeywordCoverage).toBeGreaterThanOrEqual(0);
++    expect(benchmarkResult.avgTopKKeywordCoverage).toBeLessThanOrEqual(1);
++    expect(benchmarkResult.pathIntentMatchRate).toBeGreaterThanOrEqual(0);
++    expect(benchmarkResult.pathIntentMatchRate).toBeLessThanOrEqual(1);
++    expect(benchmarkResult.directoryDiversity).toBeGreaterThanOrEqual(0);
++    expect(benchmarkResult.directoryDiversity).toBeLessThanOrEqual(1);
+   });
+ });
+\ No newline at end of file
+diff --git a/tests/ranker-enhanced.test.ts b/tests/ranker-enhanced.test.ts
+new file mode 100644
+index 0000000..9a84013
+--- /dev/null
++++ b/tests/ranker-enhanced.test.ts
+@@ -0,0 +1,68 @@
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++import { rankFilesEnhanced } from '../src/ranker-enhanced';
++
++describe('rankFilesEnhanced hybrid retrieval', () => {
++  let tempDir: string;
++
++  beforeEach(() => {
++    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ranker-enhanced-'));
++  });
++
++  afterEach(() => {
++    if (fs.existsSync(tempDir)) {
++      fs.rmSync(tempDir, { recursive: true, force: true });
++    }
++  });
++
++  it('prioritizes files aligned with auth intent', () => {
++    const authFile = path.join(tempDir, 'auth-permissions.ts');
++    const genericFile = path.join(tempDir, 'utility.ts');
++
++    fs.writeFileSync(
++      authFile,
++      [
++        'export class AuthorizationService {',
++        '  checkPermission(user: string, action: string): boolean {',
++        '    return !!user && !!action;',
++        '  }',
++        '}',
++      ].join('\n'),
++      'utf-8'
++    );
++
++    fs.writeFileSync(
++      genericFile,
++      [
++        'export function sum(a: number, b: number): number {',
++        '  return a + b;',
++        '}',
++      ].join('\n'),
++      'utf-8'
++    );
++
++    const ranked = rankFilesEnhanced(
++      [authFile, genericFile],
++      'how are permissions validated for users?',
++      2,
++      tempDir
++    );
++
++    expect(ranked.length).toBe(2);
++    expect(path.basename(ranked[0].path)).toBe('auth-permissions.ts');
++  });
++
++  it('returns deterministic ordering for equal scores', () => {
++    const aFile = path.join(tempDir, 'a.ts');
++    const bFile = path.join(tempDir, 'b.ts');
++
++    fs.writeFileSync(aFile, 'export const a = 1;', 'utf-8');
++    fs.writeFileSync(bFile, 'export const b = 2;', 'utf-8');
++
++    const ranked = rankFilesEnhanced([bFile, aFile], 'zzzz-unmatched-term', 2, tempDir);
++
++    expect(ranked.length).toBe(2);
++    expect(ranked[0].path <= ranked[1].path).toBe(true);
++  });
++});

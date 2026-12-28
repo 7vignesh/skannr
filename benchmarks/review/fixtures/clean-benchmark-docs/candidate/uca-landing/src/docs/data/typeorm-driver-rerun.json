@@ -1,0 +1,27 @@
+{
+  "note": "Rerun of the typeorm/typeorm packages/typeorm/src/driver scenario from docs/benchmarks/typeorm.json at the same commit, with analyzeProject (enhancedRanking true, limit 10, skipCache true). Not part of the committed benchmark results. Per-file tokens use Skannr's approximate counter, the same one as the ranking benchmark. The checkout was in a long temp path, which affects skeleton size (issue 28).",
+  "commit": "911177c2d68511e0a75ffe189644e7def0c8d830",
+  "directoryFiles": 90,
+  "files": [
+    { "path": "mongodb/typings.ts", "raw": 38677, "skeleton": 46154 },
+    { "path": "sqlserver/SqlServerConnectionCredentialsOptions.ts", "raw": 118, "skeleton": 135 },
+    { "path": "Driver.ts", "raw": 882, "skeleton": 885 },
+    { "path": "sap/SapConnectionCredentialsOptions.ts", "raw": 71, "skeleton": 78 },
+    { "path": "mysql/MysqlConnectionCredentialsOptions.ts", "raw": 90, "skeleton": 90 },
+    { "path": "oracle/OracleConnectionCredentialsOptions.ts", "raw": 65, "skeleton": 73 },
+    { "path": "postgres/PostgresConnectionCredentialsOptions.ts", "raw": 83, "skeleton": 91 },
+    { "path": "aurora-mysql/AuroraMysqlConnectionCredentialsOptions.ts", "raw": 70, "skeleton": 71 },
+    { "path": "mysql/MysqlDriver.ts", "raw": 3538, "skeleton": 1227 },
+    { "path": "postgres/PostgresDriver.ts", "raw": 4952, "skeleton": 1374 }
+  ],
+  "typingsBreakdown": {
+    "sourceLines": 9024,
+    "raw": 38677,
+    "skeleton": 46154,
+    "importPathWrappers": 442,
+    "importPathWrapperTokens": 6630,
+    "lineRangeComments": 387,
+    "lineRangeCommentTokens": 3483,
+    "skeletonWithoutBoth": 36041
+  }
+}

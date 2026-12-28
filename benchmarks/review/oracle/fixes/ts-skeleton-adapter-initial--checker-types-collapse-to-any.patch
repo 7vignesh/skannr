@@ -1,0 +1,842 @@
+diff --git a/README.md b/README.md
+index be02e4b..3231242 100644
+--- a/README.md
++++ b/README.md
+@@ -59,20 +59,20 @@ The routing block tells agents to read files under about 120 lines directly, and
+ 
+ | Target | Files | Lines | Raw tokens | Skeleton tokens | Token reduction | Input cost saved per query* | Median skeleton time (ms) | Per file (ms) |
+ |---|---:|---:|---:|---:|---:|---:|---:|---:|
+-| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,812 | 68.4% | $0.0314 | 3,732 | 207 |
+-| skannr `src` (medium) | 50 | 10,757 | 86,781 | 25,088 | 71.1% | $0.1542 | 13,204 | 264 |
+-| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,298 | 61.4% | $0.1963 | 19,628 | 178 |
++| skannr `src/guard` (small) | 18 | 2,217 | 18,375 | 5,826 | 68.3% | $0.0314 | 3,330 | 185 |
++| skannr `src` (medium) | 51 | 10,850 | 87,655 | 25,598 | 70.8% | $0.1551 | 7,458 | 146 |
++| trpc/trpc `packages/server/src` @8405090 (large) | 110 | 18,679 | 127,823 | 49,656 | 61.2% | $0.1954 | 24,080 | 219 |
+ 
+ \* Assumed reference rate of $2.50 per 1M input tokens, applied to the measured token counts. It is not a measured price.
+ 
+ Tokens: o200k_base (gpt-tokenizer). Time: median of the timed runs for building every skeleton in the target, including reading the files.
+ 
+-Measured at skannr `a018a76` plus the fix for [#28](https://github.com/7vignesh/skannr/issues/28) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
++Measured at skannr `aac5b28` plus the fix for [#29](https://github.com/7vignesh/skannr/issues/29) on Windows x64, 11th Gen Intel Core i5-1135G7 @ 2.40GHz (8 threads), 16 GB RAM, Node v22.21.1, `gpt-tokenizer` 4.1.2. The large target is tRPC at commit `8405090`, cloned by the script into `benchmarks/.fixtures/`. Every timed run is in [`benchmarks/results/token-bench.json`](./benchmarks/results/token-bench.json). To reproduce, run `npm install && npm run bench:tokens` (the first run clones tRPC); `--targets dirA,dirB` measures your own directories.
+ 
+ How to read it:
+ 
+-- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same 50 files of `src` give 25,136 skeleton tokens from a 48-character and from a 149-character path. On tRPC, which did not change, the fix alone took the skeletons from 50,879 to 49,298 tokens (3.1% fewer). `src` itself grew from 48 to 50 files between the two measurements, so its row is not comparable with older numbers. Other models tokenize differently.
+-- **Times are not stable on this machine, and this run was slow.** The five timed runs for tRPC were 39,687, 24,823, 18,424, 19,628 and 18,214 ms; an earlier run of the code before this fix gave 10,221 ms. The fix does not add work (it passes the declaration node to the same type lookup), so treat the change in time as noise on a laptop that was not controlled, not as a result. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
++- **Token counts are exact for `o200k_base`, and they no longer depend on where the project is checked out.** Before [#28](https://github.com/7vignesh/skannr/issues/28) was fixed, a type declared in the same file was printed as `import("<absolute path>/file").Name`, so skeletons were larger in a longer checkout path: 21,417 against 22,425 skeleton tokens for the same files in two locations. Now the same files give the same skeleton from a 48- and a 149-character path. On tRPC, which did not change, that fix took the skeletons from 50,879 to 49,298 tokens. Printing written types as written ([#29](https://github.com/7vignesh/skannr/issues/29)) then added 0.7%, to 49,656: an annotation such as `AnalyzeOptions & { skipCache?: boolean }` is copied instead of collapsing to `any`. `src` itself grows as this repository does (51 files here), so its row is not comparable with older numbers. Other models tokenize differently.
++- **Times are not stable on this machine.** The five timed runs for tRPC were 18,999, 24,499, 24,284, 24,080 and 21,927 ms here, and 10,221 ms in an earlier run of older code. Neither fix adds per-file work, so treat changes in time between runs as noise on a laptop that was not controlled. Per-file skeleton cost is tracked in [#30](https://github.com/7vignesh/skannr/issues/30).
+ - **The dollar column is an assumption applied to measured tokens.** It is what the token difference would cost at the stated reference rate if you sent the whole directory raw instead of as skeletons. No model was called.
+ - **This is a different measurement from [Performance](#performance).** The table compresses every file in a directory and does no ranking. The `skannr benchmark` command (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)) asks a question and returns the 10 best-matching files as skeletons, so its reduction against the whole module also includes the effect of leaving files out. Neither replaces the other.
+ - **Only TypeScript was measured**, on three directories, on one machine.
+@@ -84,7 +84,7 @@ Whether a model answers as well from skeletons as from the full source is not me
+ When raw files are the better choice:
+ 
+ - You need to know what a function does, not what it is called. Skeletons replace function and method bodies, and most variable initializers, with a placeholder, so logic, error handling and exact constants are gone.
+-- You need exact types. In this repository's own skeletons some parameters come out as `any` where the source has a named type (`analyzeProject`'s `options` is one).
++- You need exact types for values with no written annotation. Skeletons copy written annotations exactly, but where the source wrote none and the value comes from an imported function (`z.object(...)`, `path.join(...)`), the type prints as `any`, because each skeleton is built from one file and imports do not resolve.
+ - The files are small. Each skeleton adds a header and a comment with source line numbers per declaration, so little is saved, and in one scenario of the ranking benchmark the skeletons were larger than the raw files (see [docs/BENCHMARKS.md](./docs/BENCHMARKS.md)).
+ - Skeleton building is not free: the times above are seconds to tens of seconds for the directories measured. Repeated queries are served from a cache (see [Performance](#performance)).
+ 
+diff --git a/benchmarks/results/token-bench.json b/benchmarks/results/token-bench.json
+index 8628979..615bc87 100644
+--- a/benchmarks/results/token-bench.json
++++ b/benchmarks/results/token-bench.json
+@@ -1,8 +1,8 @@
+ {
+   "schemaVersion": 1,
+   "environment": {
+-    "generatedAt": "2026-11-30T11:57:47.444Z",
+-    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
++    "generatedAt": "2026-11-30T12:31:20.782Z",
++    "skannrCommit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+     "skannrSourceModified": true,
+     "node": "v22.21.1",
+     "platform": "win32 x64",
+@@ -27,22 +27,22 @@
+       "rawChars": 72275,
+       "rawTokens": 18375,
+       "rawSha256": "79c474a9e33972ec",
+-      "skeletonChars": 23204,
+-      "skeletonTokens": 5812,
+-      "reductionPct": 68.37006802721089,
+-      "costSavedUsd": 0.0314075,
++      "skeletonChars": 23263,
++      "skeletonTokens": 5826,
++      "reductionPct": 68.29387755102042,
++      "costSavedUsd": 0.0313725,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          3454.0872999999992,
+-          3210.4206000000013,
+-          5260.1721,
+-          3915.6448999999993,
+-          3732.144199999999
++          4154.150799999999,
++          3280.9215000000004,
++          3330.184000000001,
++          3885.690899999998,
++          2985.8282
+         ],
+-        "medianMs": 3732.144199999999,
+-        "medianPerFileMs": 207.3413444444444
++        "medianMs": 3330.184000000001,
++        "medianPerFileMs": 185.0102222222223
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -50,27 +50,27 @@
+     {
+       "label": "skannr `src` (medium)",
+       "path": "src",
+-      "files": 50,
+-      "lines": 10757,
+-      "rawChars": 350781,
+-      "rawTokens": 86781,
+-      "rawSha256": "9c213dbaa203ed07",
+-      "skeletonChars": 100754,
+-      "skeletonTokens": 25088,
+-      "reductionPct": 71.09044606538298,
+-      "costSavedUsd": 0.1542325,
++      "files": 51,
++      "lines": 10850,
++      "rawChars": 354218,
++      "rawTokens": 87655,
++      "rawSha256": "98aacd9e366ff726",
++      "skeletonChars": 103063,
++      "skeletonTokens": 25598,
++      "reductionPct": 70.7968741087217,
++      "costSavedUsd": 0.15514250000000002,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          12565.735400000005,
+-          18975.980599999995,
+-          11685.233500000002,
+-          15775.247300000003,
+-          13203.731100000005
++          8757.5127,
++          6225.180899999999,
++          6025.715499999998,
++          7457.705399999999,
++          8296.564299999998
+         ],
+-        "medianMs": 13203.731100000005,
+-        "medianPerFileMs": 264.0746220000001
++        "medianMs": 7457.705399999999,
++        "medianPerFileMs": 146.2295176470588
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -83,22 +83,22 @@
+       "rawChars": 526924,
+       "rawTokens": 127823,
+       "rawSha256": "fb7fe482553fb130",
+-      "skeletonChars": 198307,
+-      "skeletonTokens": 49298,
+-      "reductionPct": 61.43260602551967,
+-      "costSavedUsd": 0.1963125,
++      "skeletonChars": 199889,
++      "skeletonTokens": 49656,
++      "reductionPct": 61.15253123459784,
++      "costSavedUsd": 0.1954175,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          39687.239,
+-          24823.237400000013,
+-          18423.9455,
+-          19627.946999999986,
+-          18213.63459999999
++          18999.0968,
++          24498.695199999987,
++          24284.37909999999,
++          24080.05800000002,
++          21926.924100000004
+         ],
+-        "medianMs": 19627.946999999986,
+-        "medianPerFileMs": 178.43588181818168
++        "medianMs": 24080.05800000002,
++        "medianPerFileMs": 218.90961818181836
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+diff --git a/src/cache.ts b/src/cache.ts
+index 8f95ac8..faa5761 100644
+--- a/src/cache.ts
++++ b/src/cache.ts
+@@ -62,7 +62,7 @@ export class CacheManager {
+     enhancedRanking?: boolean,
+     limit?: number
+   ): string {
+-    const input = `${root}|${question}|${(moduleKeys || []).join(',')}|${enhancedRanking}|${limit}|why-v1|lr-v1|py-ts1|ts-ranges-2|ts-types-2`;
++    const input = `${root}|${question}|${(moduleKeys || []).join(',')}|${enhancedRanking}|${limit}|why-v1|lr-v1|py-ts1|ts-ranges-2|ts-types-3`;
+     return crypto.createHash('md5').update(input).digest('hex');
+   }
+ 
+diff --git a/src/languages/TypeScriptAdapter.ts b/src/languages/TypeScriptAdapter.ts
+index 3d228ef..c51117b 100644
+--- a/src/languages/TypeScriptAdapter.ts
++++ b/src/languages/TypeScriptAdapter.ts
+@@ -2,10 +2,11 @@ import { Project, SourceFile } from 'ts-morph';
+ import * as path from 'path';
+ import type { SymbolLineRange } from '../types';
+ import { LanguageAdapter, SkeletonResult, Symbol } from './LanguageAdapter';
++import { declaredType, returnType } from './type-text';
+ 
+ export class TypeScriptAdapter implements LanguageAdapter {
+   name = 'typescript';
+-  version = 'ts-2';
++  version = 'ts-3';
+   extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
+ 
+   canHandle(filePath: string): boolean {
+@@ -270,7 +271,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     for (const prop of properties) {
+       const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
+       const propName = prop.getName();
+-      const propType = prop.getType().getText(prop);
++      const propType = declaredType(prop);
+       const propLine = propModifiers
+         ? `  ${propModifiers} ${propName}: ${propType};`
+         : `  ${propName}: ${propType};`;
+@@ -318,15 +319,15 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const modifiers = method.getModifiers().map((m: any) => m.getText()).join(' ');
+     const params = method.getParameters().map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     }).join(', ');
+ 
+-    const returnType = method.getReturnType().getText(method);
++    const returnTypeText = returnType(method);
+ 
+     let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
+-    signature += `(${params}): ${returnType} {`;
++    signature += `(${params}): ${returnTypeText} {`;
+     lines.push(signature);
+     lines.push('    /* trimmed */');
+     lines.push('  }');
+@@ -357,7 +358,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const params = ctor.getParameters().map((p: any) => {
+       const pModifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       const paramStr = `${pName}${optional}: ${pType}`;
+       return pModifiers ? `${pModifiers} ${paramStr}` : paramStr;
+@@ -392,15 +393,15 @@ export class TypeScriptAdapter implements LanguageAdapter {
+     const modifiers = func.getModifiers().map((m: any) => m.getText()).join(' ');
+     const params = func.getParameters().map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     }).join(', ');
+ 
+-    const returnType = func.getReturnType().getText(func);
++    const returnTypeText = returnType(func);
+ 
+     let signature = modifiers ? `${modifiers} function` : 'function';
+-    signature += ` ${name}(${params}): ${returnType} {`;
++    signature += ` ${name}(${params}): ${returnTypeText} {`;
+     lines.push(signature);
+     lines.push('  /* trimmed */');
+     lines.push('}');
+@@ -431,7 +432,7 @@ export class TypeScriptAdapter implements LanguageAdapter {
+       this.recordRange(lineRanges, `${declarationKind} ${name}`, ds, de);
+       lines.push(this.annotatedLine(filePath, rootDir, ds, de, 0));
+ 
+-      const type = decl.getType().getText(decl);
++      const type = declaredType(decl);
+       const initializer = decl.getInitializer();
+ 
+       let value = '';
+diff --git a/src/languages/type-text.ts b/src/languages/type-text.ts
+new file mode 100644
+index 0000000..a0fd0ca
+--- /dev/null
++++ b/src/languages/type-text.ts
+@@ -0,0 +1,91 @@
++/**
++ * How skeletons print a type.
++ *
++ * A skeleton is built from one file in isolation, so the type checker cannot
++ * resolve imports. Asked for a type, it collapses a union or intersection that
++ * contains an imported name to `any`, and (with strictNullChecks off) it drops
++ * `| null` and `| undefined` (#29). The source already says what the author
++ * meant, so print the written annotation whenever there is one, and ask the
++ * checker only where nothing was written.
++ */
++
++import { Node as TsNode } from 'ts-morph';
++import type { Node, Type } from 'ts-morph';
++
++/**
++ * Collapse a written type onto one line, the way the checker prints types.
++ * Whitespace inside string and template literal types (`'a  b'`) is kept.
++ */
++export function oneLine(typeText: string): string {
++  let out = '';
++  let i = 0;
++  while (i < typeText.length) {
++    const c = typeText[i];
++    if (c === "'" || c === '"' || c === '`') {
++      let j = i + 1;
++      while (j < typeText.length && typeText[j] !== c) j += typeText[j] === '\\' ? 2 : 1;
++      out += typeText.slice(i, j + 1);
++      i = j + 1;
++    } else if (/\s/.test(c)) {
++      while (i < typeText.length && /\s/.test(typeText[i])) i++;
++      out += ' ';
++    } else {
++      out += c;
++      i++;
++    }
++  }
++  return out
++    .trim()
++    .replace(/^\|\s*/, ''); // a leading `|` on a multi-line union
++}
++
++interface Annotated {
++  getTypeNode(): Node | undefined;
++  getType(): Type;
++}
++
++/**
++ * For `x = new Foo<A, B>(...)` the type is `Foo<A, B>` whatever the checker says.
++ * Without imports the checker prints `any` for an imported `Foo`. With no written
++ * type arguments this returns the bare class name (`new Set([1])` gives `Set`),
++ * which is less precise than the inferred `Set<number>` but more useful than
++ * `any`. Returns undefined when the constructor is not a plain (dotted) name.
++ */
++function typeFromNew(node: Node): string | undefined {
++  if (!TsNode.isVariableDeclaration(node) && !TsNode.isPropertyDeclaration(node)) return undefined;
++  const init = node.getInitializer();
++  if (!init || !TsNode.isNewExpression(init)) return undefined;
++  const ctor = init.getExpression().getText();
++  if (!/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(ctor)) return undefined;
++  const args = init.getTypeArguments().map((t) => oneLine(t.getText()));
++  return args.length > 0 ? `${ctor}<${args.join(', ')}>` : ctor;
++}
++
++/** The checker's text, anchored to the node so same-file types print without the absolute-path wrapper (#28). */
++function checkerType(node: Node & Annotated): string {
++  return node.getType().getText(node);
++}
++
++interface WithReturn {
++  getReturnTypeNode(): Node | undefined;
++  getReturnType(): Type;
++}
++
++/**
++ * The declared type of a parameter, property or variable: the written
++ * annotation if there is one; otherwise the checker's type, except where the
++ * checker can only say `any` for a `new SomeClass<...>()` initializer.
++ */
++export function declaredType(node: Node & Annotated): string {
++  const written = node.getTypeNode();
++  if (written) return oneLine(written.getText());
++  const inferred = checkerType(node);
++  if (inferred === 'any') return typeFromNew(node) ?? inferred;
++  return inferred;
++}
++
++/** The return type of a function or method: written if present, inferred otherwise. */
++export function returnType(node: Node & WithReturn): string {
++  const written = node.getReturnTypeNode();
++  return written ? oneLine(written.getText()) : node.getReturnType().getText(node);
++}
+diff --git a/src/mapper.ts b/src/mapper.ts
+index 709791a..e1e5203 100644
+--- a/src/mapper.ts
++++ b/src/mapper.ts
+@@ -7,6 +7,7 @@ import { Project, SourceFile, SyntaxKind } from 'ts-morph';
+ import * as path from 'path';
+ import * as fs from 'fs';
+ import type { SymbolLineRange } from './types';
++import { declaredType, returnType } from './languages/type-text';
+ 
+ export interface SymbolLocation {
+   symbolId: string;
+@@ -184,7 +185,7 @@ function processClassWithMapping(
+   for (const prop of properties) {
+     const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
+     const propName = prop.getName();
+-    const propType = prop.getType().getText(prop);
++    const propType = declaredType(prop);
+     const propLine = propModifiers
+       ? `  ${propModifiers} ${propName}: ${propType};`
+       : `  ${propName}: ${propType};`;
+@@ -258,15 +259,15 @@ function processMethodSignature(method: any, symbolId: string): string {
+   const params = method.getParameters()
+     .map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     })
+     .join(', ');
+-  const returnType = method.getReturnType().getText(method);
++  const returnTypeText = returnType(method);
+ 
+   let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
+-  signature += `(${params}): ${returnType} {`;
++  signature += `(${params}): ${returnTypeText} {`;
+   lines.push(signature);
+   lines.push(`    /* [SYMBOL:${symbolId}] - Implementation available via get_symbol_details */`);
+   lines.push('  }');
+@@ -285,7 +286,7 @@ function processConstructorSignature(ctor: any, symbolId: string): string {
+     .map((p: any) => {
+       const modifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       const paramStr = `${pName}${optional}: ${pType}`;
+       return modifiers ? `${modifiers} ${paramStr}` : paramStr;
+@@ -330,15 +331,15 @@ function processFunctionWithMapping(
+   const params = func.getParameters()
+     .map((p: any) => {
+       const pName = p.getName();
+-      const pType = p.getType().getText(p);
++      const pType = declaredType(p);
+       const optional = p.isOptional() ? '?' : '';
+       return `${pName}${optional}: ${pType}`;
+     })
+     .join(', ');
+-  const returnType = func.getReturnType().getText(func);
++  const returnTypeText = returnType(func);
+ 
+   let signature = modifiers ? `${modifiers} function` : 'function';
+-  signature += ` ${funcName}(${params}): ${returnType} {`;
++  signature += ` ${funcName}(${params}): ${returnTypeText} {`;
+   lines.push(signature);
+   lines.push(`  /* [SYMBOL:${symbolId}] - Implementation available via get_symbol_details */`);
+   lines.push('}');
+@@ -363,7 +364,7 @@ function processVariableStatementWithMapping(
+ 
+   for (const decl of declarations) {
+     const name = decl.getName();
+-    const type = decl.getType().getText(decl);
++    const type = declaredType(decl);
+     const initializer = decl.getInitializer();
+ 
+     if (initializer) {
+diff --git a/tests/type-preservation.test.ts b/tests/type-preservation.test.ts
+new file mode 100644
+index 0000000..4063da5
+--- /dev/null
++++ b/tests/type-preservation.test.ts
+@@ -0,0 +1,176 @@
++/**
++ * #29: skeletons print the type the source wrote. Imported unions and
++ * intersections no longer collapse to `any`, and `| null` / `| undefined` are kept.
++ */
++
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++import { Project } from 'ts-morph';
++
++import { buildSkeletonForFile } from '../src/skeletonizer';
++import { buildSkeletonWithMapping } from '../src/mapper';
++import { declaredType, oneLine, returnType } from '../src/languages/type-text';
++
++let root: string;
++const SOURCE = [
++  "import type { Options, Result } from './types';",
++  "import { Thing } from './thing';",
++  '',
++  'export interface Local { a: number }',
++  'export type Mode = "a" | "b";',
++  '',
++  'export function load(options?: Options & { skipCache?: boolean; retries?: number }): Promise<Result | null> {',
++  '  return Promise.resolve(null);',
++  '}',
++  '',
++  'export function find(id: string, fallback: Thing | undefined): Thing | null {',
++  '  return fallback ?? null;',
++  '}',
++  '',
++  'export function local(x: Local, m: Mode): Local[] {',
++  '  return [x];',
++  '}',
++  '',
++  'export function inferred(a: number) {',
++  '  return a * 2;',
++  '}',
++  '',
++  'export class Store {',
++  '  current: Result | null = null;',
++  '  private items = new Map<string, Thing>();',
++  '  constructor(private readonly opts: Options | undefined) {}',
++  '  get(key: string): Thing | undefined {',
++  '    return this.items.get(key);',
++  '  }',
++  '}',
++  '',
++  'export const handler: ((r: Result) => void) | null = null;',
++  'export const count = 3;',
++  '',
++  'export function multi(',
++  '  status:',
++  '    | { kind: "ok"; value: Result }',
++  '    | { kind: "error"; reason: string },',
++  "  label: 'two  spaces',",
++  '): void {}',
++].join('\n');
++
++beforeAll(() => {
++  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-types-')));
++  fs.mkdirSync(path.join(root, 'src'));
++  fs.writeFileSync(path.join(root, 'src', 'store.ts'), SOURCE);
++});
++
++afterAll(() => {
++  fs.rmSync(root, { recursive: true, force: true });
++});
++
++const skeleton = (): string => buildSkeletonForFile(path.join(root, 'src', 'store.ts'), root).skeleton;
++const mapped = (): string => buildSkeletonWithMapping(path.join(root, 'src', 'store.ts'), root).skeleton;
++
++describe('written types are printed as written (#29)', () => {
++  it('an imported intersection with an inline object prints as written, not any', () => {
++    expect(skeleton()).toContain(
++      'function load(options?: Options & { skipCache?: boolean; retries?: number }): Promise<Result | null> {',
++    );
++  });
++
++  it('an imported T | null / T | undefined keeps the null and undefined', () => {
++    const sk = skeleton();
++    expect(sk).toContain('function find(id: string, fallback: Thing | undefined): Thing | null {');
++    expect(sk).toContain('get(key: string): Thing | undefined {');
++    expect(sk).toContain('current: Result | null;');
++    expect(sk).toContain('constructor(private readonly opts: Options | undefined)');
++    expect(sk).toContain('const handler: ((r: Result) => void) | null = null;');
++  });
++
++  it('types declared in the same file are unchanged', () => {
++    expect(skeleton()).toContain('function local(x: Local, m: Mode): Local[] {');
++  });
++
++  it('positions with no annotation still use the type checker', () => {
++    const sk = skeleton();
++    expect(sk).toContain('function inferred(a: number): number {');
++    expect(sk).toContain('const count: 3 = 3;');
++  });
++
++  it('multi-line written types are collapsed to one line, string literals untouched', () => {
++    expect(skeleton()).toContain(
++      `function multi(status: { kind: "ok"; value: Result } | { kind: "error"; reason: string }, label: 'two  spaces'): void {`,
++    );
++  });
++
++  it('no signature or field in the skeleton collapses to a bare any', () => {
++    const lines = skeleton().split('\n').filter((l) => /\(|:/.test(l) && !l.trim().startsWith('//') && !l.trim().startsWith('import'));
++    expect(lines.filter((l) => /\bany\b/.test(l))).toEqual([]);
++    expect(skeleton()).toContain('private items: Map<string, Thing>;');
++  });
++
++  it('the --with-mapping skeleton prints the same written types', () => {
++    const sk = mapped();
++    expect(sk).toContain('load(options?: Options & { skipCache?: boolean; retries?: number }): Promise<Result | null> {');
++    expect(sk).toContain('find(id: string, fallback: Thing | undefined): Thing | null {');
++    expect(sk).toContain('get(key: string): Thing | undefined {');
++  });
++});
++
++describe('type-text helpers', () => {
++  it('oneLine collapses whitespace outside string literals only', () => {
++    expect(oneLine('A & {\r\n    b?: string;\r\n  }')).toBe('A & { b?: string; }');
++    expect(oneLine('| { a: 1 }\n  | { b: 2 }')).toBe('{ a: 1 } | { b: 2 }');
++    expect(oneLine("'a  b' | `x  ${string}` | \"c  d\"")).toBe("'a  b' | `x  ${string}` | \"c  d\"");
++    expect(oneLine('Map<string,   number>')).toBe('Map<string, number>');
++  });
++
++  it('declaredType / returnType prefer the annotation and fall back to the checker', () => {
++    const p = new Project({ useInMemoryFileSystem: true });
++    const sf = p.createSourceFile('/a.ts', 'import { T } from "./t";\nfunction f(a: T | null, b = 1) { return b; }');
++    const fn = sf.getFunctionOrThrow('f');
++    const [a, b] = fn.getParameters();
++    expect(declaredType(a)).toBe('T | null');
++    expect(declaredType(b)).toBe('number');
++    expect(returnType(fn)).toBe('number');
++  });
++
++  it('an unannotated `new ImportedClass()` prints the class, not any; resolvable types still come from the checker', () => {
++    const p = new Project({ useInMemoryFileSystem: true });
++    const sf = p.createSourceFile(
++      '/b.ts',
++      [
++        'import { Command } from "commander";',
++        'import * as ns from "./ns";',
++        'class Local {}',
++        'const program = new Command();',
++        'const grouped = new ns.Thing<string,   number>(1);',
++        'const local = new Local();',
++        'const counts = new Map<string, number>();',
++        'const dynamic = new (pick())();',
++      ].join('\n'),
++    );
++    const t = (n: string): string => declaredType(sf.getVariableDeclarationOrThrow(n));
++    expect(t('program')).toBe('Command');
++    expect(t('grouped')).toBe('ns.Thing<string, number>');
++    expect(t('local')).toBe('Local');
++    expect(t('counts')).toBe('Map<string, number>');
++    expect(t('dynamic')).toBe('any');
++  });
++});
++
++describe('this repository (#29 regression over real source)', () => {
++  it('the cases listed in the issue print as the source wrote them', () => {
++    const repo = path.resolve(__dirname, '..');
++    const sk = (rel: string): string => buildSkeletonForFile(path.join(repo, rel), repo).skeleton;
++    expect(sk('src/index.ts')).toMatch(
++      /function analyzeProject\(options\?: AnalyzeOptions & \{ skipCache\?: boolean; cacheConfig\?: Partial<CacheConfig>; \}\): Promise<AnalysisResult>/,
++    );
++    const cache = sk('src/cache.ts');
++    expect(cache).toContain('private hashFile(filePath: string): string | null {');
++    expect(cache).toContain('private loadFromDisk(key: string): CacheEntry | null {');
++    expect(cache).toMatch(/\n {2}get\(.*\): AnalysisResult \| null \{/);
++    expect(sk('src/watcher.ts')).toContain('options: WatchAnalyzeOptions');
++    expect(sk('src/scanner.ts')).toContain('ReturnType<typeof ignore>');
++    expect(sk('src/languages/TreeSitterAdapter.ts')).toContain('private ensureReady(ext: string): LangConfig | null {');
++    expect(sk('src/agent.ts')).toContain('SymbolMapping | null');
++  }, 60_000);
++});
+diff --git a/uca-landing/src/docs/data/token-bench.json b/uca-landing/src/docs/data/token-bench.json
+index 8628979..615bc87 100644
+--- a/uca-landing/src/docs/data/token-bench.json
++++ b/uca-landing/src/docs/data/token-bench.json
+@@ -1,8 +1,8 @@
+ {
+   "schemaVersion": 1,
+   "environment": {
+-    "generatedAt": "2026-11-30T11:57:47.444Z",
+-    "skannrCommit": "a018a76d098623cf77124f6ee8fb2df384826b32",
++    "generatedAt": "2026-11-30T12:31:20.782Z",
++    "skannrCommit": "aac5b28010c21ebe311dbbf5e91bbfdbc0151ff5",
+     "skannrSourceModified": true,
+     "node": "v22.21.1",
+     "platform": "win32 x64",
+@@ -27,22 +27,22 @@
+       "rawChars": 72275,
+       "rawTokens": 18375,
+       "rawSha256": "79c474a9e33972ec",
+-      "skeletonChars": 23204,
+-      "skeletonTokens": 5812,
+-      "reductionPct": 68.37006802721089,
+-      "costSavedUsd": 0.0314075,
++      "skeletonChars": 23263,
++      "skeletonTokens": 5826,
++      "reductionPct": 68.29387755102042,
++      "costSavedUsd": 0.0313725,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          3454.0872999999992,
+-          3210.4206000000013,
+-          5260.1721,
+-          3915.6448999999993,
+-          3732.144199999999
++          4154.150799999999,
++          3280.9215000000004,
++          3330.184000000001,
++          3885.690899999998,
++          2985.8282
+         ],
+-        "medianMs": 3732.144199999999,
+-        "medianPerFileMs": 207.3413444444444
++        "medianMs": 3330.184000000001,
++        "medianPerFileMs": 185.0102222222223
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -50,27 +50,27 @@
+     {
+       "label": "skannr `src` (medium)",
+       "path": "src",
+-      "files": 50,
+-      "lines": 10757,
+-      "rawChars": 350781,
+-      "rawTokens": 86781,
+-      "rawSha256": "9c213dbaa203ed07",
+-      "skeletonChars": 100754,
+-      "skeletonTokens": 25088,
+-      "reductionPct": 71.09044606538298,
+-      "costSavedUsd": 0.1542325,
++      "files": 51,
++      "lines": 10850,
++      "rawChars": 354218,
++      "rawTokens": 87655,
++      "rawSha256": "98aacd9e366ff726",
++      "skeletonChars": 103063,
++      "skeletonTokens": 25598,
++      "reductionPct": 70.7968741087217,
++      "costSavedUsd": 0.15514250000000002,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          12565.735400000005,
+-          18975.980599999995,
+-          11685.233500000002,
+-          15775.247300000003,
+-          13203.731100000005
++          8757.5127,
++          6225.180899999999,
++          6025.715499999998,
++          7457.705399999999,
++          8296.564299999998
+         ],
+-        "medianMs": 13203.731100000005,
+-        "medianPerFileMs": 264.0746220000001
++        "medianMs": 7457.705399999999,
++        "medianPerFileMs": 146.2295176470588
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+@@ -83,22 +83,22 @@
+       "rawChars": 526924,
+       "rawTokens": 127823,
+       "rawSha256": "fb7fe482553fb130",
+-      "skeletonChars": 198307,
+-      "skeletonTokens": 49298,
+-      "reductionPct": 61.43260602551967,
+-      "costSavedUsd": 0.1963125,
++      "skeletonChars": 199889,
++      "skeletonTokens": 49656,
++      "reductionPct": 61.15253123459784,
++      "costSavedUsd": 0.1954175,
+       "latency": {
+         "warmupRuns": 1,
+         "timedRuns": 5,
+         "runsMs": [
+-          39687.239,
+-          24823.237400000013,
+-          18423.9455,
+-          19627.946999999986,
+-          18213.63459999999
++          18999.0968,
++          24498.695199999987,
++          24284.37909999999,
++          24080.05800000002,
++          21926.924100000004
+         ],
+-        "medianMs": 19627.946999999986,
+-        "medianPerFileMs": 178.43588181818168
++        "medianMs": 24080.05800000002,
++        "medianPerFileMs": 218.90961818181836
+       },
+       "parseFailures": 0,
+       "skeletonStable": true
+diff --git a/uca-landing/src/docs/examples/ttl-cache.skeleton.txt b/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
+index 59e1519..dbb03c9 100644
+--- a/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
++++ b/uca-landing/src/docs/examples/ttl-cache.skeleton.txt
+@@ -7,11 +7,11 @@ import { readFileSync } from 'fs';
+  */
+ // src/ttl-cache.ts:16-35
+ export class TtlCache {
+-  private entries: any;
++  private entries: Map<string, CacheEntry>;
+ 
+   /** Return the cached value, or undefined if it is missing or expired. */
+   // src/ttl-cache.ts:22-30
+-  get(key: string, now: number): string {
++  get(key: string, now: number): string | undefined {
+     /* trimmed */
+   }
+ 
+diff --git a/uca-landing/src/docs/pages/AstSkeletonCompression.jsx b/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
+index a95c2f7..b069979 100644
+--- a/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
++++ b/uca-landing/src/docs/pages/AstSkeletonCompression.jsx
+@@ -48,7 +48,7 @@ export default function AstSkeletonCompression() {
+ 
+       <h2>How much it saves, honestly</h2>
+       <p>
+-        For the file above, the displayed source is 344 tokens and the displayed skeleton is 285, which is 17.2% smaller
++        For the file above, the displayed source is 344 tokens and the displayed skeleton is 291, which is 15.4% smaller
+         (<C>o200k_base</C>, counted on exactly the text shown). A short file with short bodies saves little because the
+         skeleton adds a header and a comment per declaration. The saving grows when functions are long.
+       </p>
+@@ -57,17 +57,14 @@ export default function AstSkeletonCompression() {
+         in one ranking test they were 4.3% <em>larger</em>. See <a href="/docs/benchmarks">Token &amp; Latency Benchmarks</a>.
+       </p>
+ 
+-      <Callout tone="warn" title="Three defects you can see in the skeleton above">
++      <Callout title="What the skeleton above keeps and what it drops">
+         <p>
+-          <strong>A named type became <C>any</C>.</strong> The source says{' '}
+-          <C>private entries = new Map&lt;string, CacheEntry&gt;()</C>. The skeleton says <C>private entries: any</C>. Types
+-          without a written annotation, and some with one, come out as <C>any</C> (
+-          <a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
+-        </p>
+-        <p>
+-          <strong><C>| undefined</C> was dropped.</strong> <C>get</C> returns <C>string | undefined</C> in the source and{' '}
+-          <C>string</C> in the skeleton. An agent reading only the skeleton would believe <C>get</C> never returns nothing
+-          (<a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a>).
++          <strong>Types are printed as the source wrote them.</strong> <C>get</C> returns <C>string | undefined</C> in
++          both, so an agent reading only the skeleton knows it can return nothing. Where the source wrote no type, Skannr
++          asks the type checker, and for <C>private entries = new Map&lt;string, CacheEntry&gt;()</C> it prints the
++          class being constructed, <C>Map&lt;string, CacheEntry&gt;</C>. Versions before the fix for{' '}
++          <a href="https://github.com/7vignesh/skannr/issues/29">issue #29</a> printed <C>any</C> there and dropped the{' '}
++          <C>| undefined</C>.
+         </p>
+         <p>
+           <strong>The logic of <C>loadFromFile</C> is gone,</strong> as intended. You can see that it takes a path, a cache
+diff --git a/uca-landing/src/docs/pages/Benchmarks.jsx b/uca-landing/src/docs/pages/Benchmarks.jsx
+index 07d64c4..a30cbcd 100644
+--- a/uca-landing/src/docs/pages/Benchmarks.jsx
++++ b/uca-landing/src/docs/pages/Benchmarks.jsx
+@@ -90,7 +90,9 @@ export default function Benchmarks() {
+       <p>
+         Skeleton size does not depend on where the project is checked out. Before the fix for{' '}
+         <a href={ISSUE + '28'}>#28</a>, absolute paths leaked into some types, and the same files gave a larger skeleton
+-        in a deeper directory. That fix alone made the tRPC skeletons 3.1% smaller (50,879 to 49,298 tokens).
++        in a deeper directory. That fix alone made the tRPC skeletons 3.1% smaller (50,879 to 49,298 tokens). Copying
++        written types as written (<a href={ISSUE + '29'}>#29</a>) then made them 0.7% larger again, to the 49,656 in the
++        table.
+       </p>
+ 
+       <h2>Ranking benchmark: skannr benchmark</h2>
+diff --git a/uca-landing/src/docs/pages/Limitations.jsx b/uca-landing/src/docs/pages/Limitations.jsx
+index 7ec02cd..b4bdbf8 100644
+--- a/uca-landing/src/docs/pages/Limitations.jsx
++++ b/uca-landing/src/docs/pages/Limitations.jsx
+@@ -87,13 +87,14 @@ export default function Limitations() {
+       <h2>Types are not always exact</h2>
+       <ul className="my-4 list-disc space-y-3 pl-6">
+         <li>
+-          <strong>Named types can become <C>any</C>, and <C>| null</C> can disappear</strong> (
+-          <a href={ISSUE + '29'}>#29</a>). Skeletons print types from the type checker instead of copying what the source
+-          says, and a skeleton is built from one file alone, so imports do not resolve. A parameter written as{' '}
+-          <C>AnalyzeOptions &amp; {'{ skipCache?: boolean }'}</C> prints as <C>any</C>. A return type written as{' '}
+-          <C>CacheEntry | null</C> prints as <C>CacheEntry</C>, which says the function always returns a value. In
+-          Skannr&apos;s own <C>src/</C> the issue measured 6 named types printed as <C>any</C> and 38 of 41 nullable
+-          annotations printed without the null.
++          <strong>Written types are printed as written</strong> (<a href={ISSUE + '29'}>#29</a>, fixed). A skeleton is built
++          from one file alone, so imports do not resolve and the type checker cannot see imported types. Skannr therefore
++          copies the annotation the source wrote: <C>AnalyzeOptions &amp; {'{ skipCache?: boolean }'}</C> and{' '}
++          <C>CacheEntry | null</C> come out exactly like that. Older versions asked the checker and printed <C>any</C> and{' '}
++          <C>CacheEntry</C>. Where the source wrote no type, the checker is still used, and for a value built from an
++          imported function call (for example <C>z.object(...)</C> or <C>path.join(...)</C>) it can only say <C>any</C>; in
++          Skannr&apos;s own <C>src/</C> that is 9 of 67 unannotated declarations. Copying the annotation verbatim made the
++          tRPC skeletons 0.7% larger.
+         </li>
+         <li>
+           <strong>Your local path used to appear in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>, fixed). Types

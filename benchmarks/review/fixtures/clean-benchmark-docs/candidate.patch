@@ -1,0 +1,694 @@
+diff --git a/uca-landing/src/docs/content.jsx b/uca-landing/src/docs/content.jsx
+index ab72248..87620a8 100644
+--- a/uca-landing/src/docs/content.jsx
++++ b/uca-landing/src/docs/content.jsx
+@@ -1,4 +1,3 @@
+-import CodeBlock from './CodeBlock'
+ import Introduction from './pages/Introduction'
+ import Quickstart from './pages/Quickstart'
+ import AstSkeletonCompression from './pages/AstSkeletonCompression'
+@@ -6,16 +5,8 @@ import RelevanceRanking from './pages/RelevanceRanking'
+ import AgentWorkflows from './pages/AgentWorkflows'
+ import Cli from './pages/Cli'
+ import Api from './pages/Api'
+-
+-// Pages that are still placeholders. They say so on the page, so nobody mistakes them for documentation.
+-function Placeholder({ children }) {
+-  return (
+-    <>
+-      <p>{children}</p>
+-      <p>This page is a placeholder. Its content is being written; see the docs tracking issue.</p>
+-    </>
+-  )
+-}
++import Benchmarks from './pages/Benchmarks'
++import Limitations from './pages/Limitations'
+ 
+ // One component per page, keyed by the slug in pages.js.
+ const bodies = {
+@@ -26,14 +17,8 @@ const bodies = {
+   'agent-workflows': AgentWorkflows,
+   cli: Cli,
+   api: Api,
+-  benchmarks: () => <Placeholder>Measured token and latency results.</Placeholder>,
+-  limitations: () => (
+-    <>
+-      <Placeholder>When raw files are the better choice.</Placeholder>
+-      <CodeBlock language="text" filename="example.txt">{`Placeholder text.
+-The real content arrives with the benchmarks page.`}</CodeBlock>
+-    </>
+-  ),
++  benchmarks: Benchmarks,
++  limitations: Limitations,
+ }
+ 
+ /** The component that renders the body of the page with this slug. */
+diff --git a/uca-landing/src/docs/data/ranking-results.json b/uca-landing/src/docs/data/ranking-results.json
+new file mode 100644
+index 0000000..bc99d44
+--- /dev/null
++++ b/uca-landing/src/docs/data/ranking-results.json
+@@ -0,0 +1,170 @@
++{
++  "generated": "2026-11-24",
++  "skannr": "eddbfc8 plus the --scenarios option from the PR that added this file",
++  "machine": "Windows x64, Intel Core i5-1135G7 (8 threads), 16 GB RAM, Node v22.21.1",
++  "note": "Token counts come from skannr's approximate counter (split on whitespace and punctuation), not a model tokenizer. Times are cold-cache runs.",
++  "summary": {
++    "scenarios": 6,
++    "meanReductionVsModulePct": 87.7,
++    "minReductionVsModulePct": 72.1,
++    "maxReductionVsModulePct": 96.6,
++    "meanReductionVsTopFilesRawPct": 42.7,
++    "minReductionVsTopFilesRawPct": -4.3,
++    "maxReductionVsTopFilesRawPct": 70.7,
++    "meanTop1KeywordCoveragePct": 84.5,
++    "meanAvgTop5KeywordCoveragePct": 70.8,
++    "meanPathIntentMatchPct": 73.3
++  },
++  "results": [
++    {
++      "repo": "nestjs/nest",
++      "commit": "fed38a71d927bbd8c08c454f0edb74b27ef99618",
++      "module": "packages/core",
++      "query": "dependency injection and module resolution",
++      "moduleFileCount": 318,
++      "moduleBaselineTokens": 103867,
++      "baselineIsExtrapolated": true,
++      "filesReturned": 10,
++      "topFilesRawTokens": 24370,
++      "topFilesSkeletonTokens": 7643,
++      "reductionVsModulePct": 92.6,
++      "reductionVsTopFilesRawPct": 68.6,
++      "top1KeywordCoveragePct": 100,
++      "avgTop5KeywordCoveragePct": 52,
++      "pathIntentMatchPct": 20,
++      "coldRunMs": 77320,
++      "topFiles": [
++        "packages/core/injector/injector.ts",
++        "packages/core/errors/messages.ts",
++        "packages/core/test/errors/test/messages.spec.ts",
++        "packages/core/test/injector/injector.spec.ts",
++        "packages/core/test/injector/module-ref.spec.ts"
++      ]
++    },
++    {
++      "repo": "nestjs/nest",
++      "commit": "fed38a71d927bbd8c08c454f0edb74b27ef99618",
++      "module": "packages/common",
++      "query": "exception handling and http errors",
++      "moduleFileCount": 294,
++      "moduleBaselineTokens": 74876,
++      "baselineIsExtrapolated": true,
++      "filesReturned": 10,
++      "topFilesRawTokens": 10615,
++      "topFilesSkeletonTokens": 6770,
++      "reductionVsModulePct": 91,
++      "reductionVsTopFilesRawPct": 36.2,
++      "top1KeywordCoveragePct": 60,
++      "avgTop5KeywordCoveragePct": 68,
++      "pathIntentMatchPct": 80,
++      "coldRunMs": 71643,
++      "topFiles": [
++        "packages/common/exceptions/http.exception.ts",
++        "packages/common/interfaces/http/http-server.interface.ts",
++        "packages/common/exceptions/http-version-not-supported.exception.ts",
++        "packages/common/test/exceptions/http.exception.spec.ts",
++        "packages/common/pipes/validation.pipe.ts"
++      ]
++    },
++    {
++      "repo": "typeorm/typeorm",
++      "commit": "911177c2d68511e0a75ffe189644e7def0c8d830",
++      "module": "packages/typeorm/src",
++      "query": "query builder and SQL generation",
++      "moduleFileCount": 496,
++      "moduleBaselineTokens": 527129,
++      "baselineIsExtrapolated": true,
++      "filesReturned": 10,
++      "topFilesRawTokens": 61358,
++      "topFilesSkeletonTokens": 17991,
++      "reductionVsModulePct": 96.6,
++      "reductionVsTopFilesRawPct": 70.7,
++      "top1KeywordCoveragePct": 80,
++      "avgTop5KeywordCoveragePct": 80,
++      "pathIntentMatchPct": 100,
++      "coldRunMs": 63813,
++      "topFiles": [
++        "packages/typeorm/src/query-builder/QueryBuilder.ts",
++        "packages/typeorm/src/query-builder/SelectQueryBuilder.ts",
++        "packages/typeorm/src/driver/mysql/MysqlQueryRunner.ts",
++        "packages/typeorm/src/driver/aurora-mysql/AuroraMysqlQueryRunner.ts",
++        "packages/typeorm/src/query-builder/UpdateQueryBuilder.ts"
++      ]
++    },
++    {
++      "repo": "typeorm/typeorm",
++      "commit": "911177c2d68511e0a75ffe189644e7def0c8d830",
++      "module": "packages/typeorm/src/driver",
++      "query": "database connection management",
++      "moduleFileCount": 90,
++      "moduleBaselineTokens": 181702,
++      "baselineIsExtrapolated": false,
++      "filesReturned": 10,
++      "topFilesRawTokens": 48546,
++      "topFilesSkeletonTokens": 50620,
++      "reductionVsModulePct": 72.1,
++      "reductionVsTopFilesRawPct": -4.3,
++      "top1KeywordCoveragePct": 100,
++      "avgTop5KeywordCoveragePct": 73,
++      "pathIntentMatchPct": 60,
++      "coldRunMs": 12806,
++      "topFiles": [
++        "packages/typeorm/src/driver/mongodb/typings.ts",
++        "packages/typeorm/src/driver/sqlserver/SqlServerConnectionCredentialsOptions.ts",
++        "packages/typeorm/src/driver/Driver.ts",
++        "packages/typeorm/src/driver/sap/SapConnectionCredentialsOptions.ts",
++        "packages/typeorm/src/driver/mysql/MysqlConnectionCredentialsOptions.ts"
++      ]
++    },
++    {
++      "repo": "trpc/trpc",
++      "commit": "8405090580983cc54b9fe4b062f6fc39e4e9549c",
++      "module": "packages/server",
++      "query": "router procedure and middleware",
++      "moduleFileCount": 105,
++      "moduleBaselineTokens": 50539,
++      "baselineIsExtrapolated": false,
++      "filesReturned": 10,
++      "topFilesRawTokens": 10718,
++      "topFilesSkeletonTokens": 7568,
++      "reductionVsModulePct": 85,
++      "reductionVsTopFilesRawPct": 29.4,
++      "top1KeywordCoveragePct": 100,
++      "avgTop5KeywordCoveragePct": 85,
++      "pathIntentMatchPct": 80,
++      "coldRunMs": 14361,
++      "topFiles": [
++        "packages/server/src/unstable-core-do-not-import/router.ts",
++        "packages/server/src/unstable-core-do-not-import/procedureBuilder.ts",
++        "packages/server/src/unstable-core-do-not-import/middleware.ts",
++        "packages/server/src/unstable-core-do-not-import/procedure.ts",
++        "packages/server/src/unstable-core-do-not-import/http/types.ts"
++      ]
++    },
++    {
++      "repo": "trpc/trpc",
++      "commit": "8405090580983cc54b9fe4b062f6fc39e4e9549c",
++      "module": "packages/client",
++      "query": "http link batching",
++      "moduleFileCount": 52,
++      "moduleBaselineTokens": 21263,
++      "baselineIsExtrapolated": false,
++      "filesReturned": 10,
++      "topFilesRawTokens": 5281,
++      "topFilesSkeletonTokens": 2343,
++      "reductionVsModulePct": 89,
++      "reductionVsTopFilesRawPct": 55.6,
++      "top1KeywordCoveragePct": 67,
++      "avgTop5KeywordCoveragePct": 67,
++      "pathIntentMatchPct": 100,
++      "coldRunMs": 7275,
++      "topFiles": [
++        "packages/client/src/links/httpBatchStreamLink.ts",
++        "packages/client/src/links/internals/httpUtils.ts",
++        "packages/client/src/links/httpLink.ts",
++        "packages/client/src/links/httpSubscriptionLink.ts",
++        "packages/client/src/links/httpAbortCleanup.test.ts"
++      ]
++    }
++  ]
++}
+diff --git a/uca-landing/src/docs/data/token-bench.json b/uca-landing/src/docs/data/token-bench.json
+new file mode 100644
+index 0000000..92d47da
+--- /dev/null
++++ b/uca-landing/src/docs/data/token-bench.json
+@@ -0,0 +1,107 @@
++{
++  "schemaVersion": 1,
++  "environment": {
++    "generatedAt": "2026-11-24T22:40:20.642Z",
++    "skannrCommit": "c5a0edb8eabfbd99b79840d93ec03b5732ed39b7",
++    "skannrSourceModified": false,
++    "node": "v22.21.1",
++    "platform": "win32 x64",
++    "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
++    "cpuThreads": 8,
++    "memoryGB": 16,
++    "tokenizer": {
++      "package": "gpt-tokenizer",
++      "version": "4.1.2",
++      "encoding": "o200k_base"
++    },
++    "assumedUsdPer1MInputTokens": 2.5,
++    "skeletonCall": "buildSkeletonForFile(file, targetRoot)",
++    "lineEndings": "CRLF normalized to LF before counting, for raw and skeleton alike"
++  },
++  "results": [
++    {
++      "label": "skannr `src/guard` (small)",
++      "path": "src/guard",
++      "files": 18,
++      "lines": 2217,
++      "rawChars": 72275,
++      "rawTokens": 18375,
++      "rawSha256": "79c474a9e33972ec",
++      "skeletonChars": 23737,
++      "skeletonTokens": 5950,
++      "reductionPct": 67.61904761904762,
++      "costSavedUsd": 0.0310625,
++      "latency": {
++        "warmupRuns": 1,
++        "timedRuns": 5,
++        "runsMs": [
++          2014.6147999999998,
++          2038.6602000000003,
++          1987.9004999999997,
++          2022.2386999999999,
++          1989.9806000000008
++        ],
++        "medianMs": 2014.6147999999998,
++        "medianPerFileMs": 111.92304444444443
++      },
++      "parseFailures": 0,
++      "skeletonStable": true
++    },
++    {
++      "label": "skannr `src` (medium)",
++      "path": "src",
++      "files": 48,
++      "lines": 9144,
++      "rawChars": 284265,
++      "rawTokens": 69284,
++      "rawSha256": "3d5e9e01a291d210",
++      "skeletonChars": 82572,
++      "skeletonTokens": 20346,
++      "reductionPct": 70.63391259165175,
++      "costSavedUsd": 0.12234500000000001,
++      "latency": {
++        "warmupRuns": 1,
++        "timedRuns": 5,
++        "runsMs": [
++          5546.862400000002,
++          5601.2664,
++          5520.8874,
++          5605.463099999994,
++          5715.113900000004
++        ],
++        "medianMs": 5601.2664,
++        "medianPerFileMs": 116.69305000000001
++      },
++      "parseFailures": 0,
++      "skeletonStable": true
++    },
++    {
++      "label": "trpc/trpc `packages/server/src` @8405090 (large)",
++      "path": "benchmarks/.fixtures/trpc/packages/server/src",
++      "files": 110,
++      "lines": 18679,
++      "rawChars": 526924,
++      "rawTokens": 127823,
++      "rawSha256": "fb7fe482553fb130",
++      "skeletonChars": 205008,
++      "skeletonTokens": 50879,
++      "reductionPct": 60.195739420917995,
++      "costSavedUsd": 0.19236,
++      "latency": {
++        "warmupRuns": 1,
++        "timedRuns": 5,
++        "runsMs": [
++          9987.561599999994,
++          10320.9326,
++          10161.386700000003,
++          10534.678800000009,
++          10220.843999999997
++        ],
++        "medianMs": 10220.843999999997,
++        "medianPerFileMs": 92.91676363636361
++      },
++      "parseFailures": 0,
++      "skeletonStable": true
++    }
++  ]
++}
+diff --git a/uca-landing/src/docs/data/typeorm-driver-rerun.json b/uca-landing/src/docs/data/typeorm-driver-rerun.json
+new file mode 100644
+index 0000000..b1de492
+--- /dev/null
++++ b/uca-landing/src/docs/data/typeorm-driver-rerun.json
+@@ -0,0 +1,27 @@
++{
++  "note": "Rerun of the typeorm/typeorm packages/typeorm/src/driver scenario from docs/benchmarks/typeorm.json at the same commit, with analyzeProject (enhancedRanking true, limit 10, skipCache true). Not part of the committed benchmark results. Per-file tokens use Skannr's approximate counter, the same one as the ranking benchmark. The checkout was in a long temp path, which affects skeleton size (issue 28).",
++  "commit": "911177c2d68511e0a75ffe189644e7def0c8d830",
++  "directoryFiles": 90,
++  "files": [
++    { "path": "mongodb/typings.ts", "raw": 38677, "skeleton": 46154 },
++    { "path": "sqlserver/SqlServerConnectionCredentialsOptions.ts", "raw": 118, "skeleton": 135 },
++    { "path": "Driver.ts", "raw": 882, "skeleton": 885 },
++    { "path": "sap/SapConnectionCredentialsOptions.ts", "raw": 71, "skeleton": 78 },
++    { "path": "mysql/MysqlConnectionCredentialsOptions.ts", "raw": 90, "skeleton": 90 },
++    { "path": "oracle/OracleConnectionCredentialsOptions.ts", "raw": 65, "skeleton": 73 },
++    { "path": "postgres/PostgresConnectionCredentialsOptions.ts", "raw": 83, "skeleton": 91 },
++    { "path": "aurora-mysql/AuroraMysqlConnectionCredentialsOptions.ts", "raw": 70, "skeleton": 71 },
++    { "path": "mysql/MysqlDriver.ts", "raw": 3538, "skeleton": 1227 },
++    { "path": "postgres/PostgresDriver.ts", "raw": 4952, "skeleton": 1374 }
++  ],
++  "typingsBreakdown": {
++    "sourceLines": 9024,
++    "raw": 38677,
++    "skeleton": 46154,
++    "importPathWrappers": 442,
++    "importPathWrapperTokens": 6630,
++    "lineRangeComments": 387,
++    "lineRangeCommentTokens": 3483,
++    "skeletonWithoutBoth": 36041
++  }
++}
+diff --git a/uca-landing/src/docs/pages/Benchmarks.jsx b/uca-landing/src/docs/pages/Benchmarks.jsx
+new file mode 100644
+index 0000000..6f050fa
+--- /dev/null
++++ b/uca-landing/src/docs/pages/Benchmarks.jsx
+@@ -0,0 +1,158 @@
++import CodeBlock from '../CodeBlock'
++import { Badge, Callout, C, Table } from '../prose'
++import tokenBench from '../data/token-bench.json'
++import ranking from '../data/ranking-results.json'
++
++const ISSUE = 'https://github.com/7vignesh/skannr/issues/'
++
++const int = (n) => Math.round(n).toLocaleString('en-US')
++const pct = (n) => n.toFixed(1) + '%'
++const usd = (n) => '$' + n.toFixed(4)
++const secs = (ms) => (ms / 1000).toFixed(1) + ' s'
++
++/** Everything numeric on this page is read from benchmarks/results/token-bench.json and docs/benchmarks/results.json. */
++export default function Benchmarks() {
++  const env = tokenBench.environment
++  const rows = tokenBench.results
++  const scen = ranking.results
++  const sum = ranking.summary
++  const times = scen.map((s) => s.coldRunMs)
++
++  return (
++    <>
++      <p>
++        Skannr has two benchmarks. They measure different things, use different token counters, and their numbers should
++        not be compared with each other.
++      </p>
++      <Table
++        head={['', 'bench:tokens', 'benchmark']}
++        rows={[
++          ['Command', 'npm run bench:tokens', 'skannr-benchmark (npm run benchmark)'],
++          ['What it does', 'Builds a skeleton of every file in a directory and compares it with the raw source. No question, no ranking.', 'Asks one question about one directory and returns the 10 best-matching files as skeletons. Implemented in src/benchmark.ts.'],
++          ['Token counter', 'o200k_base (gpt-tokenizer)', "Skannr's own approximate counter: splits on whitespace and punctuation"],
++          ['Ranker', 'none', 'src/ranker-enhanced.ts (enhancedRanking: true). The CLI default is src/ranker.ts.'],
++          ['Measures', 'What skeleton generation alone does to size and time.', 'Skeletons of the top 10 files against the whole directory, so most of the saving is files left out.'],
++        ]}
++      />
++
++      <h2>Directory compression: bench:tokens</h2>
++      <p>
++        For each target it lists the <C>.ts</C> and <C>.tsx</C> files once, counts the tokens of the raw source and of the
++        skeleton Skannr builds for the same files, and times building every skeleton (one warmup pass, then the median of{' '}
++        {rows[0].latency.timedRuns} timed passes). It skips <C>node_modules</C>, <C>dist</C>, <C>.git</C>, <C>.next</C> and{' '}
++        <strong><C>*.d.ts</C> files, so declaration files were not measured</strong>.
++      </p>
++      <Table
++        head={['Target', 'Files', 'Lines', 'Raw tokens', 'Skeleton tokens', 'Reduction', 'Input cost saved per query*', 'Median time', 'Per file']}
++        rows={rows.map((r) => [
++          r.label.replace(/`/g, ''),
++          r.files,
++          int(r.lines),
++          int(r.rawTokens),
++          int(r.skeletonTokens),
++          pct(r.reductionPct),
++          usd(r.costSavedUsd),
++          int(r.latency.medianMs) + ' ms',
++          int(r.latency.medianPerFileMs) + ' ms',
++        ])}
++      />
++      <p>
++        * An assumption, not a measurement: ${env.assumedUsdPer1MInputTokens.toFixed(2)} per 1M input tokens applied to the
++        measured difference. No model was called, and the price is a reference rate, so replace it with your own.
++      </p>
++      <p>
++        Tokens are <C>{env.tokenizer.encoding}</C> from <C>{env.tokenizer.package}</C> {env.tokenizer.version}, with CRLF
++        line endings normalized to LF before counting. Measured at Skannr commit <C>{env.skannrCommit.slice(0, 7)}</C> on{' '}
++        {env.platform}, {env.cpu.replace(/\(R\)|\(TM\)/g, '')} ({env.cpuThreads} threads), {env.memoryGB} GB RAM, Node{' '}
++        {env.node}. The large target is tRPC at commit <C>8405090</C>. Other models tokenize differently. Token counts were
++        identical across repeated runs.
++      </p>
++      <Callout tone="warn" title="Treat the times as rough">
++        <p>
++          The five timed runs inside one invocation agree closely (for <C>src</C>:{' '}
++          {rows[1].latency.runsMs.map((m) => int(m)).join(', ')} ms). Separate invocations do not. Running the same code
++          three times gave 18,346, 16,571 and 5,601 ms for <C>src</C>. The table is the third run, which was the fastest of
++          the three for two of the targets. The machine was on battery with other programs open, and that was not
++          controlled.
++        </p>
++      </Callout>
++      <p>
++        Skeleton size also depends on where the project is checked out, because absolute paths leak into some types (
++        <a href={ISSUE + '28'}>#28</a>). The <C>src</C> row would differ slightly in another directory.
++      </p>
++
++      <h2>Ranking benchmark: skannr benchmark</h2>
++      <p>
++        {scen.length} scenarios across three repositories. Each asks one question about one directory and counts the tokens
++        of the 10 returned skeletons.
++      </p>
++      <Table
++        head={['Repository', 'Directory', 'Query', 'Files', 'Directory tokens', 'Top 10 raw', 'Skeletons', 'vs directory', 'vs top 10 raw', 'Cold time']}
++        rows={scen.map((s) => [
++          s.repo + ' (' + s.commit.slice(0, 7) + ')',
++          s.module,
++          s.query,
++          s.moduleFileCount,
++          int(s.moduleBaselineTokens) + (s.baselineIsExtrapolated ? '*' : ''),
++          int(s.topFilesRawTokens),
++          int(s.topFilesSkeletonTokens),
++          pct(s.reductionVsModulePct),
++          pct(s.reductionVsTopFilesRawPct),
++          secs(s.coldRunMs),
++        ])}
++      />
++      <p>
++        * Estimated from a 200-file sample, because the directory has more than 200 files.
++      </p>
++      <Table
++        head={['', 'vs directory', 'vs top 10 raw']}
++        rows={[
++          ['Mean of ' + sum.scenarios, pct(sum.meanReductionVsModulePct), pct(sum.meanReductionVsTopFilesRawPct)],
++          ['Range', pct(sum.minReductionVsModulePct) + ' to ' + pct(sum.maxReductionVsModulePct), pct(sum.minReductionVsTopFilesRawPct) + ' to ' + pct(sum.maxReductionVsTopFilesRawPct)],
++        ]}
++      />
++      <p>
++        <strong>How to read it.</strong> &quot;vs directory&quot; is what you would save against pasting the whole directory.
++        Most of that comes from returning 10 files instead of hundreds, not from compression. &quot;vs top 10 raw&quot; is the
++        saving from skeletons alone on the same 10 files, and it is the smaller and more variable number. The mean top-1
++        keyword coverage was {sum.meanTop1KeywordCoveragePct}% and the mean path-intent match {sum.meanPathIntentMatchPct}%.
++        Both only check that returned files contain the query&apos;s words. They do not measure whether the files answer the
++        question.
++      </p>
++      <p>
++        <strong>Why the cold times are long.</strong> They range from {secs(Math.min(...times))} to{' '}
++        {secs(Math.max(...times))}. This benchmark runs the enhanced ranker, which asks the TypeScript compiler about every
++        file in the directory (<C>src/ranker-enhanced.ts</C>). The default CLI uses the plain ranker (<C>src/ranker.ts</C>),
++        which is not slow: a cold query over tRPC&apos;s <C>packages/server</C> (105 files) took 2.4 s through the CLI. The
++        MCP tool uses the enhanced ranker. Details and timings are in <a href={ISSUE + '30'}>#30</a> and{' '}
++        <a href={ISSUE + '16'}>#16</a>, and on the <a href="/docs/relevance-ranking">ranking page</a>.
++      </p>
++
++      <h2>Answer quality: not measured</h2>
++      <p>
++        <C>npm run bench:eval</C> asks a model eight questions about the Skannr repository, once with the raw source of the
++        files that hold the answer and once with their skeletons, and scores the answers by checking that they name the
++        required files and symbols. It needs <C>OPENROUTER_API_KEY</C> or <C>OPENAI_API_KEY</C>. <strong>It has not been
++        run</strong>, so there is no accuracy result and nothing on this page says that answers from skeletons are as
++        good as answers from source. <C>npm run bench:eval -- --dry-run</C> validates the questions and builds the prompts
++        without calling a model.
++      </p>
++
++      <h2>Reproduce</h2>
++      <CodeBlock language="bash" filename="terminal (from a checkout of the Skannr repository)">
++        {`npm install
++npm run bench:tokens                       # first run clones tRPC into benchmarks/.fixtures/
++npm run bench:tokens -- --targets dirA,dirB   # your own directories`}
++      </CodeBlock>
++      <p>
++        The ranking benchmark is run from the repository being measured, and the <C>--scenarios</C> option is{' '}
++        <Badge tone="warn">main only</Badge> (it is not in the published <C>skannr@0.2.4</C>). The scenario files and the
++        exact commands are in <C>docs/BENCHMARKS.md</C>. Only TypeScript was measured, on one machine.
++      </p>
++      <p>
++        When the skeletons do worse than raw files, or are wrong, see <a href="/docs/limitations">Limitations &amp; Edge
++        Cases</a>.
++      </p>
++    </>
++  )
++}
+diff --git a/uca-landing/src/docs/pages/Limitations.jsx b/uca-landing/src/docs/pages/Limitations.jsx
+new file mode 100644
+index 0000000..eb6fdf3
+--- /dev/null
++++ b/uca-landing/src/docs/pages/Limitations.jsx
+@@ -0,0 +1,157 @@
++import { Callout, C, Table } from '../prose'
++import rerun from '../data/typeorm-driver-rerun.json'
++import ranking from '../data/ranking-results.json'
++
++const ISSUE = 'https://github.com/7vignesh/skannr/issues/'
++
++const int = (n) => Math.round(n).toLocaleString('en-US')
++const pct = (n) => n.toFixed(1) + '%'
++
++/** When raw files are the better choice, with evidence. Numbers come from the data files in ../data. */
++export default function Limitations() {
++  const driver = ranking.results.find((r) => r.module.endsWith('/driver'))
++  const big = rerun.files[0]
++  const rest = rerun.files.slice(1)
++  const restRaw = rest.reduce((s, f) => s + f.raw, 0)
++  const restSkel = rest.reduce((s, f) => s + f.skeleton, 0)
++  const totalRaw = rerun.files.reduce((s, f) => s + f.raw, 0)
++  const totalSkel = rerun.files.reduce((s, f) => s + f.skeleton, 0)
++  const b = rerun.typingsBreakdown
++
++  return (
++    <>
++      <p>
++        A skeleton is a summary, and a summary loses things. This page lists what is lost, the cases where skeletons are
++        not smaller, and the open defects that make skeletons less exact than they should be. Each defect links to its
++        issue and is described as open, not fixed.
++      </p>
++
++      <h2>Use the raw file when you need to know what the code does</h2>
++      <p>
++        Function and method bodies are replaced by a placeholder, and so are most variable values (anything over 50
++        characters, or containing <C>{'{'}</C> or <C>=&gt;</C>). Logic, error handling, constants, and the order of
++        operations are not in the skeleton. A skeleton tells a model <em>what exists and where</em>. It cannot tell it how
++        a function behaves. The <a href="/docs/ast-skeleton-compression">skeleton page</a> lists what is kept and what is
++        dropped, from a real before and after.
++      </p>
++      <p>
++        Skannr gives you a way back: every declaration carries its line range in the original file, so the next step is to
++        read those lines. See <a href="/docs/agent-workflows">Agent Context Workflows</a>.
++      </p>
++
++      <h2>A case where the skeletons were larger than the source</h2>
++      <p>
++        In the ranking benchmark, the TypeORM scenario <C>{driver.module}</C> (query &quot;{driver.query}&quot;, commit{' '}
++        <C>{driver.commit.slice(0, 7)}</C>) returned 10 files with {int(driver.topFilesRawTokens)} raw tokens. Their
++        skeletons came to {int(driver.topFilesSkeletonTokens)}. That is {pct(Math.abs(driver.reductionVsTopFilesRawPct))}{' '}
++        <em>more</em> tokens, the one negative result of the six.
++      </p>
++      <p>
++        The same scenario was run again on that commit to see why. The totals differ slightly from the published
++        run ({int(totalRaw)} raw and {int(totalSkel)} skeleton tokens, instead of {int(driver.topFilesSkeletonTokens)}),
++        because skeleton size depends on the path of the checkout (<a href={ISSUE + '28'}>#28</a>). The breakdown by file:
++      </p>
++      <Table
++        head={['File', 'Raw tokens', 'Skeleton tokens']}
++        rows={rerun.files.map((f) => [f.path, int(f.raw), int(f.skeleton)])}
++      />
++      <ul className="my-4 list-disc space-y-2 pl-6">
++        <li>
++          <strong>One file decides the result.</strong> <C>{big.path}</C> is {int(rerun.typingsBreakdown.sourceLines)} lines of
++          declarations (a bundled typings file, with comments such as &quot;Excluded from this release type&quot;). It is{' '}
++          {int(big.raw)} of the {int(totalRaw)} raw tokens. A file that is already all declarations has nothing for the
++          skeleton to remove, and the skeleton adds to it.
++        </li>
++        <li>
++          <strong>What the skeleton added to that file:</strong> {int(b.importPathWrappers)} <C>import(&quot;...&quot;)</C>{' '}
++          wrappers around type names, which carry your local absolute path ({int(b.importPathWrapperTokens)} tokens,{' '}
++          <a href={ISSUE + '28'}>#28</a>), and {int(b.lineRangeComments)} line-range comments ({int(b.lineRangeCommentTokens)}{' '}
++          tokens). Without both, the skeleton would be {int(b.skeletonWithoutBoth)} tokens, below the source&apos;s{' '}
++          {int(b.raw)}.
++        </li>
++        <li>
++          <strong>The other nine files together shrank.</strong> {int(restRaw)} raw tokens became {int(restSkel)} (
++          {pct((1 - restSkel / restRaw) * 100)} fewer). The two driver classes, <C>MysqlDriver.ts</C> and{' '}
++          <C>PostgresDriver.ts</C>, lost 65% and 72%. The other seven files did not shrink: six small credential-option files
++          and <C>Driver.ts</C> came out 0 to 17 tokens larger, because the header and line comments cost more than the
++          little they removed.
++        </li>
++      </ul>
++      <p>
++        Two lessons follow. For declaration-heavy files, send the raw file. And a ranker that puts one huge declarations
++        file in the top 10 can erase the savings of the other nine; nothing in Skannr limits that. The{' '}
++        <C>bench:tokens</C> benchmark skips <C>*.d.ts</C> files, so it does not measure true declaration files at all.
++      </p>
++
++      <h2>Types are not always exact</h2>
++      <ul className="my-4 list-disc space-y-3 pl-6">
++        <li>
++          <strong>Named types can become <C>any</C>, and <C>| null</C> can disappear</strong> (
++          <a href={ISSUE + '29'}>#29</a>). Skeletons print types from the type checker instead of copying what the source
++          says, and a skeleton is built from one file alone, so imports do not resolve. A parameter written as{' '}
++          <C>AnalyzeOptions &amp; {'{ skipCache?: boolean }'}</C> prints as <C>any</C>. A return type written as{' '}
++          <C>CacheEntry | null</C> prints as <C>CacheEntry</C>, which says the function always returns a value. In
++          Skannr&apos;s own <C>src/</C> the issue measured 6 named types printed as <C>any</C> and 38 of 41 nullable
++          annotations printed without the null.
++        </li>
++        <li>
++          <strong>Your local path appears in the skeleton</strong> (<a href={ISSUE + '28'}>#28</a>). Types declared in
++          another file print as <C>import(&quot;&lt;absolute path&gt;/src/x&quot;).Name</C>. The path is in the JSON that the
++          CLI and the MCP tool return, so it reaches any model provider that receives it. It also makes the size of a
++          skeleton depend on where the project is checked out: the same 48 files gave 21,417 and 22,425 skeleton tokens in
++          two locations, a 4.7% difference.
++        </li>
++      </ul>
++
++      <h2>Languages</h2>
++      <p>
++        TypeScript and JavaScript are skeletonized. Python, Go, Rust and Java are advertised but are not: those files come
++        back as their first 50 lines, and symbol and import extraction return nothing (
++        <a href={ISSUE + '37'}>#37</a>). Everything measured on these pages is TypeScript.
++      </p>
++
++      <h2>Speed</h2>
++      <p>
++        Building skeletons is not free: 93 to 117 ms per file in the directory benchmark. Ranking with the enhanced ranker
++        asks the TypeScript compiler about every file in the directory, which costs about 125 ms per file (
++        <a href={ISSUE + '30'}>#30</a>). A cold MCP query over a directory of a few hundred files can take a minute (
++        <a href={ISSUE + '16'}>#16</a>). Repeated queries are answered from a cache. The default CLI ranker does not have
++        this cost.
++      </p>
++
++      <h2>Small files</h2>
++      <p>
++        Each skeleton has a header line and a comment with the source line range of every declaration. On a short file
++        that overhead can cost more than the body it removes. In the TypeORM rerun, six credential-option files of 65 to
++        118 raw tokens each came out 0 to 17 tokens larger.
++      </p>
++
++      <h2>Inputs that break it</h2>
++      <ul className="my-4 list-disc space-y-2 pl-6">
++        <li>
++          A question containing regular-expression characters such as <C>(</C> or <C>[</C> crashes both rankers and exits
++          with code 1 (<a href={ISSUE + '38'}>#38</a>).
++        </li>
++        <li>
++          Files directly under <C>src/</C> are not scanned unless you pass <C>--modules src</C> (
++          <a href={ISSUE + '40'}>#40</a>).
++        </li>
++        <li>
++          With <C>--json</C>, a first-run banner or a &quot;Cache hit&quot; line can precede the JSON (
++          <a href={ISSUE + '39'}>#39</a>, <a href={ISSUE + '41'}>#41</a>).
++        </li>
++        <li>
++          The percentage in the header of the human output is 100 times too small (<a href={ISSUE + '14'}>#14</a>).
++        </li>
++      </ul>
++
++      <Callout title="What has not been measured">
++        <p>
++          Whether a model answers as well from skeletons as from the full source. The harness exists (
++          <C>npm run bench:eval</C>) and has not been run. Treat every token saving on these pages as a saving in size, not
++          in cost or in answer quality.
++        </p>
++      </Callout>
++    </>
++  )
++}

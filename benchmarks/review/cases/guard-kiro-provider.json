@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "guard-kiro-provider",
+  "split": "calibration",
+  "series": "guard-cli-providers",
+  "title": "feat(guard): auto-detect CLI providers, no API key needed",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "92eee1a54a43daf2ef209e3d26c2f9ff860044b2",
+    "candidateCommit": "dba161263dbaf4753538288e796f6732b56afcee",
+    "fixCommits": [
+      "243343d1bd06c669b38db7b528a6a0737944e396"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/91"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "src/guard/provider.ts",
+    "src/guard/rules-loader.ts",
+    "src/guard/schema.ts",
+    "src/guard/types.ts"
+  ],
+  "requirements": [
+    "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+    "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+  ],
+  "fixture": {
+    "id": "guard-kiro-provider",
+    "baseDir": "fixtures/guard-kiro-provider/base",
+    "candidateDir": "fixtures/guard-kiro-provider/candidate",
+    "candidatePatch": "fixtures/guard-kiro-provider/candidate.patch",
+    "sha256": "f489eeee042f7059e79e11156aa973ee5dd4a6a361387a428e508c133974b8c7"
+  }
+}

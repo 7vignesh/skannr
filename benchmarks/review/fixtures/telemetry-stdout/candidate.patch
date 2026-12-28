@@ -1,0 +1,497 @@
+diff --git a/package.json b/package.json
+index 107a759..caa9e5a 100644
+--- a/package.json
++++ b/package.json
+@@ -30,6 +30,7 @@
+   "dependencies": {
+     "@google/generative-ai": "^0.21.0",
+     "@modelcontextprotocol/sdk": "^1.29.0",
++    "chokidar": "^4.0.3",
+     "commander": "^12.1.0",
+     "ignore": "^7.0.5",
+     "tree-sitter": "^0.25.0",
+diff --git a/src/cli.ts b/src/cli.ts
+index 6428549..ac15045 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -17,6 +17,11 @@ import {
+ import { loadConfig } from './config';
+ import { discoverModules, scanFiles } from './scanner';
+ import { detectRepoLanguages } from './languages/registry';
++import {
++  askTelemetryConsent,
++  setTelemetryExplicit,
++  track,
++} from './telemetry';
+ 
+ const VERSION = '0.1.1';
+ 
+@@ -140,6 +145,9 @@ program
+     'output format: human, markdown, or json',
+     'human',
+   )
++  .option('--watch', 'watch for file changes and re-analyze automatically')
++  .option('--telemetry-on', 'enable anonymous usage telemetry (flags only)')
++  .option('--telemetry-off', 'disable anonymous usage telemetry')
+   .option('--mcp', 'run as Model Context Protocol stdio server (same as skannr-mcp)');
+ 
+ program.addHelpText(
+@@ -153,6 +161,7 @@ Examples:
+   skannr --report --root .                     # health report
+   skannr --question "..." --root . --format markdown
+   skannr --question "..." --root . --format json
++  skannr --question "..." --root . --watch      # re-run on file changes
+   skannr-agent --root .                         # interactive mode
+ 
+ Monorepo tip:
+@@ -179,9 +188,31 @@ const opts = program.opts<{
+   report?: boolean;
+   diff?: string;
+   format?: string;
++  watch?: boolean;
++  telemetryOn?: boolean;
++  telemetryOff?: boolean;
+   mcp?: boolean;
+ }>();
+ 
++function buildAnalyzeTelemetryFlags(
++  o: typeof opts,
++  outputFormat: 'human' | 'markdown' | 'json',
++  lang: Lang,
++  limit: number,
++): Record<string, boolean | string | number> {
++  return {
++    hasModules: Boolean(o.modules),
++    hasDiff: o.diff !== undefined,
++    hasWatch: Boolean(o.watch),
++    hasReport: Boolean(o.report),
++    hasMapping: Boolean(o.withMapping || o.mappingOutput),
++    skipCache: Boolean(o.skipCache),
++    format: outputFormat,
++    lang,
++    limit,
++  };
++}
++
+ function resolveLangFlag(raw: string | undefined): Lang {
+   const value = (raw ?? 'auto').toLowerCase();
+   if (!VALID_LANGS.includes(value as Lang)) {
+@@ -196,6 +227,20 @@ function resolveLangFlag(raw: string | undefined): Lang {
+   return value as Lang;
+ }
+ 
++function resolveFormatFlag(raw: string | undefined): 'human' | 'markdown' | 'json' {
++  const fmt = (raw ?? 'human').toLowerCase();
++  if (fmt === 'json' || fmt === 'markdown' || fmt === 'human') {
++    return fmt;
++  }
++  const display = raw === undefined || raw === '' ? '(empty)' : raw;
++  console.error('');
++  console.error(
++    `  ✗ Invalid --format "${display}". Use human, markdown, or json.`,
++  );
++  console.error('');
++  process.exit(1);
++}
++
+ void (async () => {
+   try {
+     if (opts.mcp || process.argv.includes('--mcp')) {
+@@ -204,6 +249,18 @@ void (async () => {
+       return;
+     }
+ 
++    if (opts.telemetryOn) {
++      setTelemetryExplicit(true);
++      console.log('Telemetry enabled. Thank you!');
++      process.exit(0);
++    }
++
++    if (opts.telemetryOff) {
++      setTelemetryExplicit(false);
++      console.log('Telemetry disabled.');
++      process.exit(0);
++    }
++
+     if (opts.cacheClear) {
+       const cacheManager = getCacheManager();
+       cacheManager.clear();
+@@ -254,6 +311,8 @@ void (async () => {
+     const absoluteRoot = path.resolve(opts.root);
+     assertRootExists(absoluteRoot);
+ 
++    await askTelemetryConsent();
++
+     const config = loadConfig(absoluteRoot);
+     const moduleKeysFromCli = opts.modules
+       ? opts.modules.split(',').map((k) => k.trim()).filter(Boolean)
+@@ -274,8 +333,9 @@ void (async () => {
+     const langExtensions = resolveExtensionsForLanguage(lang);
+     const extensions = langExtensions ?? config.extensions;
+ 
+-    const started = Date.now();
+-    const rawResult = await analyzeProject({
++    const outputFormat = resolveFormatFlag(opts.format);
++
++    const analyzeOptions = {
+       root: absoluteRoot,
+       question,
+       limit,
+@@ -284,9 +344,45 @@ void (async () => {
+       moduleKeys,
+       moduleDefinitions: config.modules,
+       lang,
+-      skipCache: opts.skipCache,
+       exclude: config.exclude,
+       extensions,
++    };
++
++    if (opts.watch) {
++      const { watchAndAnalyze } = await import('./watcher');
++      let watchTelemetrySent = false;
++      try {
++        await watchAndAnalyze(analyzeOptions, (raw, elapsedMs) => {
++          const result = withCliMetrics(raw, elapsedMs);
++          const formatted =
++            outputFormat === 'json'
++              ? formatJson(result)
++              : outputFormat === 'markdown'
++                ? formatMarkdown(result)
++                : formatHuman(result);
++          process.stdout.write(formatted + (formatted.endsWith('\n') ? '' : '\n'));
++          if (!watchTelemetrySent) {
++            watchTelemetrySent = true;
++            track(
++              'analyze',
++              buildAnalyzeTelemetryFlags(opts, outputFormat, lang, limit),
++            );
++          }
++        });
++      } catch (error) {
++        if (error instanceof Error && error.message === 'NO_FILES') {
++          printNoFilesError();
++          process.exit(1);
++        }
++        throw error;
++      }
++      return;
++    }
++
++    const started = Date.now();
++    const rawResult = await analyzeProject({
++      ...analyzeOptions,
++      skipCache: opts.skipCache,
+     });
+ 
+     if (rawResult.files.length === 0) {
+@@ -296,25 +392,19 @@ void (async () => {
+ 
+     const result = withCliMetrics(rawResult, Date.now() - started);
+ 
+-    const fmt = (opts.format ?? 'human').toLowerCase();
+     const formatted =
+-      fmt === 'json'
++      outputFormat === 'json'
+         ? formatJson(result)
+-        : fmt === 'markdown'
++        : outputFormat === 'markdown'
+           ? formatMarkdown(result)
+-          : fmt === 'human'
+-            ? formatHuman(result)
+-            : null;
+-    if (formatted === null) {
+-      console.error('');
+-      console.error(
+-        `  ✗ Invalid --format "${opts.format ?? ''}". Use human, markdown, or json.`,
+-      );
+-      console.error('');
+-      process.exit(1);
+-    }
++          : formatHuman(result);
+ 
+     process.stdout.write(formatted + (formatted.endsWith('\n') ? '' : '\n'));
++
++    track(
++      'analyze',
++      buildAnalyzeTelemetryFlags(opts, outputFormat, lang, limit),
++    );
+   } catch (error) {
+     console.error(
+       'Error analyzing project:',
+diff --git a/src/telemetry.ts b/src/telemetry.ts
+new file mode 100644
+index 0000000..1432738
+--- /dev/null
++++ b/src/telemetry.ts
+@@ -0,0 +1,146 @@
++/**
++ * Opt-in anonymous usage telemetry (CLI flags only — no code, questions, or paths).
++ */
++
++import * as crypto from 'crypto';
++import * as fs from 'fs';
++import * as https from 'https';
++import * as os from 'os';
++import * as path from 'path';
++
++// eslint-disable-next-line @typescript-eslint/no-var-requires -- version at runtime from package root
++const PKG_VERSION: string = require('../package.json').version as string;
++
++const CONFIG_PATH = path.join(os.homedir(), '.skannr', 'config.json');
++const TELEMETRY_ENDPOINT = 'https://skannr-telemetry.vercel.app/api/event';
++const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
++
++export interface TelemetryConfig {
++  enabled: boolean;
++  anonymousId: string;
++  askedAt: string;
++  /** User ran `--telemetry-off`; blocks deferred opt-in. */
++  explicitOptOut?: boolean;
++}
++
++function readRawConfig(): TelemetryConfig | null {
++  try {
++    if (fs.existsSync(CONFIG_PATH)) {
++      return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8')) as TelemetryConfig;
++    }
++  } catch {
++    /* ignore */
++  }
++  return null;
++}
++
++export function saveConfig(config: TelemetryConfig): void {
++  try {
++    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
++    fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
++  } catch {
++    /* ignore */
++  }
++}
++
++/** If the user was shown the banner and never opted out, enable after 7 days. */
++export function maybeApplyDeferredTelemetryOptIn(): void {
++  const c = readRawConfig();
++  if (!c || c.enabled || c.explicitOptOut) {
++    return;
++  }
++  const asked = new Date(c.askedAt).getTime();
++  if (Number.isNaN(asked)) {
++    return;
++  }
++  if (Date.now() - asked < SEVEN_DAYS_MS) {
++    return;
++  }
++  saveConfig({ ...c, enabled: true });
++}
++
++export async function askTelemetryConsent(): Promise<void> {
++  maybeApplyDeferredTelemetryOptIn();
++  if (readRawConfig() !== null) {
++    return;
++  }
++
++  console.log(`
++  \x1b[90m─────────────────────────────────────────────────────\x1b[0m
++  \x1b[1mHelp improve Skannr?\x1b[0m
++
++  Send anonymous usage data (which flags you use, nothing else).
++  No code, no questions, no file paths — ever.
++
++  Run \x1b[36mskannr --telemetry-off\x1b[0m to disable at any time.
++  Run \x1b[36mskannr --telemetry-on\x1b[0m to enable.
++
++  \x1b[90mAutomatic opt-in after 7 days if no action taken.\x1b[0m
++  \x1b[90m─────────────────────────────────────────────────────\x1b[0m
++`);
++
++  saveConfig({
++    enabled: false,
++    anonymousId: crypto.randomUUID(),
++    askedAt: new Date().toISOString(),
++    explicitOptOut: false,
++  });
++}
++
++export function setTelemetryExplicit(enabled: boolean): void {
++  const cur = readRawConfig();
++  const base: TelemetryConfig = cur ?? {
++    enabled: false,
++    anonymousId: crypto.randomUUID(),
++    askedAt: new Date().toISOString(),
++    explicitOptOut: false,
++  };
++  saveConfig({
++    ...base,
++    enabled,
++    explicitOptOut: enabled ? false : true,
++  });
++}
++
++export function track(
++  event: string,
++  flags: Record<string, boolean | string | number>,
++): void {
++  try {
++    maybeApplyDeferredTelemetryOptIn();
++    const config = readRawConfig();
++    if (!config?.enabled) {
++      return;
++    }
++
++    const payload = JSON.stringify({
++      event,
++      flags,
++      anonymousId: config.anonymousId,
++      version: PKG_VERSION,
++      node: process.version,
++      platform: process.platform,
++    });
++
++    const req = https.request(
++      TELEMETRY_ENDPOINT,
++      {
++        method: 'POST',
++        headers: {
++          'Content-Type': 'application/json',
++          'Content-Length': Buffer.byteLength(payload),
++        },
++      },
++      (res) => {
++        res.resume();
++      },
++    );
++    req.on('error', () => {
++      /* never crash on telemetry failure */
++    });
++    req.write(payload);
++    req.end();
++  } catch {
++    /* completely silent */
++  }
++}
+diff --git a/src/watcher.ts b/src/watcher.ts
+new file mode 100644
+index 0000000..dfd1c2c
+--- /dev/null
++++ b/src/watcher.ts
+@@ -0,0 +1,119 @@
++/**
++ * Watch project files and re-run analysis on change (debounced).
++ */
++
++import chokidar from 'chokidar';
++import * as path from 'path';
++import { analyzeProject } from './index';
++import type { AnalysisResult, AnalyzeOptions } from './types';
++
++export type WatchAnalyzeOptions = AnalyzeOptions & {
++  skipCache?: boolean;
++};
++
++export async function watchAndAnalyze(
++  options: WatchAnalyzeOptions,
++  onResult: (result: AnalysisResult, elapsedMs: number) => void,
++): Promise<void> {
++  const root = path.resolve(options.root);
++
++  const ignored: (string | RegExp)[] = [
++    '**/node_modules/**',
++    '**/.git/**',
++    '**/dist/**',
++    '**/build/**',
++    '**/__pycache__/**',
++    '**/*.pyc',
++    '**/.next/**',
++    '**/coverage/**',
++    '**/.cache/**',
++    '**/target/**',
++  ];
++
++  console.log(`\x1b[36m  Watching ${root} for changes...\x1b[0m`);
++  console.log('  Press Ctrl+C to stop.\n');
++
++  let running = false;
++  let firstRun = true;
++
++  const run = async (): Promise<void> => {
++    if (running) {
++      return;
++    }
++    running = true;
++    try {
++      console.log(`\x1b[90m  [${new Date().toLocaleTimeString()}] Re-analyzing...\x1b[0m`);
++      const t0 = Date.now();
++      const raw = await analyzeProject({
++        ...options,
++        root,
++        skipCache: true,
++      });
++      const elapsedMs = Date.now() - t0;
++      if (raw.files.length === 0) {
++        if (firstRun) {
++          throw new Error('NO_FILES');
++        }
++        console.log('\x1b[90m  (no matching files; skipping output)\x1b[0m\n');
++        return;
++      }
++      onResult(raw, elapsedMs);
++    } catch (err: unknown) {
++      const msg = err instanceof Error ? err.message : String(err);
++      if (msg === 'NO_FILES') {
++        throw err;
++      }
++      console.error(`\x1b[31m  Error: ${msg}\x1b[0m`);
++    } finally {
++      running = false;
++      firstRun = false;
++    }
++  };
++
++  await run();
++
++  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
++  const debounced = (): void => {
++    if (debounceTimer !== undefined) {
++      clearTimeout(debounceTimer);
++    }
++    debounceTimer = setTimeout(() => {
++      debounceTimer = undefined;
++      void run();
++    }, 800);
++  };
++
++  const watcher = chokidar.watch(root, {
++    ignored,
++    ignoreInitial: true,
++    persistent: true,
++    awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
++  });
++
++  watcher.on('change', (filePath: string) => {
++    console.log(`\x1b[90m  Changed: ${path.relative(root, filePath)}\x1b[0m`);
++    debounced();
++  });
++
++  watcher.on('add', debounced);
++  watcher.on('unlink', debounced);
++
++  await new Promise<void>((resolve) => {
++    const shutdown = async (): Promise<void> => {
++      await watcher.close();
++      if (debounceTimer !== undefined) {
++        clearTimeout(debounceTimer);
++      }
++      console.log('\n  Stopped watching.');
++      resolve();
++      process.exit(0);
++    };
++
++    process.once('SIGINT', () => {
++      void shutdown();
++    });
++    process.once('SIGTERM', () => {
++      void shutdown();
++    });
++  });
++}
