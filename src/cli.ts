@@ -540,8 +540,7 @@ program
   .command('skeleton <file>')
   .description('Print the skeleton and exact symbol line ranges of one file (cached in .skannr/cache)')
   .option('--root <path>', 'project root directory; <file> is resolved against it', process.cwd())
-  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
-  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
+  .option('--json', 'output as JSON')
   .option('--no-cache', 'ignore .skannr/cache and rebuild')
   .action(async (file: string, cmdOpts: { root: string; json?: boolean; cache?: boolean }) => {
     const { getFileSkeleton, SkeletonError } = await import('./skeleton-store');
@@ -688,8 +687,7 @@ hooksCommand
   .option('--root <path>', 'git repository root', process.cwd())
   .option('--from <rev>', 'old revision, or "none" for every file in --to', 'HEAD~1')
   .option('--to <rev>', 'new revision', 'HEAD')
-  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
-  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
+  .option('--json', 'output as JSON')
   .action(async (cmdOpts: { root: string; from: string; to: string; json?: boolean }) => {
     const { refreshChanged } = await import('./cache-hooks');
     try {
@@ -902,7 +900,7 @@ const guardCommand = program
         ...(controller ? { signal: controller.signal } : {}),
       });
 
-      if (cmdOpts.json && result.review?.privacyDisclosure) {
+      if ((cmdOpts.json || cmdOpts.report) && result.review?.privacyDisclosure) {
         process.stderr.write(result.review.privacyDisclosure + '\n');
       }
 

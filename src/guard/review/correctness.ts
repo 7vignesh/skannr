@@ -77,6 +77,7 @@ export interface RejectedCorrectnessCandidate {
   code:
     | 'invalid_schema'
     | 'path_not_changed'
+    | 'path_not_reviewed'
     | 'digest_mismatch'
     | 'line_range_invalid'
     | 'excerpt_mismatch';
@@ -162,12 +163,16 @@ function lineCount(text: string): number {
 export function validateCorrectnessCandidates(
   snapshot: ReviewSnapshot,
   candidates: IndexedCorrectnessCandidate[],
+  options: { reviewablePaths?: Iterable<string> } = {},
 ): {
   accepted: ValidatedCorrectnessCandidate[];
   rejected: RejectedCorrectnessCandidate[];
 } {
   const accepted: ValidatedCorrectnessCandidate[] = [];
   const rejected: RejectedCorrectnessCandidate[] = [];
+  const reviewable = options.reviewablePaths
+    ? new Set(Array.from(options.reviewablePaths, normalizeRelPath))
+    : undefined;
 
   for (const item of candidates) {
     const { candidate } = item;
@@ -185,6 +190,16 @@ export function validateCorrectnessCandidates(
         stage: 'snapshot',
         code: 'path_not_changed',
         reason: `Snapshot path "${candidate.snapshot.path}" is not a changed file in the captured snapshot.`,
+        ...meta,
+      });
+      continue;
+    }
+    if (reviewable && !reviewable.has(relPath)) {
+      rejected.push({
+        index: item.index,
+        stage: 'snapshot',
+        code: 'path_not_reviewed',
+        reason: `Snapshot path "${candidate.snapshot.path}" is excluded or not part of the reviewable changed units.`,
         ...meta,
       });
       continue;
@@ -438,7 +453,16 @@ export function buildCorrectnessUserPrompt(
     'Changed snapshot files:',
   ];
   const seen = new Set<string>();
+  const relevantEntries = new Set<SnapshotFileEntry>();
+  for (const unit of units) {
+    for (const unitPath of [unit.file, unit.oldPath, unit.newPath]) {
+      if (!unitPath) continue;
+      const entry = snapshot.entryForPath(normalizeRelPath(unitPath));
+      if (entry) relevantEntries.add(entry);
+    }
+  }
   for (const entry of snapshot.files) {
+    if (!relevantEntries.has(entry)) continue;
     if (entry.new.exists && entry.new.digest) {
       const lines = entry.new.text !== null ? lineCount(entry.new.text) : 0;
       const key = `new:${entry.path}:${entry.new.digest}`;

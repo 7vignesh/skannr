@@ -184,6 +184,7 @@ describe('ReviewReportV1 completeness and verdict derivation (R3.b-1)', () => {
     expect(exitCodeForVerdict('needs_review')).toBe(2);
 
     expect(deriveModelStatus({ hadReviewableUnits: false, reviewedUnits: 0 }).status).toBe('not_called');
+    expect(deriveModelStatus({ hadReviewableUnits: true, reviewedUnits: 0 }).status).toBe('not_called');
     expect(deriveModelStatus({ hadReviewableUnits: true, reviewedUnits: 1 }).status).toBe('completed');
     expect(deriveModelStatus({ hadReviewableUnits: true, reviewedUnits: 1, modelError: 'x' }).status).toBe('partial');
     expect(deriveModelStatus({ hadReviewableUnits: true, reviewedUnits: 0, modelError: 'x' }).status).toBe('unavailable');

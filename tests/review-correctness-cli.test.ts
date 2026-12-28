@@ -74,6 +74,15 @@ describe('skannr guard correctness CLI (R3.b-2)', () => {
     expect(r.stdout).toContain('--report');
   });
 
+  it('keeps correctness-only report options out of unrelated commands', () => {
+    for (const args of [['skeleton', '--help'], ['hooks', 'refresh', '--help']]) {
+      const r = runCli(args, dir);
+      expect(r.status).toBe(0);
+      expect(r.stdout).not.toContain('--report');
+      expect(r.stdout).not.toContain('ReviewReportV1');
+    }
+  });
+
   it('rejects incompatible flags and fixes with clear errors (exit 2)', () => {
     const cases: Array<[string[], RegExp]> = [
       [['guard', '--mode', 'correctness', '--fix', '--no-scanners'], /--fix\/--dry-run are not supported/],
@@ -98,6 +107,7 @@ describe('skannr guard correctness CLI (R3.b-2)', () => {
     });
     const r = runCli(['guard', '--root', dir, '--mode', 'correctness', '--staged', '--no-scanners', '--report'], dir);
     expect(r.status).toBe(2);
+    expect(r.stderr).toContain('Remote source transfer');
     const report = JSON.parse(r.stdout);
     expect(report.schemaVersion).toBe(1);
     expect(report.kind).toBe('staged');

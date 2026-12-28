@@ -112,6 +112,7 @@ const RejectedCandidateSchema = z.object({
   code: z.enum([
     'invalid_schema',
     'path_not_changed',
+    'path_not_reviewed',
     'digest_mismatch',
     'line_range_invalid',
     'excerpt_mismatch',
@@ -377,7 +378,7 @@ export function deriveModelStatus(input: {
   modelError?: string;
 }): ReviewReportModel {
   if (!input.hadReviewableUnits) return { status: 'not_called' };
-  if (!input.modelError) return { status: 'completed' };
+  if (!input.modelError) return input.reviewedUnits > 0 ? { status: 'completed' } : { status: 'not_called' };
   if (input.reviewedUnits === 0) {
     return { status: 'unavailable', error: input.modelError };
   }

@@ -22,7 +22,7 @@ import {
   type CorrectnessCandidate,
 } from '../src/guard/review/correctness';
 import { ReviewReportV1Schema } from '../src/guard/review/report';
-import { estimateCallInputTokens } from '../src/guard/budgets';
+import { estimateCallInputTokens, ReviewBudgetError } from '../src/guard/budgets';
 import { ProviderError } from '../src/guard/providers';
 import * as scannerModule from '../src/guard/scanners';
 import type { Violation } from '../src/guard/types';
@@ -307,8 +307,9 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     const fake = createFakeAdapter({
       call: async () => ({ text: JSON.stringify({ candidates: forged }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
     });
-    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const { result, exitCode } = await runGuard({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
     const report = result.report!;
+    expect(exitCode).toBe(2);
     expect(report.findings).toEqual([]);
     expect(report.rejectedCandidates).toHaveLength(5);
     expect(report.rejectedCandidates.map((r) => r.code).sort()).toEqual([
@@ -500,5 +501,150 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(report.hunkDispositions.some((h) => h.file === '.env' && h.status === 'excluded')).toBe(true);
     expect(report.excludedFiles.some((e) => e.file === '.env')).toBe(true);
     expect(fake.calls[0].userPrompt).not.toContain('SECRET=value');
+    expect(fake.calls[0].userPrompt).not.toContain('.env');
+  });
+
+  it('rejects candidates on excluded paths even when snapshot evidence would otherwise validate', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n', '.env': 'SECRET=value\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const snapshot = captureStagedSnapshot(repo);
+    const excluded = candidateFor(snapshot, '.env');
+    const fake = createFakeAdapter({
+      call: async () => ({ text: JSON.stringify({ candidates: [excluded] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } }),
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(fake.calls[0].userPrompt).not.toContain('.env');
+    expect(report.findings).toEqual([]);
+    expect(report.rejectedCandidates).toHaveLength(1);
+    expect(report.rejectedCandidates[0]).toMatchObject({
+      stage: 'snapshot',
+      code: 'path_not_reviewed',
+    });
+    expect(report.verdict).toBe('needs_review');
+  });
+
+  it('enforces maxRequests/maxTotalInputTokens in correctness mode and retains partial findings', async () => {
+    const makeBody = (n: number) => `export function f(x: number) {\n  return x + ${n};\n}\n`;
+    const repo = track(makeRepo(
+      { 'src/a.ts': makeBody(1), 'src/b.ts': makeBody(2) },
+      { 'src/a.ts': makeBody(10), 'src/b.ts': makeBody(20) },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot);
+    expect(inventory.units.length).toBe(2);
+    const systemPrompt = buildCorrectnessSystemPrompt();
+    const maxSingle = Math.max(...inventory.units.map((u) =>
+      estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([u], snapshot))));
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxInputTokensPerCall: maxSingle, maxTotalInputTokens: maxSingle * 10, maxRequests: 1, maxParallel: 1 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        const file = request.userPrompt.includes('src/a.ts') ? 'src/a.ts' : 'src/b.ts';
+        return {
+          text: JSON.stringify({ candidates: [candidateFor(snapshot, file)] }),
+          usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 },
+        };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(fake.calls).toHaveLength(1);
+    expect(report.requests).toBe(1);
+    expect(report.findings).toHaveLength(1);
+    expect(report.model.status).toBe('partial');
+    expect(report.model.error).toMatch(/maxRequests/);
+    expect(report.completeness).toBe('partial');
+    expect(report.verdict).toBe('needs_review');
+  });
+
+  it('enforces maxTotalInputTokens and maxInputTokensPerCall before issuing calls', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
+      { 'src/a.ts': 'export function f(x: number) {\n  return x + 1;\n}\n' },
+    ));
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxTotalInputTokens: 1 },
+    });
+    const totalFake = createFakeAdapter();
+    const totalResult = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: totalFake.adapter, env: {} });
+    expect(totalFake.calls).toHaveLength(0);
+    expect(totalResult.report!.requests).toBe(0);
+    expect(totalResult.report!.model.error).toMatch(/maxTotalInputTokens/);
+    expect(totalResult.report!.verdict).toBe('needs_review');
+
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxInputTokensPerCall: 1 },
+    });
+    const perCallFake = createFakeAdapter();
+    const perCallError = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: perCallFake.adapter, env: {} })
+      .then(() => null, (err) => err);
+    expect(perCallError).toBeInstanceOf(ReviewBudgetError);
+    expect(perCallError).toMatchObject({ limit: 'maxInputTokensPerCall' });
+    expect(perCallFake.calls).toHaveLength(0);
+  });
+
+  it('enforces the correctness timeout budget and reports useful uncertainty', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
+      { 'src/a.ts': 'export function f(x: number) {\n  return x + 1;\n}\n' },
+    ));
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { timeoutMs: 50 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => await new Promise<ProviderCallResult>((_, reject) => {
+        request.signal?.addEventListener('abort', () => {
+          reject(new ProviderError('cancelled', 'ollama', 'Provider call cancelled (ollama).'));
+        });
+      }),
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    expect(fake.calls).toHaveLength(1);
+    expect(result.report!.model.error).toMatch(/timed out/i);
+    expect(result.report!.model.status).toBe('unavailable');
+    expect(result.report!.verdict).toBe('needs_review');
+  });
+
+  it('propagates external cancellation instead of treating it as a model error', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
+      { 'src/a.ts': 'export function f(x: number) {\n  return x + 1;\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const controller = new AbortController();
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const fake = createFakeAdapter({
+      call: async (request) => await new Promise<ProviderCallResult>((_, reject) => {
+        markStarted();
+        request.signal?.addEventListener('abort', () => {
+          reject(new ProviderError('cancelled', 'ollama', 'Provider call cancelled (ollama).'));
+        });
+      }),
+    });
+    const pending = runGuardReview({
+      root: repo,
+      mode: 'correctness',
+      noScanners: true,
+      adapter: fake.adapter,
+      signal: controller.signal,
+      env: {},
+    });
+    await started;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' });
   });
 });

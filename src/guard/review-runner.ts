@@ -480,7 +480,13 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       }
     }
 
-    const validation = validateCorrectnessCandidates(snapshot!, batchOutcome.candidates);
+    const reviewablePaths = new Set<string>();
+    for (const unit of reviewUnits) {
+      reviewablePaths.add(unit.file);
+      if (unit.oldPath) reviewablePaths.add(unit.oldPath);
+      if (unit.newPath) reviewablePaths.add(unit.newPath);
+    }
+    const validation = validateCorrectnessCandidates(snapshot!, batchOutcome.candidates, { reviewablePaths });
     const rejectedCandidates = [...batchOutcome.rejected, ...validation.rejected]
       .sort((a, b) => a.index - b.index || a.stage.localeCompare(b.stage) || a.code.localeCompare(b.code));
     const finalized = finalizeCorrectnessFindings(validation.accepted);
@@ -887,12 +893,17 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
           candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
           rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
           indexOffset += maxIndex + 1;
-        } else if (!error) {
-          const reason = outcome.reason instanceof Error
-            ? outcome.reason.message.split('\n')[0]
-            : String(outcome.reason);
-          error = reason;
-          chunkFailed = true;
+        } else {
+          if (external?.aborted && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled') {
+            throw outcome.reason;
+          }
+          if (!error) {
+            const reason = outcome.reason instanceof Error
+              ? outcome.reason.message.split('\n')[0]
+              : String(outcome.reason);
+            error = reason;
+            chunkFailed = true;
+          }
         }
       }
       if (chunkFailed) {

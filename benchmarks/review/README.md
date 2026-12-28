@@ -327,8 +327,9 @@ deterministic pilot for this slice lives in Jest:
 - `tests/review-correctness-runner.test.ts` — fake-model scenarios for wrong
   calculation, boundary, state transition, clean change and forged output,
   discovery/read-only/fresh-session capability checks, partial findings on model
-  failure, scanner-blocker retention, read-only snapshots and a deterministic
-  correctness-vs-rules baseline comparison.
+  failure, scanner-blocker retention, read-only snapshots, excluded-path
+  rejection, token/request/timeout budget enforcement, cancellation, and a
+  deterministic correctness-vs-rules baseline comparison.
 - `tests/review-report.test.ts` — `ReviewReportV1` completeness, verdict and
   exit-code derivation.
 - `tests/review-correctness-cli.test.ts` — CLI flags/conflicts, report JSON and
