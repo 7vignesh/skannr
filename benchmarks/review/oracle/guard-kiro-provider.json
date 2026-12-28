@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "caseId": "guard-kiro-provider",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "kiro-tools-enabled-status-json",
+      "title": "Kiro CLI is invoked with workspace tools and returns its own status JSON",
+      "severity": "high",
+      "causalFlaw": "The kiro-cli adapter runs the agent with tools enabled and a trailing instruction instead of no tools. In a non-interactive session Kiro tries to inspect the workspace, is refused, and replies with its own status JSON.",
+      "consequence": "Kiro provider replies fail Guard schema validation, so auto-detected Kiro sessions cannot complete a review and the error does not name the provider or a recovery option.",
+      "locations": [
+        {
+          "file": "src/guard/provider.ts",
+          "lineStart": 121,
+          "lineEnd": 128
+        }
+      ],
+      "changedPaths": [
+        "src/guard/provider.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/guard/provider.ts",
+          "line": 123,
+          "quote": "result = execSync(`cat \"${tmpFile}\" | kiro-cli chat --no-interactive \"Review and respond with JSON only.\"`, {"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/guard/provider.ts"
+        ],
+        "flawTerms": [
+          "kiro-cli",
+          "kiro",
+          "--trust-tools",
+          "tools allowed",
+          "tools enabled",
+          "workspace",
+          "non-interactive",
+          "review and respond with json only"
+        ],
+        "consequenceTerms": [
+          "status json",
+          "blocked",
+          "needs_input",
+          "schema",
+          "not review",
+          "returns own",
+          "validation",
+          "fails",
+          "rejects"
+        ]
+      },
+      "fixCommit": "243343d1bd06c669b38db7b528a6a0737944e396",
+      "regressionReferences": [
+        {
+          "commit": "243343d1bd06c669b38db7b528a6a0737944e396",
+          "path": "tests/guard-cli-provider.test.ts",
+          "testName": "runs kiro with no tools trusted and the prompt on stdin"
+        },
+        {
+          "commit": "243343d1bd06c669b38db7b528a6a0737944e396",
+          "path": "tests/guard-cli-provider.test.ts",
+          "testName": "rejects a kiro \"blocked\" reply and names the provider and the way out"
+        }
+      ],
+      "fixPatch": "oracle/fixes/guard-kiro-provider--kiro-tools-enabled-status-json.patch"
+    }
+  ],
+  "clean": null
+}

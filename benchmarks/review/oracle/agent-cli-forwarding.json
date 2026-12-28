@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "caseId": "agent-cli-forwarding",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "agent-subcommand-forwards-only-root",
+      "title": "Agent subcommand forwards only --root and no --interactive or --question",
+      "severity": "high",
+      "causalFlaw": "The agent subcommand rewrites process.argv to [\"node\", \"skannr-agent\", \"--root\", root] without forwarding --interactive, --question, --limit, --model or --api-key, while agent-cli requires a question or an interactive flag.",
+      "consequence": "Running the agent subcommand always exits with the \"Provide --question or use --interactive\" error, so interactive chat cannot start and standalone options are not forwarded.",
+      "locations": [
+        {
+          "file": "src/cli.ts",
+          "lineStart": 447,
+          "lineEnd": 454
+        }
+      ],
+      "changedPaths": [
+        "src/cli.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/cli.ts",
+          "line": 452,
+          "quote": "process.argv = ['node', 'skannr-agent', '--root', cmdOpts.root];"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/cli.ts"
+        ],
+        "flawTerms": [
+          "process.argv",
+          "only --root",
+          "forwards only",
+          "does not pass",
+          "agent subcommand",
+          "--interactive",
+          "--question"
+        ],
+        "consequenceTerms": [
+          "provide --question",
+          "always exits",
+          "error",
+          "cannot start",
+          "interactive",
+          "options",
+          "not forwarded",
+          "unusable"
+        ]
+      },
+      "fixCommit": "847860effd336ed1d8e62e746aa85a2e997b8464",
+      "regressionReferences": [
+        {
+          "commit": "847860effd336ed1d8e62e746aa85a2e997b8464",
+          "path": "tests/agent-cli.test.ts",
+          "testName": "starts an interactive session by default, forwarding --root and --limit"
+        },
+        {
+          "commit": "847860effd336ed1d8e62e746aa85a2e997b8464",
+          "path": "tests/agent-cli.test.ts",
+          "testName": "forwards question, model and explicit API key into the single-question session"
+        }
+      ],
+      "fixPatch": "oracle/fixes/agent-cli-forwarding--agent-subcommand-forwards-only-root.patch"
+    }
+  ],
+  "clean": null
+}

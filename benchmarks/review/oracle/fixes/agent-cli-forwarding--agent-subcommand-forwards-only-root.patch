@@ -1,0 +1,188 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0f48a73..0056a3c 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -11,6 +11,7 @@ All notable changes to skannr. Versions follow [semver](https://semver.org/).
+ 
+ ### Fixed
+ 
++- **`skannr agent` starts interactive chat instead of exiting with a missing-question error.** It also forwards `--question`, `--interactive`, `--limit`, `--model` and `--api-key` to the standalone agent CLI ([#44](https://github.com/7vignesh/skannr/issues/44)).
+ - **Skeletons no longer contain the checkout's absolute path,** and their size no longer depends on where the project is checked out. A type declared in the same file printed as `import("<absolute path>/file").Name` ([#28](https://github.com/7vignesh/skannr/issues/28)).
+ - **Skeletons print TypeScript types as the source wrote them.** Imported unions and intersections no longer collapse to `any`, and `| null` / `| undefined` are kept. Over skannr's own `src/`: 6 named types printed as `any` became 0, and 48 of 49 nullable annotations losing the null became 0 ([#29](https://github.com/7vignesh/skannr/issues/29)).
+ - **A question containing `[`, `(`, `?`, `+` or another regular-expression character no longer exits with `Invalid regular expression`.** Both rankers now match the question's punctuation literally, and drop sentence punctuation (`? ! . , ; :` and quotes) from the ends of words, so `work?` still matches `work` ([#38](https://github.com/7vignesh/skannr/issues/38)).
+diff --git a/src/cli.ts b/src/cli.ts
+index f76484a..7175343 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -525,10 +525,34 @@ program
+ // ---------------------------------------------------------------------------
+ program
+   .command('agent')
+-  .description('Interactive exploration mode')
++  .description('AI exploration with Gemini (interactive unless --question is provided)')
+   .option('--root <path>', 'project root directory', process.cwd())
+-  .action(async (cmdOpts: { root: string }) => {
+-    process.argv = ['node', 'skannr-agent', '--root', cmdOpts.root];
++  .option('--question <text>', 'ask a single question instead of starting chat')
++  .option('-i, --interactive', 'start interactive chat even with --question')
++  .option('-n, --limit <number>', 'number of top files to analyze', (value: string) => {
++    const n = Number(value);
++    if (!Number.isSafeInteger(n) || n < 1) {
++      throw new InvalidArgumentError('must be a positive integer');
++    }
++    return n;
++  })
++  .option('--model <name>', 'Gemini model name')
++  .option('--api-key <key>', 'Gemini API key (or set GEMINI_API_KEY)')
++  .action(async (cmdOpts: {
++    root: string;
++    question?: string;
++    interactive?: boolean;
++    limit?: number;
++    model?: string;
++    apiKey?: string;
++  }) => {
++    const args = ['--root', cmdOpts.root];
++    if (cmdOpts.question !== undefined) args.push('--question', cmdOpts.question);
++    if (cmdOpts.interactive || !cmdOpts.question) args.push('--interactive');
++    if (cmdOpts.limit !== undefined) args.push('--limit', String(cmdOpts.limit));
++    if (cmdOpts.model !== undefined) args.push('--model', cmdOpts.model);
++    if (cmdOpts.apiKey !== undefined) args.push('--api-key', cmdOpts.apiKey);
++    process.argv = [process.execPath, 'skannr-agent', ...args];
+     await import('./agent-cli');
+   });
+ 
+diff --git a/tests/agent-cli.test.ts b/tests/agent-cli.test.ts
+new file mode 100644
+index 0000000..e62bfb2
+--- /dev/null
++++ b/tests/agent-cli.test.ts
+@@ -0,0 +1,104 @@
++import { spawnSync } from 'child_process';
++import * as fs from 'fs';
++import * as os from 'os';
++import * as path from 'path';
++import { pathToFileURL } from 'url';
++
++const CLI = path.join(__dirname, '..', 'src', 'cli.ts');
++
++describe('skannr agent subcommand', () => {
++  let dir: string;
++  let root: string;
++  let preload: string;
++
++  beforeEach(() => {
++    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-agent-cli-'));
++    root = path.join(dir, 'project with spaces');
++    fs.mkdirSync(path.join(root, 'src', 'auth'), { recursive: true });
++    fs.writeFileSync(path.join(root, 'src', 'auth', 'a.ts'), 'export function login() { return true; }');
++    fs.writeFileSync(path.join(root, 'src', 'auth', 'b.ts'), 'export function logout() { return false; }');
++    preload = path.join(dir, 'gemini-stub.mjs');
++    const sdk = require.resolve('@google/generative-ai');
++    fs.writeFileSync(preload, `
++      import cjs from ${JSON.stringify(pathToFileURL(sdk).href)};
++      import { GoogleGenerativeAI } from ${JSON.stringify(pathToFileURL(sdk.replace(/\.js$/, '.mjs')).href)};
++      globalThis.fetch = () => { throw new Error('network disabled in test'); };
++      for (const Agent of [GoogleGenerativeAI, cjs.GoogleGenerativeAI]) {
++        Agent.prototype.getGenerativeModel = function (params) {
++          if (this.apiKey !== 'test-key') throw new Error('wrong API key');
++          console.log('TEST_MODEL=' + params.model);
++          return { startChat: () => ({ sendMessage: async (context) => {
++            console.log('TEST_CONTEXT=' + JSON.stringify(context));
++            return { response: { functionCalls: () => undefined, text: () => 'stub answer' } };
++          } }) };
++        };
++      }
++    `);
++  });
++
++  afterEach(() => {
++    fs.rmSync(dir, { recursive: true, force: true });
++  });
++
++  function run(args: string[], apiKey = 'test-key') {
++    return spawnSync(process.execPath, ['--import', pathToFileURL(require.resolve('tsx')).href, '--import', pathToFileURL(preload).href, CLI, 'agent', ...args], {
++      cwd: dir,
++      encoding: 'utf-8',
++      input: '',
++      env: { ...process.env, GEMINI_API_KEY: apiKey, HOME: dir, USERPROFILE: dir },
++      timeout: 120_000,
++    });
++  }
++
++  it('starts an interactive session by default, forwarding --root and --limit', () => {
++    const r = run(['--root', root, '--limit', '1']);
++    expect(r.stderr).toBe('');
++    expect(r.status).toBe(0);
++    expect(r.stdout).toContain('Ready for questions!');
++    expect(r.stdout).toContain('Analyzed 1 files');
++    const mapping = JSON.parse(fs.readFileSync(path.join(root, 'code-analyzer.mapping.json'), 'utf-8'));
++    expect(mapping.rootPath).toBe(root);
++    expect(Object.keys(mapping.files)).toHaveLength(1);
++  });
++
++  it('forwards question, model and explicit API key into the single-question session', () => {
++    const question = 'where is login()? "$500"';
++    const r = run(['--root', root, '--question', question, '--limit', '1', '--model', 'test-model', '--api-key', 'test-key'], '');
++    expect(r.stderr).toBe('');
++    expect(r.status).toBe(0);
++    expect(r.stdout).toContain('TEST_MODEL=test-model');
++    expect(r.stdout).toContain('Found 1 relevant files');
++    expect(r.stdout).toContain('stub answer');
++    expect(r.stdout).not.toContain('Ready for questions!');
++    const contextLine = r.stdout.split('\n').find(line => line.startsWith('TEST_CONTEXT='))!;
++    expect(JSON.parse(contextLine.slice('TEST_CONTEXT='.length))).toContain(question);
++  });
++
++  it('honors --interactive even when a question is supplied', () => {
++    const r = run(['--root', root, '--question', 'login', '-i']);
++    expect(r.status).toBe(0);
++    expect(r.stdout).toContain('Ready for questions!');
++    expect(r.stdout).not.toContain('TEST_CONTEXT=');
++  });
++
++  it('reports a missing key instead of the missing-mode error', () => {
++    const r = run(['--root', root], '');
++    expect(r.status).toBe(1);
++    expect(r.stderr).toContain('No Gemini API key');
++    expect(r.stderr).not.toContain('Provide --question');
++  });
++
++  it.each(['0', '-1', 'abc', '1.5', '2oops', '1e21'])('rejects invalid --limit %s', (limit) => {
++    const r = run(['--limit', limit]);
++    expect(r.status).toBe(1);
++    expect(r.stderr).toContain('must be a positive integer');
++  });
++
++  it('lists the forwarded options in --help', () => {
++    const r = run(['--help']);
++    expect(r.status).toBe(0);
++    for (const flag of ['--question', '--interactive', '--limit', '--model', '--api-key']) {
++      expect(r.stdout).toContain(flag);
++    }
++  });
++});
+diff --git a/uca-landing/src/docs/pages/Cli.jsx b/uca-landing/src/docs/pages/Cli.jsx
+index 30a4b22..f1183dd 100644
+--- a/uca-landing/src/docs/pages/Cli.jsx
++++ b/uca-landing/src/docs/pages/Cli.jsx
+@@ -345,14 +345,15 @@ export default function Cli() {
+         </p>
+       </Callout>
+ 
+-      <h2>skannr-agent</h2>
++      <h2>skannr agent / skannr-agent</h2>
+       <p>
+         A chat session that answers questions about your project using the Gemini API. It needs <C>GEMINI_API_KEY</C> or{' '}
+         <C>--api-key</C> and sends the skeletons it retrieves to Google. Options: <C>--root</C>, <C>--question &quot;...&quot;</C>,{' '}
+         <C>--interactive</C> (<C>-i</C>), <C>--limit</C>, <C>--model</C> (default <C>gemini-2.0-flash-exp</C>) and{' '}
+-        <C>--api-key</C>. It writes <C>code-analyzer.mapping.json</C> into the project before it asks anything. Run it
+-        through <C>skannr-agent</C>, not <C>skannr agent</C>: the subcommand always exits with an error (
+-        <a href={ISSUE + '44'}>issue #44</a>).
++        <C>--api-key</C>. It writes <C>code-analyzer.mapping.json</C> into the project before it asks anything.{' '}
++        <C>skannr agent</C> starts interactive chat by default; <C>skannr agent --question &quot;...&quot;</C> answers one
++        question. Pass <C>--interactive</C> to force chat mode when a question is also supplied. The standalone{' '}
++        <C>skannr-agent</C> still requires either <C>--question</C> or <C>--interactive</C>.
+       </p>
+ 
+       <h2>skannr-mcp and skannr-benchmark</h2>

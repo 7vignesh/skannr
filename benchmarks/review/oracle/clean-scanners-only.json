@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-scanners-only",
+  "verdict": "clean",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [],
+  "clean": {
+    "rationale": "Adds an opt-in scanners-only path across CLI, Guard runner, Action summary, and Action workflow with tests. Inspected provider resolution bypass, noScanners conflict rejection, status computation, output labeling, and backward-compatible report handling. No ordinary functional defect found.",
+    "filesReviewed": [
+      "src/guard/review-runner.ts",
+      "src/guard/index.ts",
+      "src/cli.ts",
+      "src/action-summary.ts",
+      "action.yml",
+      "tests/runner-scanners.test.ts"
+    ],
+    "checks": [
+      "Scanners-only never loads a provider or key",
+      "Conflicting --scanners-only --no-scanners fails clearly",
+      "Existing default and LLM paths remain unchanged"
+    ]
+  }
+}

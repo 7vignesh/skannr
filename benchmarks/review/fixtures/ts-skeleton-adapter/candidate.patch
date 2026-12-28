@@ -1,0 +1,1296 @@
+diff --git a/src/config.ts b/src/config.ts
+new file mode 100644
+index 0000000..96a8b7c
+--- /dev/null
++++ b/src/config.ts
+@@ -0,0 +1,22 @@
++import * as fs from 'fs';
++import * as path from 'path';
++
++export interface AnalyzerConfig {
++  modules?: Record<string, string[]>;
++  exclude?: string[];
++  extensions?: string[];
++  defaultLimit?: number;
++}
++
++export function loadConfig(root: string): AnalyzerConfig {
++  const configPath = path.join(root, 'code-analyzer.config.json');
++  if (fs.existsSync(configPath)) {
++    try {
++      const raw = fs.readFileSync(configPath, 'utf-8');
++      return JSON.parse(raw) as AnalyzerConfig;
++    } catch {
++      console.warn('[config] Failed to parse code-analyzer.config.json, using defaults');
++    }
++  }
++  return {};
++}
+diff --git a/src/languages/GenericAdapter.ts b/src/languages/GenericAdapter.ts
+new file mode 100644
+index 0000000..7651e9f
+--- /dev/null
++++ b/src/languages/GenericAdapter.ts
+@@ -0,0 +1,44 @@
++import { LanguageAdapter, Symbol } from './LanguageAdapter';
++
++export class GenericAdapter implements LanguageAdapter {
++  name = 'generic';
++  extensions: string[] = [];
++
++  canHandle(): boolean {
++    return true;
++  }
++
++  generateSkeleton(content: string): string {
++    return content.split('\n').slice(0, 50).join('\n');
++  }
++
++  extractSymbols(content: string): Symbol[] {
++    const symbols: Symbol[] = [];
++    const lines = content.split('\n');
++    const seen = new Set<string>();
++
++    lines.forEach((line, idx) => {
++      const matches = line.match(/\b([A-Z][A-Za-z0-9]+|[a-z]+_[a-z0-9_]+)\b/g) || [];
++      for (const match of matches) {
++        if (seen.has(match)) {
++          continue;
++        }
++        seen.add(match);
++        symbols.push({
++          name: match,
++          kind: 'variable',
++          line: idx + 1,
++        });
++      }
++    });
++
++    return symbols;
++  }
++
++  extractImports(content: string): string[] {
++    const lines = content.split('\n').slice(0, 100);
++    return lines
++      .filter((line) => /^\s*(import|from|#include)\b/.test(line))
++      .map((line) => line.trim());
++  }
++}
+diff --git a/src/languages/LanguageAdapter.ts b/src/languages/LanguageAdapter.ts
+new file mode 100644
+index 0000000..a29535a
+--- /dev/null
++++ b/src/languages/LanguageAdapter.ts
+@@ -0,0 +1,14 @@
++export interface Symbol {
++  name: string;
++  kind: 'function' | 'class' | 'interface' | 'type' | 'variable' | 'export';
++  line: number;
++}
++
++export interface LanguageAdapter {
++  name: string;
++  extensions: string[];
++  canHandle(filePath: string): boolean;
++  generateSkeleton(content: string, filePath: string): string;
++  extractSymbols(content: string): Symbol[];
++  extractImports(content: string): string[];
++}
+diff --git a/src/languages/PythonAdapter.ts b/src/languages/PythonAdapter.ts
+new file mode 100644
+index 0000000..449fd75
+--- /dev/null
++++ b/src/languages/PythonAdapter.ts
+@@ -0,0 +1,74 @@
++import * as path from 'path';
++import { LanguageAdapter, Symbol } from './LanguageAdapter';
++
++export class PythonAdapter implements LanguageAdapter {
++  name = 'python';
++  extensions = ['.py', '.pyi'];
++
++  canHandle(filePath: string): boolean {
++    return this.extensions.includes(path.extname(filePath).toLowerCase());
++  }
++
++  generateSkeleton(content: string): string {
++    const lines = content.split('\n');
++    const output: string[] = [];
++    const keepers = /^(?:\s*(?:@[\w.]+(?:\([^)]*\))?|(?:async\s+)?def\s+[\w_]+\s*\(.*\)\s*(?:->\s*[^:]+)?\s*:|class\s+[\w_]+(?:\([^)]*\))?\s*:|(?:from\s+\S+\s+import\s+.+)|(?:import\s+.+)|[A-Za-z_]\w*\s*=.+))/;
++
++    for (const line of lines) {
++      if (!keepers.test(line)) {
++        continue;
++      }
++
++      if (/^\s*(?:async\s+)?def\s+/.test(line)) {
++        const indent = line.match(/^(\s*)/)?.[1] ?? '';
++        output.push(line);
++        output.push(`${indent}    ...`);
++        continue;
++      }
++
++      output.push(line);
++    }
++
++    return output.join('\n').trim();
++  }
++
++  extractSymbols(content: string): Symbol[] {
++    const lines = content.split('\n');
++    const symbols: Symbol[] = [];
++
++    lines.forEach((line, idx) => {
++      const classMatch = line.match(/^\s*class\s+([A-Za-z_]\w*)/);
++      if (classMatch) {
++        symbols.push({ name: classMatch[1], kind: 'class', line: idx + 1 });
++      }
++
++      const functionMatch = line.match(/^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/);
++      if (functionMatch) {
++        symbols.push({ name: functionMatch[1], kind: 'function', line: idx + 1 });
++      }
++
++      const variableMatch = line.match(/^([A-Za-z_]\w*)\s*=/);
++      if (variableMatch) {
++        symbols.push({ name: variableMatch[1], kind: 'variable', line: idx + 1 });
++      }
++    });
++
++    return symbols;
++  }
++
++  extractImports(content: string): string[] {
++    const imports: string[] = [];
++    const lines = content.split('\n');
++    for (const line of lines) {
++      const fromMatch = line.match(/^\s*from\s+([A-Za-z0-9_.]+)\s+import\s+/);
++      if (fromMatch) {
++        imports.push(fromMatch[1]);
++      }
++      const importMatch = line.match(/^\s*import\s+(.+)/);
++      if (importMatch) {
++        imports.push(importMatch[1].split(',')[0].trim());
++      }
++    }
++    return imports;
++  }
++}
+diff --git a/src/languages/TypeScriptAdapter.ts b/src/languages/TypeScriptAdapter.ts
+new file mode 100644
+index 0000000..f242fd1
+--- /dev/null
++++ b/src/languages/TypeScriptAdapter.ts
+@@ -0,0 +1,338 @@
++import { Project, SourceFile } from 'ts-morph';
++import * as path from 'path';
++import { LanguageAdapter, Symbol } from './LanguageAdapter';
++
++export class TypeScriptAdapter implements LanguageAdapter {
++  name = 'typescript';
++  extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
++
++  canHandle(filePath: string): boolean {
++    const ext = path.extname(filePath).toLowerCase();
++    return this.extensions.includes(ext);
++  }
++
++  generateSkeleton(content: string, filePath: string): string {
++    try {
++      const sourceFile = this.createSourceFile(content, filePath);
++      return this.generateSkeletonFromSourceFile(sourceFile);
++    } catch (error) {
++      return `/* Failed to parse file: ${error instanceof Error ? error.message : 'Unknown error'} */`;
++    }
++  }
++
++  extractSymbols(content: string): Symbol[] {
++    try {
++      const sourceFile = this.createSourceFile(content, 'memory.ts');
++      const symbols: Symbol[] = [];
++
++      for (const cls of sourceFile.getClasses()) {
++        symbols.push({
++          name: cls.getName() || 'Anonymous',
++          kind: 'class',
++          line: cls.getStartLineNumber(),
++        });
++      }
++
++      for (const func of sourceFile.getFunctions()) {
++        symbols.push({
++          name: func.getName() || 'anonymous',
++          kind: 'function',
++          line: func.getStartLineNumber(),
++        });
++      }
++
++      for (const iface of sourceFile.getInterfaces()) {
++        symbols.push({
++          name: iface.getName(),
++          kind: 'interface',
++          line: iface.getStartLineNumber(),
++        });
++      }
++
++      for (const typeAlias of sourceFile.getTypeAliases()) {
++        symbols.push({
++          name: typeAlias.getName(),
++          kind: 'type',
++          line: typeAlias.getStartLineNumber(),
++        });
++      }
++
++      for (const varStmt of sourceFile.getVariableStatements()) {
++        for (const decl of varStmt.getDeclarations()) {
++          symbols.push({
++            name: decl.getName(),
++            kind: 'variable',
++            line: decl.getStartLineNumber(),
++          });
++        }
++      }
++
++      const exported = new Set<string>();
++      sourceFile.getExportedDeclarations().forEach((_, name) => exported.add(name));
++      for (const name of exported) {
++        symbols.push({ name, kind: 'export', line: 1 });
++      }
++
++      return symbols;
++    } catch {
++      return [];
++    }
++  }
++
++  extractImports(content: string): string[] {
++    try {
++      const sourceFile = this.createSourceFile(content, 'memory.ts');
++      return sourceFile.getImportDeclarations().map((imp) => imp.getModuleSpecifierValue());
++    } catch {
++      return [];
++    }
++  }
++
++  private createSourceFile(content: string, filePath: string): SourceFile {
++    const project = new Project({
++      useInMemoryFileSystem: true,
++      skipAddingFilesFromTsConfig: true,
++      compilerOptions: {
++        allowJs: true,
++        checkJs: false,
++      },
++    });
++    return project.createSourceFile(filePath, content, { overwrite: true });
++  }
++
++  private generateSkeletonFromSourceFile(sourceFile: SourceFile): string {
++    const lines: string[] = [];
++    lines.push(`/* Skeleton of ${path.basename(sourceFile.getFilePath())} */\n`);
++
++    const imports = sourceFile.getImportDeclarations();
++    for (const imp of imports) {
++      lines.push(imp.getText());
++    }
++
++    if (imports.length > 0) {
++      lines.push('');
++    }
++
++    const exportDeclarations = sourceFile.getExportDeclarations();
++    const exportAssignments = sourceFile.getExportAssignments();
++
++    const classes = sourceFile.getClasses();
++    for (const cls of classes) {
++      lines.push(this.processClass(cls));
++      lines.push('');
++    }
++
++    const interfaces = sourceFile.getInterfaces();
++    for (const iface of interfaces) {
++      lines.push(iface.getText());
++      lines.push('');
++    }
++
++    const typeAliases = sourceFile.getTypeAliases();
++    for (const typeAlias of typeAliases) {
++      lines.push(typeAlias.getText());
++      lines.push('');
++    }
++
++    const enums = sourceFile.getEnums();
++    for (const enumDecl of enums) {
++      lines.push(enumDecl.getText());
++      lines.push('');
++    }
++
++    const functions = sourceFile.getFunctions();
++    for (const func of functions) {
++      lines.push(this.processFunction(func));
++      lines.push('');
++    }
++
++    const variables = sourceFile.getVariableStatements();
++    for (const varStatement of variables) {
++      lines.push(this.processVariableStatement(varStatement));
++      lines.push('');
++    }
++
++    for (const exportDecl of exportDeclarations) {
++      lines.push(exportDecl.getText());
++    }
++
++    for (const exportAssign of exportAssignments) {
++      lines.push(exportAssign.getText());
++    }
++
++    return lines.join('\n').trim();
++  }
++
++  private processClass(cls: any): string {
++    const lines: string[] = [];
++
++    const modifiers = cls.getModifiers().map((m: any) => m.getText()).join(' ');
++    let classDecl = modifiers ? `${modifiers} class` : 'class';
++    classDecl += ` ${cls.getName() || 'Anonymous'}`;
++
++    const typeParams = cls.getTypeParameters();
++    if (typeParams.length > 0) {
++      classDecl += `<${typeParams.map((tp: any) => tp.getText()).join(', ')}>`;
++    }
++
++    const extendsClause = cls.getExtends();
++    if (extendsClause) {
++      classDecl += ` extends ${extendsClause.getText()}`;
++    }
++
++    const implementsClauses = cls.getImplements();
++    if (implementsClauses.length > 0) {
++      classDecl += ` implements ${implementsClauses.map((ic: any) => ic.getText()).join(', ')}`;
++    }
++
++    classDecl += ' {';
++    lines.push(classDecl);
++
++    const jsDoc = cls.getJsDocs();
++    if (jsDoc.length > 0) {
++      lines.splice(0, 0, jsDoc[0].getText());
++    }
++
++    const properties = cls.getProperties();
++    for (const prop of properties) {
++      const propModifiers = prop.getModifiers().map((m: any) => m.getText()).join(' ');
++      const propName = prop.getName();
++      const propType = prop.getType().getText();
++      const propLine = propModifiers
++        ? `  ${propModifiers} ${propName}: ${propType};`
++        : `  ${propName}: ${propType};`;
++      lines.push(propLine);
++    }
++
++    if (properties.length > 0) {
++      lines.push('');
++    }
++
++    const methods = cls.getMethods();
++    for (const method of methods) {
++      lines.push(this.processMethod(method));
++    }
++
++    const constructors = cls.getConstructors();
++    for (const ctor of constructors) {
++      lines.push(this.processConstructor(ctor));
++    }
++
++    lines.push('}');
++    return lines.join('\n');
++  }
++
++  private processMethod(method: any): string {
++    const lines: string[] = [];
++    const jsDoc = method.getJsDocs();
++    if (jsDoc.length > 0) {
++      lines.push('  ' + jsDoc[0].getText().split('\n').join('\n  '));
++    }
++
++    const modifiers = method.getModifiers().map((m: any) => m.getText()).join(' ');
++    const name = method.getName();
++    const params = method.getParameters().map((p: any) => {
++      const pName = p.getName();
++      const pType = p.getType().getText();
++      const optional = p.isOptional() ? '?' : '';
++      return `${pName}${optional}: ${pType}`;
++    }).join(', ');
++
++    const returnType = method.getReturnType().getText();
++
++    let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
++    signature += `(${params}): ${returnType} {`;
++    lines.push(signature);
++    lines.push('    /* trimmed */');
++    lines.push('  }');
++    lines.push('');
++
++    return lines.join('\n');
++  }
++
++  private processConstructor(ctor: any): string {
++    const lines: string[] = [];
++
++    const jsDoc = ctor.getJsDocs();
++    if (jsDoc.length > 0) {
++      lines.push('  ' + jsDoc[0].getText().split('\n').join('\n  '));
++    }
++
++    const params = ctor.getParameters().map((p: any) => {
++      const modifiers = p.getModifiers().map((m: any) => m.getText()).join(' ');
++      const pName = p.getName();
++      const pType = p.getType().getText();
++      const optional = p.isOptional() ? '?' : '';
++      const paramStr = `${pName}${optional}: ${pType}`;
++      return modifiers ? `${modifiers} ${paramStr}` : paramStr;
++    }).join(', ');
++
++    lines.push(`  constructor(${params}) {`);
++    lines.push('    /* trimmed */');
++    lines.push('  }');
++    lines.push('');
++    return lines.join('\n');
++  }
++
++  private processFunction(func: any): string {
++    const lines: string[] = [];
++    const jsDoc = func.getJsDocs();
++    if (jsDoc.length > 0) {
++      lines.push(jsDoc[0].getText());
++    }
++
++    const modifiers = func.getModifiers().map((m: any) => m.getText()).join(' ');
++    const name = func.getName();
++    const params = func.getParameters().map((p: any) => {
++      const pName = p.getName();
++      const pType = p.getType().getText();
++      const optional = p.isOptional() ? '?' : '';
++      return `${pName}${optional}: ${pType}`;
++    }).join(', ');
++
++    const returnType = func.getReturnType().getText();
++
++    let signature = modifiers ? `${modifiers} function` : 'function';
++    signature += ` ${name}(${params}): ${returnType} {`;
++    lines.push(signature);
++    lines.push('  /* trimmed */');
++    lines.push('}');
++
++    return lines.join('\n');
++  }
++
++  private processVariableStatement(varStatement: any): string {
++    const lines: string[] = [];
++    const jsDoc = varStatement.getJsDocs();
++    if (jsDoc.length > 0) {
++      lines.push(jsDoc[0].getText());
++    }
++
++    const modifiers = varStatement.getModifiers().map((m: any) => m.getText()).join(' ');
++    const declarations = varStatement.getDeclarations();
++    const declarationKind = varStatement.getDeclarationKind();
++
++    for (const decl of declarations) {
++      const name = decl.getName();
++      const type = decl.getType().getText();
++      const initializer = decl.getInitializer();
++
++      let value = '';
++      if (initializer) {
++        const initText = initializer.getText();
++        if (initText.length < 50 && !initText.includes('{') && !initText.includes('=>')) {
++          value = ` = ${initText}`;
++        } else {
++          value = ' = /* trimmed */';
++        }
++      }
++
++      const line = modifiers
++        ? `${modifiers} ${declarationKind} ${name}: ${type}${value};`
++        : `${declarationKind} ${name}: ${type}${value};`;
++      lines.push(line);
++    }
++
++    return lines.join('\n');
++  }
++}
+diff --git a/src/languages/registry.ts b/src/languages/registry.ts
+new file mode 100644
+index 0000000..123f90a
+--- /dev/null
++++ b/src/languages/registry.ts
+@@ -0,0 +1,49 @@
++import { LanguageAdapter } from './LanguageAdapter';
++import { TypeScriptAdapter } from './TypeScriptAdapter';
++import { PythonAdapter } from './PythonAdapter';
++import { GenericAdapter } from './GenericAdapter';
++import * as path from 'path';
++
++const adapters: LanguageAdapter[] = [
++  new TypeScriptAdapter(),
++  new PythonAdapter(),
++];
++
++const generic = new GenericAdapter();
++
++export function getAdapter(filePath: string): LanguageAdapter {
++  const ext = path.extname(filePath).toLowerCase();
++  return adapters.find((a) => a.extensions.includes(ext)) ?? generic;
++}
++
++export function detectRepoLanguages(root: string): string[] {
++  const fs = require('fs');
++  const extCount: Record<string, number> = {};
++  walkAndCount(root, extCount, 0, 3);
++  return Object.entries(extCount)
++    .sort((a, b) => b[1] - a[1])
++    .slice(0, 3)
++    .map(([ext]) => ext);
++}
++
++function walkAndCount(dir: string, counts: Record<string, number>, depth: number, maxDepth: number): void {
++  if (depth > maxDepth) return;
++  const fs = require('fs');
++  const path = require('path');
++  const ignored = new Set(['node_modules', '.git', 'dist', 'build', 'vendor', '__pycache__']);
++  try {
++    for (const entry of fs.readdirSync(dir)) {
++      if (ignored.has(entry)) continue;
++      const full = path.join(dir, entry);
++      const stat = fs.statSync(full);
++      if (stat.isDirectory()) {
++        walkAndCount(full, counts, depth + 1, maxDepth);
++      } else {
++        const ext = path.extname(entry).toLowerCase();
++        if (ext) counts[ext] = (counts[ext] ?? 0) + 1;
++      }
++    }
++  } catch {
++    // Ignore unreadable directories.
++  }
++}
+diff --git a/src/rocket-chat-scope.ts b/src/rocket-chat-scope.ts
+deleted file mode 100644
+index 6755a38..0000000
+--- a/src/rocket-chat-scope.ts
++++ /dev/null
+@@ -1,62 +0,0 @@
+-import * as path from 'path';
+-import * as fs from 'fs';
+-import { RocketChatScopeConfig } from './types';
+-
+-export const ROCKET_CHAT_SCOPE_CONFIG: RocketChatScopeConfig = {
+-  repoRootMarker: 'package.json',
+-  meteorAppPath: 'apps/meteor',
+-  ignoredDirs: [
+-    'node_modules',
+-    'dist',
+-    'build',
+-    'out',
+-    '.git',
+-    '.next',
+-    '.nuxt',
+-    'coverage',
+-    '.vscode',
+-    '.idea',
+-    '.meteor',
+-  ],
+-  modules: [
+-    { key: 'lib-server-functions', relativePath: 'app/lib/server/functions', description: 'Server functions' },
+-    { key: 'authorization', relativePath: 'app/authorization', description: 'User permissions and access control' },
+-    { key: 'e2e', relativePath: 'app/e2e', description: 'End-to-end encryption' },
+-    { key: 'file-upload', relativePath: 'app/file-upload', description: 'File upload and media handling' },
+-  ],
+-};
+-
+-export function resolveMeteorAppRoot(root: string): string {
+-  // If root is already the meteor app
+-  if (fs.existsSync(path.join(root, '.meteor'))) {
+-    return root;
+-  }
+-  // If root is monorepo root
+-  const meteorPath = path.join(root, ROCKET_CHAT_SCOPE_CONFIG.meteorAppPath);
+-  if (fs.existsSync(meteorPath)) {
+-    return meteorPath;
+-  }
+-  return root;
+-}
+-
+-export function isRocketChatMeteorRoot(root: string): boolean {
+-  return fs.existsSync(path.join(root, '.meteor'));
+-}
+-
+-export function getAllowedModulePaths(root: string, moduleKeys?: string[]): string[] {
+-  const meteorRoot = resolveMeteorAppRoot(root);
+-  let modules = ROCKET_CHAT_SCOPE_CONFIG.modules;
+-
+-  if (moduleKeys && moduleKeys.length > 0) {
+-    modules = modules.filter((m) => moduleKeys.includes(m.key));
+-    if (modules.length === 0) {
+-      throw new Error(`No matching modules found for keys: ${moduleKeys.join(', ')}`);
+-    }
+-  }
+-
+-  return modules.map((m) => path.join(meteorRoot, m.relativePath));
+-}
+-
+-export function normalizeModuleKeys(moduleKeys?: string[]): string[] {
+-  return moduleKeys || [];
+-}
+\ No newline at end of file
+diff --git a/src/scanner.ts b/src/scanner.ts
+index 950394d..18da907 100644
+--- a/src/scanner.ts
++++ b/src/scanner.ts
+@@ -1,86 +1,201 @@
+ /**
+- * File scanner for TypeScript projects
++ * File scanner for universal codebases.
+  */
+ 
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import { getAllowedModulePaths } from './rocket-chat-scope';
+ 
+-/**
+- * Directories to ignore during scanning
+- */
+-const IGNORED_DIRS = new Set([
++export const DEFAULT_EXCLUDES = [
++  '**/node_modules/**',
++  '**/.git/**',
++  '**/dist/**',
++  '**/build/**',
++  '**/coverage/**',
++  '**/__pycache__/**',
++  '**/*.min.js',
++  '**/*.bundle.js',
++  '**/vendor/**',
++  '**/.next/**',
++  '**/.nuxt/**',
++  '**/target/**',
++  '**/*.pyc',
++  '**/.cache/**',
++];
++
++const DEFAULT_IGNORED_DIRS = new Set([
+   'node_modules',
++  '.git',
+   'dist',
+   'build',
+-  'out',
+-  '.git',
++  'coverage',
++  '__pycache__',
++  'vendor',
+   '.next',
+   '.nuxt',
+-  'coverage',
+-  '.vscode',
++  'target',
++  '.cache',
+   '.idea',
++  '.vscode',
+ ]);
+ 
+-/**
+- * Recursively scan directory for TypeScript files
+- */
+-export function scanTypeScriptFiles(rootDir: string): string[] {
++const SRC_CANDIDATES = ['src', 'lib', 'packages', 'apps', 'modules'];
++
++export interface ScanOptions {
++  extensions?: string[];
++  exclude?: string[];
++  moduleKeys?: string[];
++  moduleDefinitions?: Record<string, string[]>;
++}
++
++export function discoverModules(root: string): string[] {
++  const srcCandidates = ['src', 'lib', 'packages', 'apps', 'modules'];
++
++  for (const candidate of srcCandidates) {
++    const candidatePath = path.join(root, candidate);
++    if (fs.existsSync(candidatePath) && fs.statSync(candidatePath).isDirectory()) {
++      const subdirs = fs.readdirSync(candidatePath)
++        .filter((name) => {
++          const fullPath = path.join(candidatePath, name);
++          return fs.statSync(fullPath).isDirectory() && !name.startsWith('.');
++        });
++      if (subdirs.length > 0) return subdirs;
++    }
++  }
++
++  const ignored = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.cache', '__pycache__', 'vendor']);
++  return fs.readdirSync(root)
++    .filter((name) => {
++      const fullPath = path.join(root, name);
++      return fs.statSync(fullPath).isDirectory() && !name.startsWith('.') && !ignored.has(name);
++    });
++}
++
++export function scanFiles(rootDir: string, options: ScanOptions = {}): string[] {
+   const results: string[] = [];
++  const excludes = options.exclude ?? DEFAULT_EXCLUDES;
++  const extensions = options.extensions?.map((ext) => ext.toLowerCase());
++  const scanRoots = resolveScanRoots(rootDir, options);
+ 
+-  function scan(dir: string): void {
++  const scan = (dir: string): void => {
+     let entries: fs.Dirent[];
+-    
+     try {
+       entries = fs.readdirSync(dir, { withFileTypes: true });
+-    } catch (error) {
+-      // Skip directories we can't read
++    } catch {
+       return;
+     }
+ 
+     for (const entry of entries) {
+       const fullPath = path.join(dir, entry.name);
++      if (shouldExclude(fullPath, rootDir, excludes)) {
++        continue;
++      }
+ 
+       if (entry.isDirectory()) {
+-        // Skip ignored directories
+-        if (!IGNORED_DIRS.has(entry.name)) {
++        if (!DEFAULT_IGNORED_DIRS.has(entry.name)) {
+           scan(fullPath);
+         }
+       } else if (entry.isFile()) {
+-        // Include .ts and .tsx files
+-        if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
++        if (!extensions || extensions.length === 0) {
++          results.push(fullPath);
++          continue;
++        }
++        const ext = path.extname(entry.name).toLowerCase();
++        if (extensions.includes(ext)) {
+           results.push(fullPath);
+         }
+       }
+     }
++  };
++
++  for (const scanRoot of scanRoots) {
++    if (fs.existsSync(scanRoot) && fs.statSync(scanRoot).isDirectory()) {
++      scan(scanRoot);
++    }
+   }
+ 
+-  scan(rootDir);
+-  return results;
++  return Array.from(new Set(results));
+ }
+ 
+-/**
+- * Scan only allowed Rocket.Chat modules
+- */
+-export function scanRocketChatFiles(rootDir: string, moduleKeys?: string[]): string[] {
+-  const allowedPaths = getAllowedModulePaths(rootDir, moduleKeys);
+-  const results: string[] = [];
++export function scanTypeScriptFiles(rootDir: string): string[] {
++  return scanFiles(rootDir, { extensions: ['.ts', '.tsx'] });
++}
+ 
+-  for (const modulePath of allowedPaths) {
+-    if (fs.existsSync(modulePath)) {
+-      results.push(...scanTypeScriptFiles(modulePath));
+-    }
+-  }
+-  return results;
++export function scanRocketChatFiles(rootDir: string, moduleKeys?: string[]): string[] {
++  return scanFiles(rootDir, {
++    extensions: ['.ts', '.tsx'],
++    moduleKeys,
++  });
+ }
+ 
+-/**
+- * Read file content safely
+- */
+ export function readFileContent(filePath: string): string | null {
+   try {
+     return fs.readFileSync(filePath, 'utf-8');
+-  } catch (error) {
++  } catch {
+     return null;
+   }
+ }
++
++function resolveScanRoots(rootDir: string, options: ScanOptions): string[] {
++  const moduleKeys = options.moduleKeys;
++  const moduleDefinitions = options.moduleDefinitions;
++  if (!moduleKeys || moduleKeys.length === 0) {
++    return [rootDir];
++  }
++
++  const resolved: string[] = [];
++  for (const key of moduleKeys) {
++    if (moduleDefinitions?.[key]) {
++      for (const rel of moduleDefinitions[key]) {
++        const full = path.resolve(rootDir, rel);
++        if (fs.existsSync(full) && fs.statSync(full).isDirectory()) {
++          resolved.push(full);
++        }
++      }
++      continue;
++    }
++
++    const direct = path.join(rootDir, key);
++    if (fs.existsSync(direct) && fs.statSync(direct).isDirectory()) {
++      resolved.push(direct);
++      continue;
++    }
++
++    for (const base of SRC_CANDIDATES) {
++      const candidate = path.join(rootDir, base, key);
++      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
++        resolved.push(candidate);
++      }
++    }
++  }
++
++  if (resolved.length === 0 && moduleKeys.length > 0) {
++    throw new Error(`No matching modules found for keys: ${moduleKeys.join(', ')}`);
++  }
++
++  return resolved;
++}
++
++function shouldExclude(fullPath: string, rootDir: string, excludes: string[]): boolean {
++  const rel = path.relative(rootDir, fullPath).split(path.sep).join('/');
++  const hasSegment = (segment: string): boolean =>
++    rel === segment || rel.startsWith(`${segment}/`) || rel.includes(`/${segment}/`);
++
++  for (const pattern of excludes) {
++    if (pattern.includes('node_modules') && hasSegment('node_modules')) return true;
++    if (pattern.includes('.git') && hasSegment('.git')) return true;
++    if (pattern.includes('/dist/') && hasSegment('dist')) return true;
++    if (pattern.includes('/build/') && hasSegment('build')) return true;
++    if (pattern.includes('/coverage/') && hasSegment('coverage')) return true;
++    if (pattern.includes('__pycache__') && hasSegment('__pycache__')) return true;
++    if (pattern.includes('/vendor/') && hasSegment('vendor')) return true;
++    if (pattern.includes('/.next/') && hasSegment('.next')) return true;
++    if (pattern.includes('/.nuxt/') && hasSegment('.nuxt')) return true;
++    if (pattern.includes('/target/') && hasSegment('target')) return true;
++    if (pattern.includes('/.cache/') && hasSegment('.cache')) return true;
++    if (pattern.endsWith('*.min.js') && rel.endsWith('.min.js')) return true;
++    if (pattern.endsWith('*.bundle.js') && rel.endsWith('.bundle.js')) return true;
++    if (pattern.endsWith('*.pyc') && rel.endsWith('.pyc')) return true;
++  }
++
++  return false;
++}
+diff --git a/src/skeletonizer.ts b/src/skeletonizer.ts
+index e7f3360..b7b48cc 100644
+--- a/src/skeletonizer.ts
++++ b/src/skeletonizer.ts
+@@ -1,347 +1,16 @@
+ /**
+- * Skeleton generation using ts-morph
++ * Language-aware skeleton generation.
+  */
+ 
+-import { Project, SourceFile } from 'ts-morph';
+-import * as path from 'path';
++import * as fs from 'fs';
++import { getAdapter } from './languages/registry';
+ 
+-/**
+- * Build a skeleton for a TypeScript file
+- * Keeps structure but removes function/method bodies
+- */
+ export function buildSkeletonForFile(filePath: string): string {
+   try {
+-    const project = new Project({
+-      skipAddingFilesFromTsConfig: true,
+-      compilerOptions: {
+-        allowJs: true,
+-        checkJs: false,
+-      },
+-    });
+-
+-    const sourceFile = project.addSourceFileAtPath(filePath);
+-    return generateSkeleton(sourceFile);
++    const content = fs.readFileSync(filePath, 'utf-8');
++    const adapter = getAdapter(filePath);
++    return adapter.generateSkeleton(content, filePath);
+   } catch (error) {
+-    // If parsing fails, return an error comment
+     return `/* Failed to parse file: ${error instanceof Error ? error.message : 'Unknown error'} */`;
+   }
+ }
+-
+-/**
+- * Generate skeleton from a source file
+- */
+-function generateSkeleton(sourceFile: SourceFile): string {
+-  const lines: string[] = [];
+-
+-  // Add a header comment
+-  lines.push(`/* Skeleton of ${path.basename(sourceFile.getFilePath())} */\n`);
+-
+-  // Get all imports
+-  const imports = sourceFile.getImportDeclarations();
+-  for (const imp of imports) {
+-    lines.push(imp.getText());
+-  }
+-
+-  if (imports.length > 0) {
+-    lines.push('');
+-  }
+-
+-  // Get all exports (including export declarations)
+-  const exportDeclarations = sourceFile.getExportDeclarations();
+-  const exportAssignments = sourceFile.getExportAssignments();
+-
+-  // Process classes
+-  const classes = sourceFile.getClasses();
+-  for (const cls of classes) {
+-    lines.push(processClass(cls));
+-    lines.push('');
+-  }
+-
+-  // Process interfaces
+-  const interfaces = sourceFile.getInterfaces();
+-  for (const iface of interfaces) {
+-    lines.push(iface.getText()); // Interfaces don't have bodies to remove
+-    lines.push('');
+-  }
+-
+-  // Process type aliases
+-  const typeAliases = sourceFile.getTypeAliases();
+-  for (const typeAlias of typeAliases) {
+-    lines.push(typeAlias.getText());
+-    lines.push('');
+-  }
+-
+-  // Process enums
+-  const enums = sourceFile.getEnums();
+-  for (const enumDecl of enums) {
+-    lines.push(enumDecl.getText());
+-    lines.push('');
+-  }
+-
+-  // Process top-level functions
+-  const functions = sourceFile.getFunctions();
+-  for (const func of functions) {
+-    lines.push(processFunction(func));
+-    lines.push('');
+-  }
+-
+-  // Process top-level variables (exported constants, etc.)
+-  const variables = sourceFile.getVariableStatements();
+-  for (const varStatement of variables) {
+-    lines.push(processVariableStatement(varStatement));
+-    lines.push('');
+-  }
+-
+-  // Add export declarations at the end
+-  for (const exportDecl of exportDeclarations) {
+-    lines.push(exportDecl.getText());
+-  }
+-
+-  for (const exportAssign of exportAssignments) {
+-    lines.push(exportAssign.getText());
+-  }
+-
+-  return lines.join('\n').trim();
+-}
+-
+-/**
+- * Process a class declaration to keep structure but remove method bodies
+- */
+-function processClass(cls: any): string {
+-  const lines: string[] = [];
+-
+-  // Get modifiers (export, abstract, etc.)
+-  const modifiers = cls
+-    .getModifiers()
+-    .map((m: any) => m.getText())
+-    .join(' ');
+-
+-  // Start class declaration
+-  let classDecl = modifiers ? `${modifiers} class` : 'class';
+-  classDecl += ` ${cls.getName() || 'Anonymous'}`;
+-
+-  // Type parameters
+-  const typeParams = cls.getTypeParameters();
+-  if (typeParams.length > 0) {
+-    classDecl += `<${typeParams.map((tp: any) => tp.getText()).join(', ')}>`;
+-  }
+-
+-  // Extends clause
+-  const extendsClause = cls.getExtends();
+-  if (extendsClause) {
+-    classDecl += ` extends ${extendsClause.getText()}`;
+-  }
+-
+-  // Implements clause
+-  const implementsClauses = cls.getImplements();
+-  if (implementsClauses.length > 0) {
+-    classDecl += ` implements ${implementsClauses.map((ic: any) => ic.getText()).join(', ')}`;
+-  }
+-
+-  classDecl += ' {';
+-  lines.push(classDecl);
+-
+-  // JSDoc comment for the class
+-  const jsDoc = cls.getJsDocs();
+-  if (jsDoc.length > 0) {
+-    lines.splice(0, 0, jsDoc[0].getText());
+-  }
+-
+-  // Properties
+-  const properties = cls.getProperties();
+-  for (const prop of properties) {
+-    const propModifiers = prop
+-      .getModifiers()
+-      .map((m: any) => m.getText())
+-      .join(' ');
+-    const propName = prop.getName();
+-    const propType = prop.getType().getText();
+-    const propLine = propModifiers
+-      ? `  ${propModifiers} ${propName}: ${propType};`
+-      : `  ${propName}: ${propType};`;
+-    lines.push(propLine);
+-  }
+-
+-  if (properties.length > 0) {
+-    lines.push('');
+-  }
+-
+-  // Methods
+-  const methods = cls.getMethods();
+-  for (const method of methods) {
+-    const methodLines = processMethod(method);
+-    lines.push(methodLines);
+-  }
+-
+-  // Constructor
+-  const constructors = cls.getConstructors();
+-  for (const ctor of constructors) {
+-    const ctorLines = processConstructor(ctor);
+-    lines.push(ctorLines);
+-  }
+-
+-  lines.push('}');
+-
+-  return lines.join('\n');
+-}
+-
+-/**
+- * Process a method to keep signature but remove body
+- */
+-function processMethod(method: any): string {
+-  const lines: string[] = [];
+-
+-  // JSDoc
+-  const jsDoc = method.getJsDocs();
+-  if (jsDoc.length > 0) {
+-    lines.push('  ' + jsDoc[0].getText().split('\n').join('\n  '));
+-  }
+-
+-  const modifiers = method
+-    .getModifiers()
+-    .map((m: any) => m.getText())
+-    .join(' ');
+-
+-  const name = method.getName();
+-  const params = method
+-    .getParameters()
+-    .map((p: any) => {
+-      const pName = p.getName();
+-      const pType = p.getType().getText();
+-      const optional = p.isOptional() ? '?' : '';
+-      return `${pName}${optional}: ${pType}`;
+-    })
+-    .join(', ');
+-
+-  const returnType = method.getReturnType().getText();
+-
+-  let signature = modifiers ? `  ${modifiers} ${name}` : `  ${name}`;
+-  signature += `(${params}): ${returnType} {`;
+-  lines.push(signature);
+-  lines.push('    /* trimmed */');
+-  lines.push('  }');
+-  lines.push('');
+-
+-  return lines.join('\n');
+-}
+-
+-/**
+- * Process a constructor
+- */
+-function processConstructor(ctor: any): string {
+-  const lines: string[] = [];
+-
+-  // JSDoc
+-  const jsDoc = ctor.getJsDocs();
+-  if (jsDoc.length > 0) {
+-    lines.push('  ' + jsDoc[0].getText().split('\n').join('\n  '));
+-  }
+-
+-  const params = ctor
+-    .getParameters()
+-    .map((p: any) => {
+-      const modifiers = p
+-        .getModifiers()
+-        .map((m: any) => m.getText())
+-        .join(' ');
+-      const pName = p.getName();
+-      const pType = p.getType().getText();
+-      const optional = p.isOptional() ? '?' : '';
+-      const paramStr = `${pName}${optional}: ${pType}`;
+-      return modifiers ? `${modifiers} ${paramStr}` : paramStr;
+-    })
+-    .join(', ');
+-
+-  lines.push(`  constructor(${params}) {`);
+-  lines.push('    /* trimmed */');
+-  lines.push('  }');
+-  lines.push('');
+-
+-  return lines.join('\n');
+-}
+-
+-/**
+- * Process a function declaration
+- */
+-function processFunction(func: any): string {
+-  const lines: string[] = [];
+-
+-  // JSDoc
+-  const jsDoc = func.getJsDocs();
+-  if (jsDoc.length > 0) {
+-    lines.push(jsDoc[0].getText());
+-  }
+-
+-  const modifiers = func
+-    .getModifiers()
+-    .map((m: any) => m.getText())
+-    .join(' ');
+-
+-  const name = func.getName();
+-  const params = func
+-    .getParameters()
+-    .map((p: any) => {
+-      const pName = p.getName();
+-      const pType = p.getType().getText();
+-      const optional = p.isOptional() ? '?' : '';
+-      return `${pName}${optional}: ${pType}`;
+-    })
+-    .join(', ');
+-
+-  const returnType = func.getReturnType().getText();
+-
+-  let signature = modifiers ? `${modifiers} function` : 'function';
+-  signature += ` ${name}(${params}): ${returnType} {`;
+-  lines.push(signature);
+-  lines.push('  /* trimmed */');
+-  lines.push('}');
+-
+-  return lines.join('\n');
+-}
+-
+-/**
+- * Process variable statements (const, let, var)
+- */
+-function processVariableStatement(varStatement: any): string {
+-  const lines: string[] = [];
+-
+-  // JSDoc
+-  const jsDoc = varStatement.getJsDocs();
+-  if (jsDoc.length > 0) {
+-    lines.push(jsDoc[0].getText());
+-  }
+-
+-  const modifiers = varStatement
+-    .getModifiers()
+-    .map((m: any) => m.getText())
+-    .join(' ');
+-
+-  const declarations = varStatement.getDeclarations();
+-  const declarationKind = varStatement.getDeclarationKind();
+-
+-  for (const decl of declarations) {
+-    const name = decl.getName();
+-    const type = decl.getType().getText();
+-    const initializer = decl.getInitializer();
+-
+-    // For simple values, keep them; for complex ones, stub
+-    let value = '';
+-    if (initializer) {
+-      const initText = initializer.getText();
+-      // If it's a simple literal or short expression, keep it
+-      if (initText.length < 50 && !initText.includes('{') && !initText.includes('=>')) {
+-        value = ` = ${initText}`;
+-      } else {
+-        // For complex initializers (objects, functions), stub it
+-        value = ' = /* trimmed */';
+-      }
+-    }
+-
+-    const line = modifiers
+-      ? `${modifiers} ${declarationKind} ${name}: ${type}${value};`
+-      : `${declarationKind} ${name}: ${type}${value};`;
+-    lines.push(line);
+-  }
+-
+-  return lines.join('\n');
+-}
+diff --git a/src/types.ts b/src/types.ts
+index eb29084..4260133 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -1,20 +1,7 @@
+ /**
+- * Shared type definitions for rc-code-skeletonizer
++ * Shared type definitions for universal-code-analyzer
+  */
+ 
+-export interface RocketChatModuleScope {
+-  key: string;
+-  relativePath: string;
+-  description: string;
+-}
+-
+-export interface RocketChatScopeConfig {
+-  repoRootMarker: string;
+-  meteorAppPath: string;
+-  modules: RocketChatModuleScope[];
+-  ignoredDirs: string[];
+-}
+-
+ /**
+  * Options for analyzing a project
+  */
+@@ -31,10 +18,16 @@ export interface AnalyzeOptions {
+   mappingOutputPath?: string;
+   /** Use enhanced ranking algorithm with dependency analysis */
+   enhancedRanking?: boolean;
+-  /** Optional filter for Rocket.Chat modules (e.g. ['lib-server-functions']) */
++  /** Optional filter for module keys (e.g. ['auth', 'api']) */
+   moduleKeys?: string[];
+-  /** Enforce Rocket.Chat specific directory structure and scoping */
+-  strictRocketChatScope?: boolean;
++  /** Optional module definitions from config (module -> directory list) */
++  moduleDefinitions?: Record<string, string[]>;
++  /** Optional exclusion globs */
++  exclude?: string[];
++  /** Optional extension allow-list */
++  extensions?: string[];
++  /** Language strategy */
++  lang?: 'typescript' | 'javascript' | 'python' | 'auto';
+ }
+ 
+ /**

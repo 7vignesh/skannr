@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-update-cli",
+  "verdict": "clean",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [],
+  "clean": {
+    "rationale": "Adds src/update.ts, a CLI subcommand, docs, and tests/update.test.ts. Version parsing/comparison, install-kind detection, check-only mode, spawn error handling, and npm invocation arguments were inspected against the parent commit; tests cover global, npx, local, check-only, failure, and platform paths. No ordinary functional defect found.",
+    "filesReviewed": [
+      "src/update.ts",
+      "src/cli.ts",
+      "tests/update.test.ts",
+      "README.md",
+      "CHANGELOG.md"
+    ],
+    "checks": [
+      "Command arguments passed by array, not shell-interpolated strings",
+      "Registry failure and invalid versions return exit code 1 with guidance",
+      "No changes to existing subcommands beyond help text"
+    ]
+  }
+}

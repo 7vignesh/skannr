@@ -164,3 +164,12 @@ Method, for when it is run: temperature 0, one request per question and context 
 `skannr report --format md` or `--format html` measures a whole repository the same way as `bench:tokens`, file by file: each supported source file is compared with its own skeleton, and the results are totalled per directory. It also lists the most-imported files and every file whose skeleton is larger than its source. Test files are left out unless you pass `--include-tests`. `--redact` replaces the project name, directories and file paths with pseudonyms such as `dir-3` and `file-12.ts`, so the report can be shared. The HTML file is self-contained: inline CSS, no scripts, no external requests.
 
 Counts are exact `o200k_base` when the optional `gpt-tokenizer` package is installed (it is a dev dependency of skannr, not a runtime one), otherwise approximate, and the report says which. On this repository with this change applied: 94 files, 143,573 to 38,608 tokens (73.1% saved, `o200k_base`), 6 files larger as skeletons. The number moves with the code, so regenerate it rather than quoting this one.
+
+## Guard review-quality benchmark (R0)
+
+The blinded correctness corpus for Guard R0 lives in
+[`benchmarks/review/`](../benchmarks/review/README.md). It pins baseline
+`92a1365188a49c8dc90773392f1f8ac1a6e88f90`, contains 11 pilot cases (11
+historical defects and 4 clean changes) with separate oracle data, and documents
+its validation, leak checks, and limitations. No live model runs are performed
+by these corpus tests.

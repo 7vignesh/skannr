@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "clean-accuracy-harness",
+  "split": "development",
+  "series": "clean-accuracy-harness",
+  "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "94b9d31073677280a0584792f9ca2bcaf9a0356a",
+    "candidateCommit": "c5a0edb8eabfbd99b79840d93ec03b5732ed39b7",
+    "fixCommits": [],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/26"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "benchmarks/accuracy-eval.ts",
+    "benchmarks/queries.json",
+    "tests/accuracy-eval.test.ts"
+  ],
+  "requirements": [
+    "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+  ],
+  "fixture": {
+    "id": "clean-accuracy-harness",
+    "baseDir": "fixtures/clean-accuracy-harness/base",
+    "candidateDir": "fixtures/clean-accuracy-harness/candidate",
+    "candidatePatch": "fixtures/clean-accuracy-harness/candidate.patch",
+    "sha256": "ebeefdb7415a6533a946b58685118527b696ad5ebe412fb7e788207ac0fe74b8"
+  }
+}

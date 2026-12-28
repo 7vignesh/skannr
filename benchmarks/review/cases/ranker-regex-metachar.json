@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "ranker-regex-metachar",
+  "split": "calibration",
+  "series": "ranking-regex-2026-04",
+  "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "18b1c0777394194667c0bd8274de68bbf6ebca4f",
+    "candidateCommit": "e1d73a5fc529c026f82c6fa9f94fe06d64a11e55",
+    "fixCommits": [
+      "d893338cbde7d3a9fa51a93d37476d9ba5d3cfbd"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/38"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "src/benchmark.ts",
+    "src/ranker-enhanced.ts",
+    "tests/benchmark.test.ts",
+    "tests/ranker-enhanced.test.ts"
+  ],
+  "requirements": [
+    "Question ranking must handle arbitrary user questions without crashing and match question terms literally."
+  ],
+  "fixture": {
+    "id": "ranker-regex-metachar",
+    "baseDir": "fixtures/ranker-regex-metachar/base",
+    "candidateDir": "fixtures/ranker-regex-metachar/candidate",
+    "candidatePatch": "fixtures/ranker-regex-metachar/candidate.patch",
+    "sha256": "60a80d3ee1b84522f000472754113557b61b1925707b7f98f058b1c8d10f1940"
+  }
+}

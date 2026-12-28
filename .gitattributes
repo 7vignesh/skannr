@@ -1,0 +1,4 @@
+# Keep review-benchmark fixtures byte-exact across platforms. These snapshots
+# and patches are integrity-hashed and applied with git apply in tests.
+benchmarks/review/fixtures/** -text
+benchmarks/review/**/*.patch -text

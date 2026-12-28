@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ranker-regex-metachar",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "unescaped-question-term-regex",
+      "title": "Question terms are interpolated into RegExp without escaping",
+      "severity": "high",
+      "causalFlaw": "The reranking term matcher builds new RegExp from raw question terms without escaping regular-expression metacharacters and still wraps terms with word boundaries.",
+      "consequence": "A question containing characters such as [, (, *, +, or $ throws Invalid regular expression or silently matches the wrong text, so the CLI exits instead of answering.",
+      "locations": [
+        {
+          "file": "src/ranker-enhanced.ts",
+          "lineStart": 149,
+          "lineEnd": 154
+        }
+      ],
+      "changedPaths": [
+        "src/ranker-enhanced.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/ranker-enhanced.ts",
+          "line": 153,
+          "quote": "const termRegex = new RegExp(`\\\\b${term}\\\\b`, 'g');"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/ranker-enhanced.ts"
+        ],
+        "flawTerms": [
+          "new regexp",
+          "unescaped",
+          "escape",
+          "regex",
+          "regular expression",
+          "metacharacter",
+          "question term",
+          "term"
+        ],
+        "consequenceTerms": [
+          "crash",
+          "throws",
+          "invalid regular expression",
+          "exits",
+          "fails",
+          "wrong match",
+          "punctuation",
+          "silently"
+        ]
+      },
+      "fixCommit": "d893338cbde7d3a9fa51a93d37476d9ba5d3cfbd",
+      "regressionReferences": [
+        {
+          "commit": "d893338cbde7d3a9fa51a93d37476d9ba5d3cfbd",
+          "path": "tests/ranker-enhanced.test.ts",
+          "testName": "counts a term ending in a symbol, such as foo(, as a literal match"
+        },
+        {
+          "commit": "d893338cbde7d3a9fa51a93d37476d9ba5d3cfbd",
+          "path": "tests/cli-output.test.ts",
+          "testName": "answers a question containing regular-expression characters"
+        }
+      ],
+      "fixPatch": "oracle/fixes/ranker-regex-metachar--unescaped-question-term-regex.patch"
+    }
+  ],
+  "clean": null
+}

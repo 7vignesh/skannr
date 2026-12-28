@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "guard-core-symbol-review",
+  "split": "development",
+  "series": "guard-core-2026-07",
+  "title": "feat: add skannr guard — AI-powered code review against team rules",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "966fe582e0eae1a3bf572ed37a981161908250b4",
+    "candidateCommit": "64a64f78926252d1db4713ec7c9318f11f1f083b",
+    "fixCommits": [
+      "3080e4631cb106a192403fb33c5b236f3d26cec4",
+      "e695bc161d6289db9f8624f3c41c9bacfcd0bd0c",
+      "16eb744518af1d1a5874e665cde07e553f033c87",
+      "c4c7a20bf78e3fd59abda70089d078ec46f24512"
+    ],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/9",
+      "https://github.com/7vignesh/skannr/issues/87",
+      "https://github.com/7vignesh/skannr/issues/88",
+      "https://github.com/7vignesh/skannr/issues/89"
+    ]
+  },
+  "language": "typescript",
+  "changedPaths": [
+    "package.json",
+    "src/cli.ts",
+    "src/guard/call-context.ts",
+    "src/guard/fix-applier.ts",
+    "src/guard/hook-installer.ts",
+    "src/guard/index.ts",
+    "src/guard/provider.ts",
+    "src/guard/review-runner.ts",
+    "src/guard/rules-loader.ts",
+    "src/guard/schema.ts",
+    "src/guard/symbol-diff.ts",
+    "src/guard/types.ts",
+    "src/mcp-server.ts",
+    "tests/guard.test.ts"
+  ],
+  "requirements": [
+    "Guard converts a diff into symbol-level review units.",
+    "Every changed symbol must be attributed to that symbol and sent for review with its changed code.",
+    "Each review unit must include the changed code from the diff, not just location headers.",
+    "A changed symbol must be derived from the new-file positions affected by added and deleted lines.",
+    "Each review unit should carry only the changed code and dependency context relevant to that symbol."
+  ],
+  "fixture": {
+    "id": "guard-core-2026-07",
+    "baseDir": "fixtures/guard-core-2026-07/base",
+    "candidateDir": "fixtures/guard-core-2026-07/candidate",
+    "candidatePatch": "fixtures/guard-core-2026-07/candidate.patch",
+    "sha256": "992cfe7c8e307e438ef51c3774b29a036a869687865424bedc20c9938739ccd1"
+  }
+}

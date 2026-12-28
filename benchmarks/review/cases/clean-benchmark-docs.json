@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "clean-benchmark-docs",
+  "split": "holdout",
+  "series": "clean-benchmark-docs",
+  "title": "docs: add benchmarks and limitations pages (#49)",
+  "source": {
+    "repository": "https://github.com/7vignesh/skannr",
+    "license": "MIT",
+    "baseCommit": "7d79788d8c73503ac7d3e983e19bd6ce60364a66",
+    "candidateCommit": "7eb5213859032f750e074348fc51547548e27ec5",
+    "fixCommits": [],
+    "issueRefs": [
+      "https://github.com/7vignesh/skannr/issues/49"
+    ]
+  },
+  "language": "documentation",
+  "changedPaths": [
+    "uca-landing/src/docs/content.jsx",
+    "uca-landing/src/docs/data/ranking-results.json",
+    "uca-landing/src/docs/data/token-bench.json",
+    "uca-landing/src/docs/data/typeorm-driver-rerun.json",
+    "uca-landing/src/docs/pages/Benchmarks.jsx",
+    "uca-landing/src/docs/pages/Limitations.jsx"
+  ],
+  "requirements": [
+    "Publish measured benchmark data and limitations in documentation without changing runtime code."
+  ],
+  "fixture": {
+    "id": "clean-benchmark-docs",
+    "baseDir": "fixtures/clean-benchmark-docs/base",
+    "candidateDir": "fixtures/clean-benchmark-docs/candidate",
+    "candidatePatch": "fixtures/clean-benchmark-docs/candidate.patch",
+    "sha256": "6ab0330cedf4e53db3b8ea863d99b8f905bbe541648628af28bec70f771102ce"
+  }
+}

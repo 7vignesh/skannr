@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "caseId": "telemetry-stdout",
+  "verdict": "defect",
+  "curation": {
+    "adjudicatedBy": "Qoder (automated review agent)",
+    "adjudicatedAt": "2026-12-28",
+    "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+    "humanConfirmed": false
+  },
+  "defects": [
+    {
+      "id": "telemetry-banner-on-stdout",
+      "title": "Telemetry consent banner is written to stdout",
+      "severity": "medium",
+      "causalFlaw": "askTelemetryConsent writes the first-run consent notice with console.log, which targets stdout.",
+      "consequence": "The first JSON or Markdown CLI run starts with a human telemetry banner, so stdout is no longer valid JSON/Markdown and downstream parsers fail.",
+      "locations": [
+        {
+          "file": "src/telemetry.ts",
+          "lineStart": 68,
+          "lineEnd": 75
+        }
+      ],
+      "changedPaths": [
+        "src/telemetry.ts"
+      ],
+      "evidence": [
+        {
+          "file": "src/telemetry.ts",
+          "line": 68,
+          "quote": "console.log(`"
+        }
+      ],
+      "match": {
+        "files": [
+          "src/telemetry.ts"
+        ],
+        "flawTerms": [
+          "console.log",
+          "stdout",
+          "telemetry",
+          "notice",
+          "banner",
+          "first-run"
+        ],
+        "consequenceTerms": [
+          "--json",
+          "json",
+          "parse",
+          "machine-readable",
+          "markdown",
+          "corrupt",
+          "not valid",
+          "output"
+        ]
+      },
+      "fixCommit": "4115268ed35cf5ccdf27647c1a2ce64a25035dc6",
+      "regressionReferences": [
+        {
+          "commit": "4115268ed35cf5ccdf27647c1a2ce64a25035dc6",
+          "path": "tests/cli-output.test.ts",
+          "testName": "keeps first-run %s output free of the telemetry banner"
+        },
+        {
+          "commit": "4115268ed35cf5ccdf27647c1a2ce64a25035dc6",
+          "path": "tests/cli-output.test.ts",
+          "testName": "only shows the first-run notice once"
+        }
+      ],
+      "fixPatch": "oracle/fixes/telemetry-stdout--telemetry-banner-on-stdout.patch"
+    }
+  ],
+  "clean": null
+}

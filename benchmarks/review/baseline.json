@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "pinnedAt": "2026-12-28",
+  "repository": "https://github.com/7vignesh/skannr",
+  "license": "MIT",
+  "commit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+  "commitDate": "2026-12-09T17:32:25+05:30",
+  "commitSubject": "feat(action): model-free token impact comment for the files a PR changes (#99) (#102)",
+  "package": {
+    "name": "skannr",
+    "version": "0.3.1",
+    "nodeEngine": ">=20"
+  },
+  "toolVersions": {
+    "node": "v22.23.2",
+    "npm": "10.9.8",
+    "git": "git version 2.34.1",
+    "typescript": "^5.3.3",
+    "jest": "^29.7.0",
+    "tsJest": "^29.1.1",
+    "zod": "3.23.8"
+  },
+  "legacyGuard": {
+    "sourceGlobs": [
+      "src/guard/**/*.ts"
+    ],
+    "publicEntryPoints": [
+      "runGuard (src/guard/index.ts)",
+      "runGuardReview (src/guard/review-runner.ts)",
+      "formatGuardText / formatGuardJson (src/guard/index.ts)"
+    ],
+    "behaviorNotes": [
+      "Default review pipeline: load rules -> load provider config -> run deterministic scanners -> build symbol diffs -> enrich call context -> batch LLM review -> verify evidence -> merge scanner findings.",
+      "Exit codes remain 0 pass, 1 violations, 2 tool error.",
+      "Scanners-only mode (--scanners-only) runs deterministic scanners with no provider resolution or model call.",
+      "Built-in default rules and .skannr/rules.json schema are unchanged by R0."
+    ],
+    "fileSha256": {
+      "src/guard/call-context.ts": "db57382dde90e925c9a0b5a23b613d5e7fd878dda0091850007cdfd14d31a56f",
+      "src/guard/evidence-verifier.ts": "3bc91e0a8a8c705e695d50ea1768f29630b855337c959aaab3a5ffa2c4ceb370",
+      "src/guard/fix-applier.ts": "50cd7f81e1afbe64899542a8954597e51806aeaaec49fc679c057cf1d58804ea",
+      "src/guard/hook-installer.ts": "8a0a8e0e5bef2f227f8d8f4b8d6ed95628e6606f9f58abfc5d353ca5c7c938fe",
+      "src/guard/index.ts": "89b5a719c46e2ab09f49bfdf71c743c03ba2eced4a43701c5842dc6c34adaa67",
+      "src/guard/provider.ts": "15982ba84605c4b1152fd58e7eabefcaef7506c31fc1751d26b432169fd1ce78",
+      "src/guard/review-runner.ts": "8d30914e0d9e153bc1f22e730aa1eacbcda12335b404af7cc2da0ba0451ff6a6",
+      "src/guard/rules-loader.ts": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+      "src/guard/scanners/exec.ts": "72196053a565e4e7bf24886c42850bb996722ee11d4ff84826109d29cc586e47",
+      "src/guard/scanners/gitleaks.ts": "0ef3229f1377f293cebdc803733eadc94546132880ee002b16cb4cb83e9c9987",
+      "src/guard/scanners/index.ts": "df8cd74d74fceeda35e4069bebbd1641f4b0020266453a4923f76f64d5452e9d",
+      "src/guard/scanners/osv.ts": "e41fec6e2b412f940099160b1a29506b76c3a640bbfa0dcef23d77c71c8a2d17",
+      "src/guard/scanners/sarif.ts": "4b0f91f13e8efc1a183e9b73bdb8b95d8b7ba6316f99bf40531ebf08b9af81fe",
+      "src/guard/scanners/semgrep.ts": "32e4c64dc95e5f40bda8e1acd91872c04181f20d742940a1b403516144e3c8f3",
+      "src/guard/scanners/types.ts": "3852aa94bf736b4e7b27f25f6b60d745d1979094d2d87107869ea522a6cce360",
+      "src/guard/schema.ts": "0e1763d037d626f7dbe79d97b675039562e09ad8a22d1442ca3a52fe364ebcbc",
+      "src/guard/symbol-diff.ts": "7e54d15b817d1074780e7ea3de69cb87866a3580c0dc9ccd3d3248d637b96a3b",
+      "src/guard/types.ts": "27eaaaa663c335ce708d4f740dab6a9e09ef03b94b0ba821aae42fa757bdd5ea"
+    }
+  },
+  "environment": {
+    "ciMatrix": "ubuntu-latest, macos-latest, windows-latest x Node 20, 22",
+    "liveModelRunsAuthorized": false
+  }
+}
