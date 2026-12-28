@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { discoverModules, scanFiles } from '../src/scanner';
+import { analyzeProject } from '../src/index';
+import { CacheManager } from '../src/cache';
 
 const rootDir = path.join(__dirname, 'fixtures');
 
@@ -52,6 +54,78 @@ describe('generic scanner', () => {
     files.forEach((file) => {
       expect(file.startsWith(excludedDir)).toBe(false);
     });
+  });
+
+  it('scans files directly under src/ alongside subdirectories by default', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-source-root-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'src', 'sub'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src', 'top.ts'), 'export const top = 1;\n');
+      fs.writeFileSync(path.join(tmp, 'src', 'sub', 'nested.ts'), 'export const nested = 2;\n');
+
+      const result = await analyzeProject({
+        root: tmp,
+        question: 'where are the exports defined',
+        extensions: ['.ts'],
+        skipCache: true,
+      });
+      const rel = result.files.map((f) => f.path.split(path.sep).join('/')).sort();
+      expect(rel).toEqual(['src/sub/nested.ts', 'src/top.ts']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('removes files matching custom exclude globs from scanFiles and analyzeProject', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-exclude-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'src', 'generated'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src', 'keep.ts'), 'export const keep = 1;\n');
+      fs.writeFileSync(path.join(tmp, 'src', 'skip.skip.ts'), 'export const skip = 2;\n');
+      fs.writeFileSync(path.join(tmp, 'src', 'generated', 'gen.ts'), 'export const gen = 3;\n');
+      const exclude = ['**/generated/**', '**/*.skip.ts'];
+      const rel = (abs: string) => path.relative(tmp, abs).split(path.sep).join('/');
+
+      const scanned = scanFiles(tmp, { extensions: ['.ts'], exclude }).map(rel).sort();
+      expect(scanned).toEqual(['src/keep.ts']);
+
+      const result = await analyzeProject({
+        root: tmp,
+        question: 'where is keep defined',
+        extensions: ['.ts'],
+        exclude,
+        skipCache: true,
+      });
+      expect(result.files.map((f) => f.path.split(path.sep).join('/')).sort()).toEqual(['src/keep.ts']);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('disables cache reads and writes when cacheConfig.enabled is false', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-cache-off-'));
+    const cacheDir = path.join(tmp, 'cache');
+    const getSpy = jest.spyOn(CacheManager.prototype, 'get');
+    const setSpy = jest.spyOn(CacheManager.prototype, 'set');
+    try {
+      fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src', 'a.ts'), 'export const a = 1;\n');
+
+      await analyzeProject({
+        root: tmp,
+        question: 'what is a',
+        extensions: ['.ts'],
+        cacheConfig: { enabled: false, onDisk: true, cacheDir },
+      });
+
+      expect(getSpy).not.toHaveBeenCalled();
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(fs.existsSync(cacheDir)).toBe(false);
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it('respects root .gitignore', () => {

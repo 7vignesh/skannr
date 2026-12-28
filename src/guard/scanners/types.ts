@@ -19,6 +19,8 @@ export interface ScanContext {
   addedLines: Map<string, Set<number>>;
   /** Content of a changed file as reviewed (index when staged, HEAD in range mode); null if unreadable. */
   readChanged(file: string): string | null;
+  /** Old-side content from the pinned snapshot when available (the base revision). */
+  readBase?(file: string): string | null;
 }
 
 /** A scanner result before it is converted to a guard violation. */

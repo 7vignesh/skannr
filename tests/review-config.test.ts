@@ -1,0 +1,364 @@
+/**
+ * R1.b review profile configuration (#121): schema validation, explicit
+ * provider selection, precedence (flags > env > file > defaults), privacy
+ * modes and disclosure, and no silent cloud fallback.
+ */
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import {
+  DEFAULT_REVIEW_BUDGETS,
+  ReviewConfigFileSchema,
+  classifyProviderTransport,
+  isReviewModeRequested,
+  normalizePrivacyMode,
+  readReviewConfigFile,
+  resolveReviewConfig,
+  resolveReviewPrivacy,
+} from '../src/guard/review-config';
+
+function makeRoot(review?: unknown, guard?: unknown): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-review-cfg-'));
+  if (review !== undefined) {
+    fs.mkdirSync(path.join(root, '.skannr'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.skannr', 'review.json'), JSON.stringify(review));
+  }
+  if (guard !== undefined) {
+    fs.mkdirSync(path.join(root, '.skannr'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.skannr', 'guard.json'), JSON.stringify(guard));
+  }
+  return root;
+}
+
+describe('review config schema (.skannr/review.json)', () => {
+  const dirs: string[] = [];
+  const temp = (review?: unknown, guard?: unknown): string => {
+    const root = makeRoot(review, guard);
+    dirs.push(root);
+    return root;
+  };
+  afterEach(() => {
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  it('returns null when the file is absent', () => {
+    expect(readReviewConfigFile(temp())).toBeNull();
+  });
+
+  it('parses a valid file including schema, version, budgets and exclude', () => {
+    const parsed = readReviewConfigFile(temp({
+      $schema: 'https://example.invalid/review.schema.json',
+      version: 1,
+      profile: 'standard',
+      privacy: 'offline',
+      provider: 'ollama',
+      model: 'llama3',
+      baseUrl: 'http://localhost:11434',
+      budgets: {
+        maxInputTokensPerCall: 1000,
+        maxTotalInputTokens: 5000,
+        maxRequests: 4,
+        timeoutSeconds: 30,
+        maxParallel: 1,
+      },
+      exclude: ['generated/**'],
+    }));
+    expect(parsed).toEqual({
+      $schema: 'https://example.invalid/review.schema.json',
+      version: 1,
+      profile: 'standard',
+      privacy: 'offline',
+      provider: 'ollama',
+      model: 'llama3',
+      baseUrl: 'http://localhost:11434',
+      budgets: {
+        maxInputTokensPerCall: 1000,
+        maxTotalInputTokens: 5000,
+        maxRequests: 4,
+        timeoutMs: 30000,
+        maxParallel: 1,
+      },
+      exclude: ['generated/**'],
+    });
+  });
+
+  it('normalizes the documented local privacy alias to offline', () => {
+    const parsed = ReviewConfigFileSchema.parse({ provider: 'ollama', privacy: 'local' });
+    expect(parsed.privacy).toBe('offline');
+    expect(normalizePrivacyMode('local')).toBe('offline');
+    expect(normalizePrivacyMode('OFFLINE')).toBe('offline');
+    expect(normalizePrivacyMode('nope')).toBeNull();
+  });
+
+  it('accepts documented top-level and budget aliases', () => {
+    const parsed = ReviewConfigFileSchema.parse({
+      provider: 'ollama',
+      privacyMode: 'local',
+      totalInputTokens: 2000,
+      requests: 3,
+      timeoutSecondsTotal: 12,
+      parallel: 1,
+      budget: { maxTokensPerCall: 1500 },
+    });
+    expect(parsed).toMatchObject({
+      privacy: 'offline',
+      budgets: {
+        maxInputTokensPerCall: 1500,
+        maxTotalInputTokens: 2000,
+        maxRequests: 3,
+        timeoutMs: 12000,
+        maxParallel: 1,
+      },
+    });
+  });
+
+  it('rejects unknown keys, unsupported profiles/providers/privacy and invalid budgets', () => {
+    expect(() => readReviewConfigFile(temp({ provider: 'ollama', unknownKey: true })))
+      .toThrow(/Unrecognized key/i);
+    expect(() => readReviewConfigFile(temp({ provider: 'not-a-provider' })))
+      .toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({ provider: 'ollama', privacy: 'secret-cloud' })))
+      .toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({ provider: 'ollama', profile: 'aggressive' })))
+      .toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({ provider: 'ollama', budgets: { maxRequests: 0 } })))
+      .toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({
+      provider: 'ollama',
+      budget: { notAThing: 4 },
+    }))).toThrow(/Invalid review config/);
+    expect(() => readReviewConfigFile(temp({
+      provider: 'ollama',
+      budgets: { timeoutSeconds: '30' },
+    }))).toThrow(/Invalid review config/);
+    expect(() => ReviewConfigFileSchema.parse({
+      provider: 'ollama',
+      timeoutSeconds: '12',
+    })).toThrow();
+    expect(() => readReviewConfigFile(temp({
+      provider: 'ollama',
+      budgets: { timeoutSeconds: 0 },
+    }))).toThrow(/Invalid review config/);
+  });
+
+  it('reports malformed JSON with the file path', () => {
+    const root = temp();
+    fs.mkdirSync(path.join(root, '.skannr'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.skannr', 'review.json'), '{not json');
+    expect(() => readReviewConfigFile(root)).toThrow(/failed to parse JSON/);
+    expect(() => readReviewConfigFile(root)).toThrow(/review\.json/);
+  });
+});
+
+describe('isReviewModeRequested', () => {
+  it('is opt-in: legacy projects without a review file, flag or env stay legacy', () => {
+    const root = makeRoot();
+    try {
+      expect(isReviewModeRequested(root, {}, {})).toBe(false);
+      expect(isReviewModeRequested(root, { exclude: [] }, { SKANNR_REVIEW_PROVIDER: '' })).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('activates for a review config file, new flags, or review env keys', () => {
+    const root = makeRoot({ provider: 'ollama' });
+    try {
+      expect(isReviewModeRequested(root, {}, {})).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+    const empty = makeRoot();
+    try {
+      expect(isReviewModeRequested(empty, { privacy: 'offline' }, {})).toBe(true);
+      expect(isReviewModeRequested(empty, { maxRequests: 2 }, {})).toBe(true);
+      expect(isReviewModeRequested(empty, { exclude: ['x'] }, {})).toBe(true);
+      expect(isReviewModeRequested(empty, {}, { SKANNR_REVIEW_PROVIDER: 'ollama' })).toBe(true);
+      expect(isReviewModeRequested(empty, {}, { SKANNR_GUARD_PRIVACY: 'offline' })).toBe(true);
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveReviewConfig precedence and validation', () => {
+  const dirs: string[] = [];
+  const temp = (review?: unknown, guard?: unknown): string => {
+    const root = makeRoot(review, guard);
+    dirs.push(root);
+    return root;
+  };
+  afterEach(() => {
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  it('applies defaults when only an explicit provider is configured', () => {
+    const root = temp({ provider: 'ollama' });
+    const cfg = resolveReviewConfig(root, {}, {});
+    expect(cfg.profile).toBe('standard');
+    expect(cfg.privacy).toBe('standard');
+    expect(cfg.provider).toBe('ollama');
+    expect(cfg.config.model).toBe('llama3');
+    expect(cfg.budgets).toEqual(DEFAULT_REVIEW_BUDGETS);
+    expect(cfg.exclude).toEqual([]);
+    expect(cfg.transport).toBe('local');
+    expect(cfg.remoteSourceTransfer).toBe(false);
+    expect(cfg.privacyDisclosure).toMatch(/does not leave this machine/i);
+  });
+
+  it('resolves flags > environment > review file > legacy file > defaults', () => {
+    const root = temp(
+      { provider: 'gemini', model: 'file-model', budgets: { maxRequests: 7, maxInputTokensPerCall: 4000 } },
+      { provider: 'openai', model: 'legacy-model' },
+    );
+    const env = {
+      SKANNR_REVIEW_PROVIDER: 'openai',
+      SKANNR_REVIEW_MODEL: 'env-model',
+      SKANNR_REVIEW_MAX_REQUESTS: '5',
+      SKANNR_REVIEW_MAX_INPUT_TOKENS_PER_CALL: '6000',
+      SKANNR_REVIEW_TIMEOUT_SECONDS: '12',
+      OPENAI_API_KEY: 'env-openai-key',
+    };
+    const fromEnv = resolveReviewConfig(root, {}, env);
+    expect(fromEnv.provider).toBe('openai');
+    expect(fromEnv.config.model).toBe('env-model');
+    expect(fromEnv.config.apiKey).toBe('env-openai-key');
+    expect(fromEnv.budgets.maxRequests).toBe(5);
+    expect(fromEnv.budgets.maxInputTokensPerCall).toBe(6000);
+    expect(fromEnv.budgets.timeoutMs).toBe(12000);
+    expect(fromEnv.budgets.maxTotalInputTokens).toBe(DEFAULT_REVIEW_BUDGETS.maxTotalInputTokens);
+
+    const fromFlags = resolveReviewConfig(root, {
+      provider: 'ollama',
+      model: 'flag-model',
+      maxRequests: 2,
+      maxInputTokensPerCall: 3000,
+      timeoutMs: 9000,
+      maxParallel: 3,
+      exclude: ['flag/**'],
+    }, env);
+    expect(fromFlags.provider).toBe('ollama');
+    expect(fromFlags.config.model).toBe('flag-model');
+    expect(fromFlags.budgets).toMatchObject({
+      maxRequests: 2,
+      maxInputTokensPerCall: 3000,
+      maxTotalInputTokens: DEFAULT_REVIEW_BUDGETS.maxTotalInputTokens,
+      timeoutMs: 9000,
+      maxParallel: 3,
+    });
+    expect(fromFlags.exclude).toEqual(['flag/**']);
+  });
+
+  it('falls back to the legacy guard.json and legacy env provider/model when the review file omits them', () => {
+    const root = temp({ model: 'review-model' }, { provider: 'openai', model: 'legacy-model', apiKey: 'legacy-key' });
+    const cfg = resolveReviewConfig(root, {}, {});
+    expect(cfg.provider).toBe('openai');
+    expect(cfg.config.model).toBe('review-model');
+    expect(cfg.config.apiKey).toBe('legacy-key');
+
+    const envCfg = resolveReviewConfig(root, {}, {
+      SKANNR_GUARD_PROVIDER: 'ollama',
+      SKANNR_GUARD_MODEL: 'legacy-env-model',
+    });
+    expect(envCfg.provider).toBe('ollama');
+    expect(envCfg.config.model).toBe('legacy-env-model');
+  });
+
+  it('reads exclude and privacy from env and review file with the documented precedence', () => {
+    const root = temp({ provider: 'ollama', privacy: 'standard', exclude: ['file/**'] });
+    expect(resolveReviewConfig(root, {}, {}).exclude).toEqual(['file/**']);
+    expect(resolveReviewConfig(root, {}, { SKANNR_REVIEW_EXCLUDE: 'a/**, b/**' }).exclude).toEqual(['a/**', 'b/**']);
+    expect(resolveReviewConfig(root, { exclude: ['flag/**'] }, { SKANNR_REVIEW_EXCLUDE: 'env/**' }).exclude)
+      .toEqual(['flag/**']);
+    expect(resolveReviewPrivacy(root, {}, { SKANNR_REVIEW_PRIVACY: 'local' })).toBe('offline');
+    expect(resolveReviewPrivacy(root, { offline: true }, { SKANNR_REVIEW_PRIVACY: 'standard' })).toBe('offline');
+  });
+
+  it('requires an explicit provider and never auto-detects one', () => {
+    const root = temp({ profile: 'standard' });
+    const err = (() => {
+      try {
+        resolveReviewConfig(root, {}, { OPENAI_API_KEY: 'sk-test-only-key', GEMINI_API_KEY: 'x' });
+        return null;
+      } catch (e) {
+        return e as Error;
+      }
+    })();
+    expect(err).not.toBeNull();
+    expect(err!.message).toMatch(/No review provider configured/);
+    expect(err!.message).toMatch(/does not auto-detect/i);
+  });
+
+  it('explains unsupported combinations clearly', () => {
+    const root = temp({ provider: 'ollama' });
+    expect(() => resolveReviewConfig(root, { profile: 'frontier' }, {}))
+      .toThrow(/Unsupported review profile "frontier"/);
+    expect(() => resolveReviewConfig(root, { provider: 'magic-llm' }, {}))
+      .toThrow(/Unsupported review provider "magic-llm"/);
+    expect(() => resolveReviewConfig(root, { privacy: 'cloud-only' }, {}))
+      .toThrow(/Invalid privacy mode/);
+    expect(() => resolveReviewConfig(root, { offline: true, privacy: 'standard' }, {}))
+      .toThrow(/Incompatible flags/);
+    expect(() => resolveReviewConfig(root, { maxRequests: 0 }, {}))
+      .toThrow(/expected a positive integer/);
+    expect(() => resolveReviewConfig(root, {}, { SKANNR_REVIEW_MAX_REQUESTS: '-1' }))
+      .toThrow(/expected a positive integer/);
+  });
+
+  it('classifies transport and discloses remote source transfer', () => {
+    expect(classifyProviderTransport('ollama')).toBe('local');
+    expect(classifyProviderTransport('ollama', 'http://10.0.0.5:11434')).toBe('byok');
+    expect(classifyProviderTransport('openai')).toBe('byok');
+    expect(classifyProviderTransport('openai', 'http://127.0.0.1:8000/v1')).toBe('local');
+    expect(classifyProviderTransport('gemini')).toBe('byok');
+    expect(classifyProviderTransport('claude-cli')).toBe('subscription');
+    expect(classifyProviderTransport('codex-cli')).toBe('subscription');
+
+    const remoteByok = resolveReviewConfig(temp({ provider: 'openai' }), {}, {});
+    expect(remoteByok.transport).toBe('byok');
+    expect(remoteByok.remoteSourceTransfer).toBe(true);
+    expect(remoteByok.privacyDisclosure).toContain('Remote source transfer');
+    expect(remoteByok.privacyDisclosure).toContain('BYOK');
+
+    const remoteSub = resolveReviewConfig(temp({ provider: 'codex-cli' }), {}, {});
+    expect(remoteSub.transport).toBe('subscription');
+    expect(remoteSub.privacyDisclosure).toContain('Remote source transfer');
+    expect(remoteSub.privacyDisclosure).toContain('subscription CLI');
+
+    const local = resolveReviewConfig(temp({ provider: 'ollama', privacy: 'offline' }), {}, {});
+    expect(local.remoteSourceTransfer).toBe(false);
+    expect(local.privacyDisclosure).toMatch(/no remote calls or telemetry/i);
+  });
+
+  it('offline mode rejects remote providers/endpoints with an actionable error', () => {
+    const remoteCases: Array<{ review: unknown; env?: NodeJS.ProcessEnv }> = [
+      { review: { provider: 'gemini', privacy: 'offline' } },
+      { review: { provider: 'claude-cli', privacy: 'offline' } },
+      { review: { provider: 'codex-cli', privacy: 'offline' } },
+      { review: { provider: 'openai', privacy: 'offline' } },
+      { review: { provider: 'ollama', privacy: 'offline' }, env: { OLLAMA_BASE_URL: 'https://remote.example/v1' } },
+    ];
+    for (const c of remoteCases) {
+      const root = temp(c.review);
+      let err: Error | null = null;
+      try {
+        resolveReviewConfig(root, {}, c.env ?? {});
+      } catch (e) {
+        err = e as Error;
+      }
+      expect(err).not.toBeNull();
+      expect(err!.message).toMatch(/Offline privacy mode cannot use provider/);
+      expect(err!.message).toMatch(/local model\/provider|privacy mode "standard"/);
+    }
+
+    const loopback = resolveReviewConfig(
+      temp({ provider: 'openai', privacy: 'offline', baseUrl: 'http://localhost:8000/v1' }),
+      {},
+      {},
+    );
+    expect(loopback.transport).toBe('local');
+    expect(loopback.remoteSourceTransfer).toBe(false);
+    expect(loopback.privacy).toBe('offline');
+  });
+});

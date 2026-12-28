@@ -19,6 +19,15 @@ import type { ExecFn, RawFinding, ScanContext, ScannerAdapter, ScannerName } fro
 
 export const DEFAULT_ADAPTERS: ScannerAdapter[] = [gitleaksAdapter, semgrepAdapter, osvAdapter];
 
+export interface ScanSnapshotSource {
+  /** Patch text captured from the pinned tree objects. */
+  diffText: string;
+  /** Revision the change is measured from (merge-base or HEAD when staged). */
+  baseRev?: string;
+  readChanged(file: string): string | null;
+  readBase?(file: string): string | null;
+}
+
 export interface ScanRunOptions {
   root: string;
   /** `staged` reviews the git index; `range` reviews `baseRef...HEAD`. */
@@ -27,8 +36,12 @@ export interface ScanRunOptions {
   diffText?: string;
   /** Base ref for range mode (for example `origin/main`). */
   baseRef?: string;
+  /** When provided, scanners read the pinned review snapshot instead of Git again. */
+  snapshot?: ScanSnapshotSource;
   exec?: ExecFn;
   adapters?: ScannerAdapter[];
+  /** Offline privacy mode: never run scanners that require network access. */
+  offline?: boolean;
 }
 
 export interface ScanRunResult {
@@ -57,6 +70,18 @@ export function parseChangedLines(diffText: string): Pick<ScanContext, 'changedF
 }
 
 function buildContext(opts: ScanRunOptions, exec: ExecFn): ScanContext {
+  if (opts.snapshot) {
+    const snap = opts.snapshot;
+    return {
+      root: opts.root,
+      mode: opts.mode,
+      baseRev: snap.baseRev,
+      readChanged: snap.readChanged,
+      ...(snap.readBase ? { readBase: snap.readBase } : {}),
+      ...parseChangedLines(snap.diffText),
+    };
+  }
+
   let diffText = opts.diffText ?? '';
   let baseRev: string | undefined;
 
@@ -147,6 +172,13 @@ export function runScanners(opts: ScanRunOptions): ScanRunResult {
     const seen = new Set<string>();
 
     for (const adapter of adapters) {
+      if (opts.offline && (adapter.name === 'semgrep' || adapter.name === 'osv-scanner')) {
+        report.skipped.push({
+          name: adapter.name,
+          reason: 'offline mode: network access disabled',
+        });
+        continue;
+      }
       let result;
       try {
         result = adapter.run(ctx, exec, tmpDir);

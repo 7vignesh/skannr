@@ -6,20 +6,44 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { getAdapter } from '../languages/registry';
 import { readFileContent } from '../scanner';
 import type { Symbol, CodeSymbol } from '../languages/LanguageAdapter';
 import type { SymbolDiffUnit } from './types';
 
+export interface SymbolDiffOptions {
+  /** Optional review-profile source filter; excluded files are never read or sent. */
+  filter?: (relFile: string) => { excluded: boolean; reason?: string } | boolean;
+  onExcluded?: (file: string, reason: string) => void;
+}
+
+function filterFile(
+  relFile: string,
+  options?: SymbolDiffOptions,
+): boolean {
+  if (!options?.filter) return false;
+  const decision = options.filter(relFile);
+  if (typeof decision === 'boolean') {
+    if (decision) options.onExcluded?.(relFile, 'excluded by source filter');
+    return decision;
+  }
+  if (decision.excluded) {
+    options.onExcluded?.(relFile, decision.reason ?? 'excluded by source filter');
+    return true;
+  }
+  return false;
+}
+
 /** Get the list of staged files (paths relative to root). */
 export function getStagedFiles(root: string): string[] {
   try {
-    const output = execSync('git diff --cached --name-only --diff-filter=ACMR', {
-      cwd: root,
-      encoding: 'utf-8',
-    });
-    return output.trim().split('\n').filter(Boolean);
+    const output = execFileSync(
+      'git',
+      ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'],
+      { cwd: root, encoding: 'utf-8', windowsHide: true },
+    );
+    return output.trim().split(/\r?\n/).filter(Boolean);
   } catch {
     return [];
   }
@@ -28,10 +52,11 @@ export function getStagedFiles(root: string): string[] {
 /** Get the diff text for a specific staged file. */
 function getStagedDiff(root: string, file: string): string {
   try {
-    return execSync(`git diff --cached -- "${file}"`, {
+    return execFileSync('git', ['diff', '--cached', '--', file], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return '';
@@ -41,10 +66,11 @@ function getStagedDiff(root: string, file: string): string {
 /** Get the old (HEAD) version of a file, or null if newly added. */
 function getHeadContent(root: string, file: string): string | null {
   try {
-    return execSync(`git show HEAD:"${file}"`, {
+    return execFileSync('git', ['show', `HEAD:${file}`], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return null;
@@ -76,7 +102,7 @@ function extractChangedLines(diff: string): Set<number> {
 }
 
 /** A symbol's estimated line span in the new file: it runs until the next symbol starts. */
-function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
+export function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
   // Synthetic `export` markers all sit at line 1 and carry no real range.
   const real = allSymbols.filter((s) => s.kind !== 'export').sort((a, b) => a.line - b.line);
   return real.map((sym, i) => ({
@@ -161,7 +187,7 @@ export function scopeDiffToRange(diff: string, start: number, end: number, lastL
 }
 
 /** The part of a file's diff that belongs to one symbol (whole diff if the symbol cannot be located). */
-function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
+export function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
   const range = symbolRangeByName(symbols, name);
   if (!range) return diff;
   const lastLine = content.replace(/\r?\n$/, '').split('\n').length;
@@ -172,7 +198,7 @@ function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, conten
  * Determine which symbols in a file were affected by the staged changes.
  * Matches symbols whose line range overlaps any changed line.
  */
-function findAffectedSymbols(
+export function findAffectedSymbols(
   symbols: Symbol[],
   changedLines: Set<number>,
   allSymbols: Symbol[],
@@ -217,11 +243,12 @@ function findAffectedSymbols(
  * Build symbol-level diff units for all staged files in the project.
  * This is the primary input to the review runner.
  */
-export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
+export function buildSymbolDiffs(root: string, options?: SymbolDiffOptions): SymbolDiffUnit[] {
   const stagedFiles = getStagedFiles(root);
   const units: SymbolDiffUnit[] = [];
 
   for (const relFile of stagedFiles) {
+    if (filterFile(relFile, options)) continue;
     const absPath = path.join(root, relFile);
     if (!fs.existsSync(absPath)) continue;
 
@@ -297,7 +324,11 @@ function renderChunks(chunks: Array<{ content: string; changes: Array<{ content:
 /**
  * Build symbol diffs from a PR diff string (for --pr-mode).
  */
-export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {
+export function buildSymbolDiffsFromDiff(
+  root: string,
+  diffContent: string,
+  options?: SymbolDiffOptions,
+): SymbolDiffUnit[] {
   const parseDiff = require('parse-diff');
   const parsedFiles = parseDiff(diffContent);
   const units: SymbolDiffUnit[] = [];
@@ -306,6 +337,7 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
     const raw = file.to ?? file.from;
     if (!raw || raw === '/dev/null') continue;
     const relFile = raw.replace(/^[ab]\//, '');
+    if (filterFile(relFile, options)) continue;
     const absPath = path.join(root, relFile);
     if (!fs.existsSync(absPath)) continue;
 
