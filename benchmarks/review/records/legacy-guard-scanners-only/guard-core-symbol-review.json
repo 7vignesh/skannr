@@ -55,16 +55,15 @@
       "tests/guard.test.ts"
     ],
     "requirements": [
-      "Guard converts a diff into symbol-level review units.",
-      "Every changed symbol must be attributed to that symbol and sent for review with its changed code.",
-      "Each review unit must include the changed code from the diff, not just location headers.",
-      "A changed symbol must be derived from the new-file positions affected by added and deleted lines.",
-      "Each review unit should carry only the changed code and dependency context relevant to that symbol."
+      "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+      "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+      "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+      "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.635Z",
-  "finishedAt": "2026-12-28T20:37:12.791Z",
-  "durationMs": 156,
+  "startedAt": "2026-12-28T20:54:51.207Z",
+  "finishedAt": "2026-12-28T20:54:51.358Z",
+  "durationMs": 151,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -145,7 +144,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 91,
+    "durationMs": 84,
     "scanners": {
       "ran": [],
       "skipped": [

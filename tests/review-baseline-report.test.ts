@@ -136,6 +136,11 @@ describe('committed baseline report', () => {
       paidInferencePerformed: false,
     });
     expect(committedReport.authorization.notes.join('\n')).toContain('no model or paid API call');
+    expect(committedReport.scope).toMatchObject({
+      includedReviewerKinds: ['legacy-guard-scanners-only'],
+      semanticGuardReviewIncluded: false,
+    });
+    expect(committedReport.scope.note).toContain('not the semantic Guard LLM review baseline');
 
     expect(committedReport.reviewers).toHaveLength(1);
     const reviewer = committedReport.reviewers[0];
@@ -263,6 +268,10 @@ describe('committed baseline report', () => {
     expect(committedMarkdown).toContain('live model runs authorized: `false`');
     expect(committedMarkdown).toContain('live model runs performed: `false`');
     expect(committedMarkdown).toContain('paid inference performed: `false`');
+    expect(committedMarkdown).toContain('## Scope');
+    expect(committedMarkdown).toContain('included reviewer kinds: `legacy-guard-scanners-only`');
+    expect(committedMarkdown).toContain('semantic Guard LLM review included: `false`');
+    expect(committedMarkdown).toContain('not the semantic Guard LLM review baseline');
     expect(committedMarkdown).toContain(
       '11 cases (7 defect cases, 4 clean cases) covering 11 defects, 6 severe (high+critical).',
     );

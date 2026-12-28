@@ -1,6 +1,6 @@
 # Guard review-quality baseline report (R0)
 
-Generated at `2026-12-28T20:39:56.761Z` from baseline commit `92a1365188a49c8dc90773392f1f8ac1a6e88f90` (skannr 0.3.1, MIT) using raw records checked into this directory.
+Generated at `2026-12-28T20:54:51.777Z` from baseline commit `92a1365188a49c8dc90773392f1f8ac1a6e88f90` (skannr 0.3.1, MIT) using raw records checked into this directory.
 
 ## Authorization
 
@@ -10,6 +10,12 @@ Generated at `2026-12-28T20:39:56.761Z` from baseline commit `92a1365188a49c8dc9
 - This report only includes raw records supplied to the scorer.
 - The legacy Guard scanners-only reviewer performs deterministic scanners with no model or paid API call.
 - Live model or frontier comparisons require explicit authorization and separately recorded raw records.
+
+## Scope
+
+- included reviewer kinds: `legacy-guard-scanners-only`
+- semantic Guard LLM review included: `false`
+- This report contains no external-model reviewer. It is only a deterministic/scanners-only baseline, not the semantic Guard LLM review baseline, which has not been run and remains pending explicit authorization and separately recorded raw records.
 
 ## Corpus
 
@@ -52,7 +58,7 @@ Generated at `2026-12-28T20:39:56.761Z` from baseline commit `92a1365188a49c8dc9
 | Attribution of matched findings | n/a (0/0) | n/a |
 | Clean noise (actionable findings per completed clean PR) | 0 actionable across 4/4 clean cases (confirmed FP 0, pending 0); per clean PR 0, per expected clean PR 0 | n/a |
 | Completeness (resolved findings) | 0/0 resolved; 0 pending; cases scored complete 11/11 (100.0%) | n/a |
-| Latency | p50 93 ms, p95 156 ms across 11 completed records | n/a |
+| Latency | p50 92 ms, p95 151 ms across 11 completed records | n/a |
 
 ### Usage
 
@@ -70,17 +76,17 @@ Reported, estimated and unavailable values are kept separate; unavailable is nev
 
 | Case | Split | Verdict | Record | Scoring | Defects matched | Severe matched | Findings | TP | Confirmed FP | Pending | Duplicate | Out of scope | New true defects | Clean actionable | Duration |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent-cli-forwarding | holdout | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 81 ms |
-| cache-stdout | holdout | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 70 ms |
-| clean-accuracy-harness | development | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 89 ms |
+| agent-cli-forwarding | holdout | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 82 ms |
+| cache-stdout | holdout | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 73 ms |
+| clean-accuracy-harness | development | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 92 ms |
 | clean-benchmark-docs | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 104 ms |
-| clean-scanners-only | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 141 ms |
-| clean-update-cli | calibration | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 98 ms |
-| guard-core-symbol-review | development | defect | completed | complete | 0/4 | 0/2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 156 ms |
-| guard-kiro-provider | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 92 ms |
-| ranker-regex-metachar | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 93 ms |
-| telemetry-stdout | calibration | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 89 ms |
-| ts-skeleton-adapter-initial | holdout | defect | completed | complete | 0/2 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 117 ms |
+| clean-scanners-only | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 147 ms |
+| clean-update-cli | calibration | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 100 ms |
+| guard-core-symbol-review | development | defect | completed | complete | 0/4 | 0/2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 151 ms |
+| guard-kiro-provider | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 89 ms |
+| ranker-regex-metachar | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 91 ms |
+| telemetry-stdout | calibration | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 91 ms |
+| ts-skeleton-adapter-initial | holdout | defect | completed | complete | 0/2 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 122 ms |
 
 No failed, incomplete or missing records.
 
@@ -100,5 +106,6 @@ No failed, incomplete or missing records.
 - Oracle labels are agent-adjudicated; humanConfirmed is false and independent human confirmation is pending.
 - Matching uses file plus curated causal-flaw and consequence terms; ambiguous or new claims remain pending until adjudicated and are counted conservatively in precision and clean noise.
 - Recall uses the full corpus defect denominator, so failed, missing or incomplete records count as unreported coverage rather than being silently dropped.
-- No live frontier model comparison is included unless an authorized external raw record is present; the legacy Guard scanners-only baseline does not perform semantic review.
+- Adjudicated new_true_defect findings count as true positives in precision but do not enter oracle recall; a new true defect on a clean case should trigger re-curation.
+- No semantic Guard LLM baseline is included; the included reviewer(s) are deterministic/scanners-only or fixture reviewers and their recall/latency must not be read as semantic Guard review quality.
 - Latency is wall-clock time for the offline fixture run and depends on host performance and which optional scanner binaries are installed.

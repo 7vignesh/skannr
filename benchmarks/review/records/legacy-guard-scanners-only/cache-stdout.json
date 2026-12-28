@@ -42,12 +42,12 @@
       "src/index.ts"
     ],
     "requirements": [
-      "Cached and uncached CLI runs must produce equally machine-readable output."
+      "Integrate caching into analyzeProject so repeated analyses can reuse cached results without changing existing analysis behavior."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.111Z",
-  "finishedAt": "2026-12-28T20:37:12.181Z",
-  "durationMs": 70,
+  "startedAt": "2026-12-28T20:54:50.672Z",
+  "finishedAt": "2026-12-28T20:54:50.745Z",
+  "durationMs": 73,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -128,7 +128,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 17,
+    "durationMs": 18,
     "scanners": {
       "ran": [],
       "skipped": [

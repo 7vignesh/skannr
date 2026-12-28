@@ -42,12 +42,13 @@
       "src/cli.ts"
     ],
     "requirements": [
-      "The skannr agent subcommand must start interactive chat by default and forward supported options to the standalone agent CLI."
+      "Add subcommands risk, report, agent and cache stats|clear with positional questions and short flags while keeping legacy flags backward compatible.",
+      "The agent subcommand should launch interactive exploration mode consistent with the standalone agent CLI."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.024Z",
-  "finishedAt": "2026-12-28T20:37:12.105Z",
-  "durationMs": 81,
+  "startedAt": "2026-12-28T20:54:50.584Z",
+  "finishedAt": "2026-12-28T20:54:50.666Z",
+  "durationMs": 82,
   "status": "completed",
   "failure": null,
   "findings": [],

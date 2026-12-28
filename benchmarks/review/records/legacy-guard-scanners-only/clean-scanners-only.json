@@ -55,9 +55,9 @@
       "Allow Guard to run deterministic scanners without a model or API key and state clearly that no AI review ran."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.386Z",
-  "finishedAt": "2026-12-28T20:37:12.527Z",
-  "durationMs": 141,
+  "startedAt": "2026-12-28T20:54:50.951Z",
+  "finishedAt": "2026-12-28T20:54:51.098Z",
+  "durationMs": 147,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -138,7 +138,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 69,
+    "durationMs": 71,
     "scanners": {
       "ran": [],
       "skipped": [

@@ -47,9 +47,9 @@
       "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.184Z",
-  "finishedAt": "2026-12-28T20:37:12.273Z",
-  "durationMs": 89,
+  "startedAt": "2026-12-28T20:54:50.748Z",
+  "finishedAt": "2026-12-28T20:54:50.840Z",
+  "durationMs": 92,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -130,7 +130,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 32,
+    "durationMs": 31,
     "scanners": {
       "ran": [],
       "skipped": [

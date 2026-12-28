@@ -326,6 +326,11 @@ export interface BaselineReport {
     paidInferencePerformed: boolean;
     notes: string[];
   };
+  scope: {
+    includedReviewerKinds: string[];
+    semanticGuardReviewIncluded: boolean;
+    note: string;
+  };
   reviewers: ReviewerReport[];
   pairedComparisons: PairedComparison[];
   limitations: string[];
@@ -441,6 +446,7 @@ export function validateAdjudications(
     recordsByCase.set(record.caseId, existing);
   }
   const claims = new Map<string, string>();
+  const seenAdjudications = new Set<string>();
 
   for (const adjudication of adjudications) {
     const loaded = caseById.get(adjudication.caseId);
@@ -448,6 +454,11 @@ export function validateAdjudications(
       problems.push(`adjudication references unknown case ${adjudication.caseId}`);
       continue;
     }
+    const adjudicationKey = `${adjudication.caseId}\0${adjudication.findingId}`;
+    if (seenAdjudications.has(adjudicationKey)) {
+      problems.push(`duplicate adjudication for ${adjudication.caseId}/${adjudication.findingId}`);
+    }
+    seenAdjudications.add(adjudicationKey);
     const caseRecords = recordsByCase.get(adjudication.caseId) ?? [];
     if (caseRecords.length === 0) {
       problems.push(`adjudication for ${adjudication.caseId}/${adjudication.findingId} has no raw record`);
@@ -546,7 +557,8 @@ function scoreCase(loaded: LoadedCase, record: RawReviewRecord | undefined, adju
         chosen.set(finding.id, { resolution: 'new_true_defect', defectId: null, adjudicated: true });
       }
     } else if (adjudication.decision === 'duplicate') {
-      if (adjudication.defectId !== null) claimedDefects.add(adjudication.defectId);
+      // A duplicate is a secondary claim: only its canonical matched or
+      // true_defect finding may claim the oracle defect for recall.
       chosen.set(finding.id, { resolution: 'duplicate', defectId: adjudication.defectId, adjudicated: true });
     } else {
       chosen.set(finding.id, { resolution: adjudication.decision, defectId: null, adjudicated: true });
@@ -993,6 +1005,8 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
   }
   const sortedDatasets = [...options.datasets].sort((a, b) => a.reviewer.id.localeCompare(b.reviewer.id));
   const reviewers = sortedDatasets.map((dataset) => scoreReviewerDataset(options.cases, options.baseline, dataset, root));
+  const includedReviewerKinds = [...new Set(reviewers.map((reviewer) => reviewer.reviewer.kind))].sort();
+  const semanticGuardReviewIncluded = includedReviewerKinds.includes('external-model');
 
   const caseIds = new Set<string>();
   for (const loaded of options.cases) {
@@ -1050,6 +1064,13 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
         'Live model or frontier comparisons require explicit authorization and separately recorded raw records.',
       ],
     },
+    scope: {
+      includedReviewerKinds,
+      semanticGuardReviewIncluded,
+      note: semanticGuardReviewIncluded
+        ? 'This report includes at least one external-model reviewer. Semantic Guard LLM claims are limited to the separately recorded and authorized raw records supplied to the scorer.'
+        : 'This report contains no external-model reviewer. It is only a deterministic/scanners-only baseline, not the semantic Guard LLM review baseline, which has not been run and remains pending explicit authorization and separately recorded raw records.',
+    },
     reviewers,
     pairedComparisons: computePairedComparisons(reviewers, iterations, seed),
     limitations: [
@@ -1058,7 +1079,10 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
       'Oracle labels are agent-adjudicated; humanConfirmed is false and independent human confirmation is pending.',
       'Matching uses file plus curated causal-flaw and consequence terms; ambiguous or new claims remain pending until adjudicated and are counted conservatively in precision and clean noise.',
       'Recall uses the full corpus defect denominator, so failed, missing or incomplete records count as unreported coverage rather than being silently dropped.',
-      'No live frontier model comparison is included unless an authorized external raw record is present; the legacy Guard scanners-only baseline does not perform semantic review.',
+      'Adjudicated new_true_defect findings count as true positives in precision but do not enter oracle recall; a new true defect on a clean case should trigger re-curation.',
+      semanticGuardReviewIncluded
+        ? 'Semantic Guard LLM results are limited to separately authorized raw records supplied to this report; the deterministic scanners-only baseline does not measure semantic review quality.'
+        : 'No semantic Guard LLM baseline is included; the included reviewer(s) are deterministic/scanners-only or fixture reviewers and their recall/latency must not be read as semantic Guard review quality.',
       'Latency is wall-clock time for the offline fixture run and depends on host performance and which optional scanner binaries are installed.',
     ],
   };

@@ -50,8 +50,8 @@
       "Publish measured benchmark data and limitations in documentation without changing runtime code."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.277Z",
-  "finishedAt": "2026-12-28T20:37:12.381Z",
+  "startedAt": "2026-12-28T20:54:50.843Z",
+  "finishedAt": "2026-12-28T20:54:50.947Z",
   "durationMs": 104,
   "status": "completed",
   "failure": null,
@@ -133,7 +133,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 43,
+    "durationMs": 44,
     "scanners": {
       "ran": [],
       "skipped": [

@@ -49,9 +49,9 @@
       "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.533Z",
-  "finishedAt": "2026-12-28T20:37:12.631Z",
-  "durationMs": 98,
+  "startedAt": "2026-12-28T20:54:51.103Z",
+  "finishedAt": "2026-12-28T20:54:51.203Z",
+  "durationMs": 100,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -132,7 +132,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 37,
+    "durationMs": 38,
     "scanners": {
       "ran": [],
       "skipped": [

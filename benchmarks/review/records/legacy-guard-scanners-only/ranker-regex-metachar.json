@@ -45,12 +45,12 @@
       "tests/ranker-enhanced.test.ts"
     ],
     "requirements": [
-      "Question ranking must handle arbitrary user questions without crashing and match question terms literally."
+      "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
     ]
   },
-  "startedAt": "2026-12-28T20:37:12.892Z",
-  "finishedAt": "2026-12-28T20:37:12.985Z",
-  "durationMs": 93,
+  "startedAt": "2026-12-28T20:54:51.456Z",
+  "finishedAt": "2026-12-28T20:54:51.547Z",
+  "durationMs": 91,
   "status": "completed",
   "failure": null,
   "findings": [],

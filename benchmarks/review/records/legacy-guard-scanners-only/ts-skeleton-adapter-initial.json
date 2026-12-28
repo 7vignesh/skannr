@@ -51,13 +51,14 @@
       "src/types.ts"
     ],
     "requirements": [
-      "Skeletons must be deterministic and independent of repository checkout location.",
-      "Skeletons must preserve written TypeScript type annotations, including imported composite types and nullable unions."
+      "Add a configuration loader for code-analyzer.config.json.",
+      "Add TypeScript, Python and generic language adapters for skeleton generation.",
+      "Replace Rocket.Chat-scoped scanning with universal module discovery and default excludes, and extend AnalyzeOptions."
     ]
   },
-  "startedAt": "2026-12-28T20:37:13.082Z",
-  "finishedAt": "2026-12-28T20:37:13.199Z",
-  "durationMs": 117,
+  "startedAt": "2026-12-28T20:54:51.645Z",
+  "finishedAt": "2026-12-28T20:54:51.767Z",
+  "durationMs": 122,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -138,7 +139,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 57,
+    "durationMs": 59,
     "scanners": {
       "ran": [],
       "skipped": [

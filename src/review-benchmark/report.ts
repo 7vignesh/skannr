@@ -316,6 +316,19 @@ export function renderReportMarkdown(report: BaselineReport): string {
   for (const note of report.authorization.notes) lines.push(`- ${note}`);
   lines.push('');
 
+  lines.push('## Scope');
+  lines.push('');
+  lines.push(
+    `- included reviewer kinds: ${
+      report.scope.includedReviewerKinds.length > 0
+        ? report.scope.includedReviewerKinds.map((kind) => `\`${kind}\``).join(', ')
+        : 'none'
+    }`,
+  );
+  lines.push(`- semantic Guard LLM review included: \`${report.scope.semanticGuardReviewIncluded}\``);
+  lines.push(`- ${report.scope.note}`);
+  lines.push('');
+
   lines.push('## Corpus');
   lines.push('');
   lines.push(

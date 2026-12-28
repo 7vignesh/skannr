@@ -208,7 +208,10 @@ and write.
   them as `true_defect` (mapped to an oracle defect or a new true defect),
   `duplicate`, `false_positive` or `out_of_scope`. Adjudications are validated
   against cases, records, findings and defects; two claims cannot map to the
-  same oracle defect. The file shape is
+  same oracle defect. `duplicate` adjudications record secondary claims and do
+  not claim an oracle defect for recall themselves; recall requires a matched or
+  `true_defect` finding. Duplicate case/finding adjudication entries are
+  rejected. The file shape is
   `{ "schemaVersion": 1, "reviewerId": "<id>", "adjudications": [{ "caseId", "findingId", "decision", "defectId": "<defect-id>" | null, "note", "adjudicatedBy", "adjudicatedAt": "YYYY-MM-DD" }] }`.
 - Recall uses the full corpus defect denominator, so failed, incomplete or
   missing records count as missed defects. Severe recall counts `high` and
@@ -248,10 +251,13 @@ records contain no findings. The committed report therefore shows:
   severe; 4 clean cases); recall 0/11, severe recall 0/6, precision `n/a`,
   clean noise 0 actionable findings;
 - usage: tokens unavailable for all 11 records, requests reported 0, cost
-  reported 0 USD; latency p50 93 ms, p95 156 ms (host-dependent).
+  reported 0 USD; latency p50 92 ms, p95 151 ms (host-dependent).
 
 This is the deterministic scanners-only baseline, not the semantic Guard LLM
 pipeline: its 0/11 recall is expected because scanners do not review semantics.
+The report JSON/Markdown includes an explicit `scope` block
+(`includedReviewerKinds`, `semanticGuardReviewIncluded: false`) and limitation
+text so scanners-only numbers are not read as semantic Guard review quality.
 `reports/baseline.json` and `reports/baseline.md` are checked in.
 `tests/review-baseline-report.test.ts` recomputes the report from the raw
 records and requires it to match exactly.
@@ -292,11 +298,11 @@ npx tsx -e "import { validateCorpus } from './src/review-benchmark/corpus'; cons
   candidate, which is sufficient for diff review and patch replay but not for
   running a full project build or typecheck of a historical checkout.
 - **No live model results.** R0.b records the pinned baseline and the offline
-  legacy Guard scanners-only baseline (0 findings, 0/11 semantic recall). No
-  live model, frontier-review or paid comparison has been run; those require
-  explicit authorization and separately recorded raw records. The scanners-only
-  path measures only deterministic scanner behavior, not Guard's LLM review
-  quality.
+  legacy Guard scanners-only baseline (0 findings, 0/11 scanners-only recall).
+  The semantic Guard LLM review baseline is pending. No live model,
+  frontier-review or paid comparison has been run; those require explicit
+  authorization and separately recorded raw records. The scanners-only path
+  measures only deterministic scanner behavior, not Guard's LLM review quality.
 - **Scanner availability.** Optional scanner binaries (`gitleaks`, `semgrep`,
   `osv-scanner`) are not bundled. Rerunning `npm run bench:review` on a host
   with some scanners installed can produce different findings, coverage and

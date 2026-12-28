@@ -328,6 +328,41 @@ describe('adjudications', () => {
     });
   });
 
+  it('does not let a duplicate adjudication claim an oracle defect by itself', () => {
+    const finding = kiroMatchFinding();
+    const report = scoreReviewerDataset(
+      [kiro],
+      baseline,
+      dataset(
+        [makeRecord('guard-kiro-provider', [finding])],
+        reviewer,
+        [adjudication(finding.id, 'duplicate', 'kiro-tools-enabled-status-json')],
+      ),
+    );
+    const outcome = report.cases[0];
+    expect(outcome.findings[0]).toMatchObject({
+      resolution: 'duplicate',
+      defectId: 'kiro-tools-enabled-status-json',
+      adjudicated: true,
+    });
+    expect(outcome.duplicates).toBe(1);
+    expect(outcome.matchedDefects).toBe(0);
+    expect(outcome.severeMatchedDefects).toBe(0);
+    expect(outcome.truePositiveFindings).toBe(0);
+    expect(outcome.scoringStatus).toBe('complete');
+    expect(report.metrics.defectRecall).toMatchObject({ numerator: 0, denominator: 1, value: 0 });
+    expect(report.metrics.severeDefectRecall).toMatchObject({ numerator: 0, denominator: 1, value: 0 });
+    expect(report.metrics.findingPrecision).toMatchObject({
+      truePositives: 0,
+      confirmedFalsePositives: 0,
+      pendingClaims: 0,
+      evaluatedFindings: 0,
+      duplicates: 1,
+      value: null,
+      wilson95: null,
+    });
+  });
+
   it('records adjudicated new true defects separately from oracle-mapped defects', () => {
     const finding = kiroMatchFinding({ file: 'src/guard/types.ts' });
     const report = scoreReviewerDataset(
@@ -448,6 +483,11 @@ describe('adjudications', () => {
     expect(validateAdjudications([kiro], [record], [
       adjudication(finding.id, 'true_defect', 'not-a-defect'),
     ])).toEqual([`adjudication for guard-kiro-provider/${finding.id} references unknown defect not-a-defect`]);
+
+    expect(validateAdjudications([kiro], [record], [
+      adjudication(finding.id, 'false_positive', null),
+      adjudication(finding.id, 'out_of_scope', null),
+    ])).toEqual([`duplicate adjudication for guard-kiro-provider/${finding.id}`]);
 
     const second = kiroMatchFinding();
     const twoRecords = makeRecord('guard-kiro-provider', [finding, second]);
@@ -798,5 +838,44 @@ describe('validation and authorization guards', () => {
       liveModelRunsPerformed: true,
       paidInferencePerformed: true,
     });
+  });
+
+  it('marks whether a semantic Guard LLM reviewer is included in report scope', () => {
+    const fixtureReport = buildReport({
+      cases: [kiro],
+      baseline,
+      datasets: [dataset([makeRecord('guard-kiro-provider', [])])],
+    });
+    expect(fixtureReport.scope).toMatchObject({
+      includedReviewerKinds: ['fixture'],
+      semanticGuardReviewIncluded: false,
+    });
+    expect(fixtureReport.scope.note).toContain('not the semantic Guard LLM review baseline');
+    expect(fixtureReport.limitations.join('\n')).toContain('No semantic Guard LLM baseline is included');
+
+    const externalReviewer: ReviewerDescriptor = {
+      ...reviewer,
+      id: 'external-model',
+      name: 'External Model Reviewer',
+      kind: 'external-model',
+      model: 'example-model',
+      modelVersion: '1.0',
+      effort: 'default',
+    };
+    const externalReport = buildReport({
+      cases: [kiro],
+      baseline: {
+        ...baseline,
+        environment: { ...baseline.environment, liveModelRunsAuthorized: true },
+      },
+      datasets: [dataset([makeRecord('guard-kiro-provider', [], { reviewer: externalReviewer })], externalReviewer)],
+      liveModelRunsPerformed: true,
+    });
+    expect(externalReport.scope).toMatchObject({
+      includedReviewerKinds: ['external-model'],
+      semanticGuardReviewIncluded: true,
+    });
+    expect(externalReport.scope.note).toContain('includes at least one external-model reviewer');
+    expect(externalReport.limitations.join('\n')).toContain('Semantic Guard LLM results are limited');
   });
 });
