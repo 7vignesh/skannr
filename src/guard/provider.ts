@@ -7,6 +7,14 @@
 
 import { ReviewResponseSchema } from './schema';
 import {
+  CorrectnessEnvelopeSchema,
+  buildCorrectnessSystemPrompt,
+  buildCorrectnessUserPrompt,
+  parseCorrectnessCandidates,
+} from './review/correctness';
+import type { IndexedCorrectnessCandidate, RejectedCorrectnessCandidate } from './review/correctness';
+import type { ReviewSnapshot } from './review/snapshot';
+import {
   getProviderAdapter,
   ProviderError,
 } from './providers';
@@ -35,6 +43,8 @@ export interface LlmReviewOptions {
   restricted?: boolean;
   /** Capability/version discovery before the first call (new profile). */
   validateCapability?: boolean;
+  /** Correctness mode requires fresh, read-only, structured sessions. */
+  requireReadOnlyFreshSession?: boolean;
   /** Injected process runner for deterministic tests. */
   runner?: ProcessRunner;
   /** Injected adapter for fake-adapter tests. */
@@ -64,6 +74,27 @@ export interface LlmReviewCallRecord {
 export interface LlmReviewDetails {
   response: ReviewResponse;
   calls: LlmReviewCallRecord[];
+}
+
+export interface CorrectnessLlmDetails {
+  candidates: IndexedCorrectnessCandidate[];
+  rejected: RejectedCorrectnessCandidate[];
+  calls: LlmReviewCallRecord[];
+}
+
+function requireFreshReadOnly(adapter: ProviderAdapter, config: GuardConfig, capabilities = adapter.capabilities): void {
+  const missing: string[] = [];
+  if (!capabilities.review) missing.push('review');
+  if (!capabilities.structuredJson) missing.push('structuredJson');
+  if (!capabilities.freshSession) missing.push('freshSession');
+  if (!capabilities.readOnly) missing.push('readOnly');
+  if (missing.length > 0) {
+    throw new ProviderError(
+      'missing-capability',
+      config.provider,
+      `Provider ${config.provider} cannot run a fresh bounded read-only correctness session: missing ${missing.join(', ')}.`,
+    );
+  }
 }
 
 /**
@@ -162,6 +193,9 @@ async function prepareAdapter(
   try {
     adapter = options.adapter ?? getProviderAdapter(config.provider, { runner: options.runner });
     adapter.checkCapability(purpose);
+    if (options.requireReadOnlyFreshSession) {
+      requireFreshReadOnly(adapter, config);
+    }
 
     if (options.validateCapability) {
       const discovery = await adapter.discover({
@@ -175,6 +209,9 @@ async function prepareAdapter(
           `Provider ${config.provider} is unavailable: ${discovery.reason ?? 'not installed or unsupported'}`,
           { version: discovery.version },
         );
+      }
+      if (options.requireReadOnlyFreshSession) {
+        requireFreshReadOnly(adapter, config, discovery.capabilities ?? adapter.capabilities);
       }
     }
   } catch (err) {
@@ -323,4 +360,89 @@ export async function runLlmReview(
 ): Promise<ReviewResponse> {
   const result = await runLlmReviewWithDetails(config, rules, units, options);
   return result.response;
+}
+
+/**
+ * Run the correctness review over a captured snapshot. Only structured
+ * candidates from the fixed rubric/schema are accepted; status, IDs, evidence
+ * labels and verdict are assigned by the runner. The adapter must support a
+ * fresh, read-only, structured session.
+ */
+export async function runCorrectnessReviewWithDetails(
+  config: GuardConfig,
+  units: SymbolDiffUnit[],
+  snapshot: ReviewSnapshot,
+  options: LlmReviewOptions = {},
+): Promise<CorrectnessLlmDetails> {
+  const adapter = await prepareAdapter(config, options, 'review');
+  requireFreshReadOnly(adapter, config);
+
+  const rawSystemPrompt = buildCorrectnessSystemPrompt();
+  const systemPrompt = options.sanitizePrompt
+    ? options.sanitizePrompt(rawSystemPrompt, 'system')
+    : rawSystemPrompt;
+  const userPromptBase = buildCorrectnessUserPrompt(units, snapshot);
+
+  let lastError: string | null = null;
+  const calls: LlmReviewCallRecord[] = [];
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (options.signal?.aborted) {
+      throw new ProviderError(
+        'cancelled',
+        config.provider,
+        `Provider call cancelled (${config.provider}).`,
+      );
+    }
+
+    const rawPrompt = attempt === 0
+      ? userPromptBase
+      : `${userPromptBase}\n\n[RETRY: Your last response didn't match the required correctness schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;
+    const prompt = options.sanitizePrompt
+      ? options.sanitizePrompt(rawPrompt, 'user')
+      : rawPrompt;
+
+    if (options.beforeCall) {
+      await options.beforeCall({
+        provider: config.provider,
+        attempt,
+        systemPrompt,
+        userPrompt: prompt,
+      });
+    }
+
+    const callResult = await callAdapter(adapter, config, {
+      purpose: 'review',
+      systemPrompt,
+      userPrompt: prompt,
+      options: { ...options, restricted: options.restricted ?? true },
+    });
+
+    calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
+    options.onUsage?.(callResult.usage);
+
+    try {
+      const jsonStr = extractJson(callResult.text);
+      const parsed = JSON.parse(jsonStr);
+      const envelope = CorrectnessEnvelopeSchema.safeParse(parsed);
+      if (envelope.success) {
+        const parsedCandidates = parseCorrectnessCandidates(envelope.data.candidates);
+        return {
+          candidates: parsedCandidates.valid,
+          rejected: parsedCandidates.rejected,
+          calls,
+        };
+      }
+      lastError = envelope.error.issues
+        .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
+        .join('; ');
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  throw new Error(
+    `Correctness review response failed schema validation after ${MAX_RETRIES + 1} attempts (provider ${config.provider}): ${lastError}. ` +
+      `The provider must return the correctness JSON schema from its prompt.`,
+  );
 }

@@ -315,3 +315,27 @@ npx tsx -e "import { validateCorpus } from './src/review-benchmark/corpus'; cons
 - **Clean-case coverage.** Four clean cases include documentation-only changes;
   more non-trivial clean changes are needed before false-positive rates are
   representative.
+
+## R3 deterministic correctness pilot (pipeline tests only)
+
+R3 (`#126`, `#119`) adds opt-in correctness review and `ReviewReportV1`. The
+deterministic pilot for this slice lives in Jest:
+
+- `tests/review-correctness.test.ts` — strict candidate schema, snapshot-only
+  path/digest/range/excerpt validation, explicit rejection reasons,
+  deterministic deduplication and rubric prompt checks.
+- `tests/review-correctness-runner.test.ts` — fake-model scenarios for wrong
+  calculation, boundary, state transition, clean change and forged output,
+  discovery/read-only/fresh-session capability checks, partial findings on model
+  failure, scanner-blocker retention, read-only snapshots, excluded-path
+  rejection, token/request/timeout budget enforcement, cancellation, and a
+  deterministic correctness-vs-rules baseline comparison.
+- `tests/review-report.test.ts` — `ReviewReportV1` completeness, verdict and
+  exit-code derivation.
+- `tests/review-correctness-cli.test.ts` — CLI flags/conflicts, report JSON and
+  conservative exit behavior.
+
+These tests use deterministic fake adapters and temporary repositories with no
+live or paid model inference (`liveModelRunsAuthorized` remains `false`). They
+verify pipeline and contract behavior only; they are **not** a model-quality
+benchmark and do not add numeric recall/precision claims to the R0 reports.
