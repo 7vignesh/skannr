@@ -12,6 +12,29 @@ import { readFileContent } from '../scanner';
 import type { Symbol, CodeSymbol } from '../languages/LanguageAdapter';
 import type { SymbolDiffUnit } from './types';
 
+export interface SymbolDiffOptions {
+  /** Optional review-profile source filter; excluded files are never read or sent. */
+  filter?: (relFile: string) => { excluded: boolean; reason?: string } | boolean;
+  onExcluded?: (file: string, reason: string) => void;
+}
+
+function filterFile(
+  relFile: string,
+  options?: SymbolDiffOptions,
+): boolean {
+  if (!options?.filter) return false;
+  const decision = options.filter(relFile);
+  if (typeof decision === 'boolean') {
+    if (decision) options.onExcluded?.(relFile, 'excluded by source filter');
+    return decision;
+  }
+  if (decision.excluded) {
+    options.onExcluded?.(relFile, decision.reason ?? 'excluded by source filter');
+    return true;
+  }
+  return false;
+}
+
 /** Get the list of staged files (paths relative to root). */
 export function getStagedFiles(root: string): string[] {
   try {
@@ -220,11 +243,12 @@ function findAffectedSymbols(
  * Build symbol-level diff units for all staged files in the project.
  * This is the primary input to the review runner.
  */
-export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {
+export function buildSymbolDiffs(root: string, options?: SymbolDiffOptions): SymbolDiffUnit[] {
   const stagedFiles = getStagedFiles(root);
   const units: SymbolDiffUnit[] = [];
 
   for (const relFile of stagedFiles) {
+    if (filterFile(relFile, options)) continue;
     const absPath = path.join(root, relFile);
     if (!fs.existsSync(absPath)) continue;
 
@@ -300,7 +324,11 @@ function renderChunks(chunks: Array<{ content: string; changes: Array<{ content:
 /**
  * Build symbol diffs from a PR diff string (for --pr-mode).
  */
-export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {
+export function buildSymbolDiffsFromDiff(
+  root: string,
+  diffContent: string,
+  options?: SymbolDiffOptions,
+): SymbolDiffUnit[] {
   const parseDiff = require('parse-diff');
   const parsedFiles = parseDiff(diffContent);
   const units: SymbolDiffUnit[] = [];
@@ -309,6 +337,7 @@ export function buildSymbolDiffsFromDiff(root: string, diffContent: string): Sym
     const raw = file.to ?? file.from;
     if (!raw || raw === '/dev/null') continue;
     const relFile = raw.replace(/^[ab]\//, '');
+    if (filterFile(relFile, options)) continue;
     const absPath = path.join(root, relFile);
     if (!fs.existsSync(absPath)) continue;
 

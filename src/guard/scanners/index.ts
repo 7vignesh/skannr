@@ -29,6 +29,8 @@ export interface ScanRunOptions {
   baseRef?: string;
   exec?: ExecFn;
   adapters?: ScannerAdapter[];
+  /** Offline privacy mode: never run scanners that require network access. */
+  offline?: boolean;
 }
 
 export interface ScanRunResult {
@@ -147,6 +149,13 @@ export function runScanners(opts: ScanRunOptions): ScanRunResult {
     const seen = new Set<string>();
 
     for (const adapter of adapters) {
+      if (opts.offline && (adapter.name === 'semgrep' || adapter.name === 'osv-scanner')) {
+        report.skipped.push({
+          name: adapter.name,
+          reason: 'offline mode: network access disabled',
+        });
+        continue;
+      }
       let result;
       try {
         result = adapter.run(ctx, exec, tmpDir);

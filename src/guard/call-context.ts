@@ -19,9 +19,15 @@ import type { SymbolDiffUnit } from './types';
  * - callers: files that import the changed file (reverse deps)
  * - callees: the modules that the changed symbol itself uses (via the file's imports)
  */
+export interface CallContextOptions {
+  /** Optional file filter for the review profile (excluded files are not consulted). */
+  includeFile?: (relFile: string) => boolean;
+}
+
 export function enrichWithCallContext(
   units: SymbolDiffUnit[],
   root: string,
+  options: CallContextOptions = {},
 ): SymbolDiffUnit[] {
   if (units.length === 0) return units;
 
@@ -30,6 +36,10 @@ export function enrichWithCallContext(
   const allFiles = scanFiles(root, {
     extensions: config.extensions,
     exclude: config.exclude,
+  }).filter((file) => {
+    if (!options.includeFile) return true;
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    return options.includeFile(rel);
   });
 
   const forwardGraph = analyzeDependencyGraph(allFiles, root);
@@ -53,6 +63,8 @@ export function enrichWithCallContext(
         normalizedKey.endsWith('/' + fileBase)
       ) {
         for (const importer of importers) {
+          const normalizedImporter = importer.split(path.sep).join('/');
+          if (options.includeFile && !options.includeFile(normalizedImporter)) continue;
           callers.push(importer);
         }
       }

@@ -7,7 +7,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import type { Violation } from './types';
 
 /** Collapse runs of whitespace to a single space and trim, for tolerant matching. */
@@ -23,10 +23,11 @@ function readStaged(root: string, file: string, cache: Map<string, string | null
   if (cache.has(file)) return cache.get(file)!;
   let content: string | null = null;
   try {
-    content = execSync(`git show ":${file}"`, {
+    content = execFileSync('git', ['show', `:${file}`], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     try {

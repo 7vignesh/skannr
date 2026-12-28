@@ -62,6 +62,44 @@ export interface ReviewResponse {
   summary: string;
 }
 
+/** Bounded budget for the opt-in review profile. */
+export interface ReviewBudgets {
+  maxInputTokensPerCall: number;
+  maxTotalInputTokens: number;
+  maxRequests: number;
+  timeoutMs: number;
+  maxParallel: number;
+}
+
+/** Truthful accounting of request estimates vs provider-reported usage. */
+export interface ReviewUsageSummary {
+  requests: number;
+  /** Estimated input tokens for requests attempted (chars / 4). */
+  estimatedInputTokens: number;
+  /** True when at least one provider call returned actual token usage. */
+  providerUsageAvailable: boolean;
+  /** True when every provider call returned actual token usage. */
+  providerUsageComplete: boolean;
+  providerInputTokens?: number;
+  providerOutputTokens?: number;
+  source: 'provider' | 'mixed' | 'estimated' | 'none';
+  note: string;
+}
+
+/** Metadata present only when the opt-in review profile is active. */
+export interface ReviewMetadata {
+  profile: 'standard';
+  privacy: 'standard' | 'offline';
+  provider: GuardConfig['provider'];
+  transport: 'local' | 'subscription' | 'byok';
+  remoteSourceTransfer: boolean;
+  privacyDisclosure: string;
+  budgets: ReviewBudgets;
+  usage: ReviewUsageSummary;
+  /** Files excluded from model input, with the reason. */
+  excluded?: Array<{ file: string; reason: string }>;
+}
+
 /** Result of a full guard run. */
 export interface GuardResult {
   response: ReviewResponse;
@@ -72,6 +110,8 @@ export interface GuardResult {
   scanners?: ScannerReport;
   /** `llm` when a model reviewed the change; `scanners-only` when only the deterministic scanners ran. */
   reviewMode: 'llm' | 'scanners-only';
+  /** Present only when the opt-in review profile is active; legacy output is unchanged. */
+  review?: ReviewMetadata;
 }
 
 /** Guard configuration (provider, model, etc.). */

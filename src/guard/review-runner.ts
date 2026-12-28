@@ -1,18 +1,42 @@
 /**
  * Review runner — orchestrates the full guard pipeline:
  * build symbol diffs → enrich with call context → batch → call LLM → validate.
+ *
+ * Legacy Guard keeps its existing behavior. When the opt-in review profile is
+ * active (`.skannr/review.json` or review flags/env), it adds validated config,
+ * privacy enforcement, source filtering, credential redaction, budgets and
+ * capability-checked restricted provider calls.
  */
 
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
 import { enrichWithCallContext } from './call-context';
-import { runLlmReview } from './provider';
+import { buildSystemPrompt, buildUserPrompt, runLlmReview, runLlmReviewWithDetails } from './provider';
 import { verifyViolations } from './evidence-verifier';
 import { runScanners } from './scanners';
-import type { GuardResult, ReviewResponse, SymbolDiffUnit, Violation } from './types';
+import {
+  DEFAULT_REVIEW_BUDGETS,
+  isReviewModeRequested,
+  resolveReviewConfig,
+  resolveReviewPrivacy,
+} from './review-config';
+import type { ReviewOverrides, ResolvedReviewConfig } from './review-config';
+import { createSourceFilter } from './source-filter';
+import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens } from './budgets';
+import { ProviderError, redactCredentials } from './providers';
+import type { ProcessRunner, ProviderAdapter } from './providers';
+import type {
+  GuardResult,
+  ReviewMetadata,
+  ReviewResponse,
+  SymbolDiffUnit,
+  Violation,
+} from './types';
 
-/** Maximum symbols to include in a single LLM call. */
+/** Maximum symbols to include in a single LLM call (legacy behavior). */
 const BATCH_SIZE = 15;
+/** Legacy concurrency. */
+const CONCURRENCY = 3;
 
 export interface RunOptions {
   /** Project root directory. */
@@ -27,11 +51,97 @@ export interface RunOptions {
   noScanners?: boolean;
   /** Run only the scanners: no provider is resolved and no model is called. */
   scannersOnly?: boolean;
+
+  /** Opt-in review profile options (flags; env/file/defaults fill the rest). */
+  profile?: string;
+  privacy?: string;
+  offline?: boolean;
+  provider?: string;
+  model?: string;
+  maxInputTokensPerCall?: number;
+  maxTotalInputTokens?: number;
+  maxRequests?: number;
+  timeoutMs?: number;
+  maxParallel?: number;
+  exclude?: string[];
+  signal?: AbortSignal;
+  /** Injected environment for deterministic tests; defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
+  /** Injected adapter/process runner for deterministic tests (new profile). */
+  adapter?: ProviderAdapter;
+  runner?: ProcessRunner;
 }
 
 /** Same threshold the LLM findings have always used: a confident high/critical finding fails the review. */
 function isBlocking(v: Violation): boolean {
   return v.confidence >= 0.7 && (v.severity === 'high' || v.severity === 'critical');
+}
+
+function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
+  return {
+    profile: options.profile,
+    privacy: options.privacy,
+    offline: options.offline,
+    provider: options.provider,
+    model: options.model,
+    maxInputTokensPerCall: options.maxInputTokensPerCall,
+    maxTotalInputTokens: options.maxTotalInputTokens,
+    maxRequests: options.maxRequests,
+    timeoutMs: options.timeoutMs,
+    maxParallel: options.maxParallel,
+    exclude: options.exclude,
+  };
+}
+
+function makeReviewMetadata(
+  cfg: ResolvedReviewConfig,
+  tracker: ReviewBudgetTracker,
+  excluded: Array<{ file: string; reason: string }>,
+): ReviewMetadata {
+  return {
+    profile: cfg.profile,
+    privacy: cfg.privacy,
+    provider: cfg.provider,
+    transport: cfg.transport,
+    remoteSourceTransfer: cfg.remoteSourceTransfer,
+    privacyDisclosure: cfg.privacyDisclosure,
+    budgets: { ...cfg.budgets },
+    usage: tracker.snapshot(),
+    ...(excluded.length > 0 ? { excluded: [...excluded] } : {}),
+  };
+}
+
+/** Pack units into batches that fit the per-call input estimate budget. */
+function batchUnitsByBudget(
+  units: SymbolDiffUnit[],
+  rules: Parameters<typeof buildSystemPrompt>[0],
+  maxInputTokensPerCall: number,
+): SymbolDiffUnit[][] {
+  const systemPrompt = buildSystemPrompt(rules);
+  const batches: SymbolDiffUnit[][] = [];
+  let current: SymbolDiffUnit[] = [];
+
+  const fits = (list: SymbolDiffUnit[]): boolean =>
+    estimateCallInputTokens(systemPrompt, buildUserPrompt(list)) <= maxInputTokensPerCall;
+
+  for (const unit of units) {
+    if (!fits([unit])) {
+      const estimate = estimateCallInputTokens(systemPrompt, buildUserPrompt([unit]));
+      throw new ReviewBudgetError(
+        'maxInputTokensPerCall',
+        `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
+        `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
+      );
+    }
+    if (current.length > 0 && !fits([...current, unit])) {
+      batches.push(current);
+      current = [unit];
+    } else {
+      current.push(unit);
+    }
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
 }
 
 /**
@@ -41,6 +151,9 @@ function isBlocking(v: Violation): boolean {
 export async function runGuardReview(options: RunOptions): Promise<GuardResult> {
   const { root, diffContent, baseRef, diffOnly = false, noScanners = false, scannersOnly = false } = options;
   const started = Date.now();
+  const env = options.env ?? process.env;
+  const overrides = reviewOverridesFrom(options);
+  const reviewMode = isReviewModeRequested(root, overrides, env);
 
   if (scannersOnly && noScanners) {
     throw new Error('--scanners-only and --no-scanners together: nothing would run.');
@@ -49,15 +162,34 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
   // 1. Load rules
   const rules = loadRules(root);
 
+  // Resolve review profile config once when active. Legacy Guard does not read
+  // `.skannr/review.json` and keeps `loadGuardConfig` precedence.
+  let reviewCfg: ResolvedReviewConfig | undefined;
+  let scannersOffline = false;
+  if (reviewMode) {
+    if (scannersOnly) {
+      scannersOffline = resolveReviewPrivacy(root, overrides, env) === 'offline';
+    } else {
+      reviewCfg = resolveReviewConfig(root, overrides, env);
+      scannersOffline = reviewCfg.privacy === 'offline';
+    }
+  }
+
   // 2. Load provider config. Scanners-only never needs a provider or a key.
-  const config = scannersOnly ? undefined : loadGuardConfig(root);
+  const config = scannersOnly ? undefined : (reviewCfg ? reviewCfg.config : loadGuardConfig(root));
 
   // 2b. Deterministic scanners. They run before the symbol check so a secret in a
   //     file with no parsed symbols (.env, a lockfile) is still scanned, and they
   //     skip the evidence check below because they have no quoted evidence.
   const scan = noScanners
     ? undefined
-    : runScanners({ root, mode: diffContent ? 'range' : 'staged', diffText: diffContent, baseRef });
+    : runScanners({
+      root,
+      mode: diffContent ? 'range' : 'staged',
+      diffText: diffContent,
+      baseRef,
+      ...(scannersOffline ? { offline: true } : {}),
+    });
   const scannerViolations = scan?.violations ?? [];
 
   if (scannersOnly) {
@@ -79,12 +211,30 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     };
   }
 
+  if (reviewCfg && options.signal?.aborted) {
+    throw new ProviderError(
+      'cancelled',
+      reviewCfg.provider,
+      `Provider call cancelled (${reviewCfg.provider}).`,
+    );
+  }
+
+  const tracker = new ReviewBudgetTracker(reviewCfg?.budgets ?? DEFAULT_REVIEW_BUDGETS, options.signal);
+  const excludedFiles: Array<{ file: string; reason: string }> = [];
+  const sourceFilter = reviewCfg ? createSourceFilter(root, { exclude: reviewCfg.exclude }) : undefined;
+  const symbolOptions = sourceFilter
+    ? {
+        filter: (relFile: string) => sourceFilter.check(relFile),
+        onExcluded: (file: string, reason: string) => excludedFiles.push({ file, reason }),
+      }
+    : undefined;
+
   // 3. Build symbol-level diffs
   let units: SymbolDiffUnit[];
   if (diffContent) {
-    units = buildSymbolDiffsFromDiff(root, diffContent);
+    units = buildSymbolDiffsFromDiff(root, diffContent, symbolOptions);
   } else {
-    units = buildSymbolDiffs(root);
+    units = buildSymbolDiffs(root, symbolOptions);
   }
 
   if (units.length === 0) {
@@ -101,28 +251,43 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       durationMs: Date.now() - started,
       scanners: scan?.report,
       reviewMode: 'llm',
+      ...(reviewCfg ? { review: makeReviewMetadata(reviewCfg, tracker, excludedFiles) } : {}),
     };
   }
 
   // 4. Enrich with call context (unless --diff-only)
   if (!diffOnly) {
-    units = enrichWithCallContext(units, root);
+    units = sourceFilter
+      ? enrichWithCallContext(units, root, { includeFile: (rel) => !sourceFilter.isExcluded(rel) })
+      : enrichWithCallContext(units, root);
   }
 
   // 5. Batch and review
   const allViolations: ReviewResponse['violations'] = [];
-  const batches = batchUnits(units, BATCH_SIZE);
+  const batches = reviewCfg
+    ? batchUnitsByBudget(units, rules, reviewCfg.budgets.maxInputTokensPerCall)
+    : batchUnits(units, BATCH_SIZE);
 
-  // Run batches concurrently (up to 3 in parallel)
-  const CONCURRENCY = 3;
   try {
-    for (let i = 0; i < batches.length; i += CONCURRENCY) {
-      const chunk = batches.slice(i, i + CONCURRENCY);
-      const results = await Promise.all(
-        chunk.map((batch) => runLlmReview(config!, rules, batch)),
-      );
-      for (const result of results) {
-        allViolations.push(...result.violations);
+    if (reviewCfg) {
+      await runProfileBatches({
+        options,
+        cfg: reviewCfg,
+        tracker,
+        rules,
+        batches,
+        allViolations,
+      });
+    } else {
+      // Legacy behavior: up to 3 batches in parallel, unchanged call contract.
+      for (let i = 0; i < batches.length; i += CONCURRENCY) {
+        const chunk = batches.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(
+          chunk.map((batch) => runLlmReview(config!, rules, batch)),
+        );
+        for (const result of results) {
+          allViolations.push(...result.violations);
+        }
       }
     }
   } catch (err) {
@@ -142,6 +307,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       durationMs: Date.now() - started,
       scanners: scan?.report,
       reviewMode: 'llm',
+      ...(reviewCfg ? { review: makeReviewMetadata(reviewCfg, tracker, excludedFiles) } : {}),
     };
   }
 
@@ -171,7 +337,95 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     durationMs: Date.now() - started,
     scanners: scan?.report,
     reviewMode: 'llm',
+    ...(reviewCfg ? { review: makeReviewMetadata(reviewCfg, tracker, excludedFiles) } : {}),
   };
+}
+
+interface ProfileBatchContext {
+  options: RunOptions;
+  cfg: ResolvedReviewConfig;
+  tracker: ReviewBudgetTracker;
+  rules: Parameters<typeof buildSystemPrompt>[0];
+  batches: SymbolDiffUnit[][];
+  allViolations: ReviewResponse['violations'];
+}
+
+async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
+  const { options, cfg, tracker, rules, batches, allViolations } = ctx;
+  const external = options.signal;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = (): void => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, cfg.budgets.timeoutMs);
+  timer.unref?.();
+
+  const env = options.env ?? process.env;
+  const secrets = [
+    cfg.config.apiKey,
+    env.SKANNR_REVIEW_API_KEY,
+    env.SKANNR_GUARD_API_KEY,
+    env.OPENAI_API_KEY,
+    env.GEMINI_API_KEY,
+  ];
+
+  try {
+    const concurrency = cfg.budgets.maxParallel;
+    for (let i = 0; i < batches.length; i += concurrency) {
+      if (timedOut) {
+        throw new ProviderError(
+          'timeout',
+          cfg.provider,
+          `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`,
+        );
+      }
+      if (external?.aborted) {
+        throw new ProviderError(
+          'cancelled',
+          cfg.provider,
+          `Provider call cancelled (${cfg.provider}).`,
+        );
+      }
+      const chunk = batches.slice(i, i + concurrency);
+      const results = await Promise.all(
+        chunk.map((batch) => runLlmReviewWithDetails(cfg.config, rules, batch, {
+          restricted: true,
+          validateCapability: true,
+          root: options.root,
+          signal: controller.signal,
+          timeoutMs: cfg.budgets.timeoutMs,
+          ...(options.adapter ? { adapter: options.adapter } : {}),
+          ...(options.runner ? { runner: options.runner } : {}),
+          sanitizePrompt: (text) => redactCredentials(text, secrets),
+          beforeCall: (info) => tracker.beforeCall(info),
+          onUsage: (usage) => tracker.recordUsage(usage),
+        })),
+      );
+      for (const result of results) {
+        allViolations.push(...result.response.violations);
+      }
+    }
+  } catch (err) {
+    if (!controller.signal.aborted) controller.abort();
+    if (timedOut && !external?.aborted) {
+      throw new ProviderError(
+        'timeout',
+        cfg.provider,
+        `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`,
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (external) external.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 /** Split units into batches of the given size. */

@@ -765,6 +765,22 @@ program
 // ---------------------------------------------------------------------------
 // Subcommand: guard
 // ---------------------------------------------------------------------------
+function parsePositiveIntFlag(value: string): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new InvalidArgumentError('must be a positive integer');
+  }
+  return n;
+}
+
+function parsePositiveSecondsFlag(value: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new InvalidArgumentError('must be a positive number of seconds');
+  }
+  return Math.round(n * 1000);
+}
+
 const guardCommand = program
   .command('guard')
   .description('Review staged changes against team-defined rules')
@@ -777,6 +793,22 @@ const guardCommand = program
   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
   .option('--scanners-only', 'run only the scanners: no model call, no API key (not an AI review)')
   .option('--json', 'output as JSON')
+  .option('--profile <name>', 'opt-in review profile (supported: standard)')
+  .option('--privacy <mode>', 'privacy mode: standard | offline (local is an alias)')
+  .option('--offline', 'shorthand for --privacy offline; no remote provider, no remote scanners')
+  .option('--provider <name>', 'review provider (must be explicit in the review profile)')
+  .option('--model <name>', 'model name for the review provider')
+  .option('--max-input-tokens-per-call <n>', 'max estimated input tokens per model call', parsePositiveIntFlag)
+  .option('--max-total-input-tokens <n>', 'max estimated total input tokens for the review', parsePositiveIntFlag)
+  .option('--max-requests <n>', 'max model requests including retries', parsePositiveIntFlag)
+  .option('--timeout-seconds <n>', 'total review timeout in seconds', parsePositiveSecondsFlag)
+  .option('--max-parallel <n>', 'max parallel model requests', parsePositiveIntFlag)
+  .option(
+    '--exclude <pattern>',
+    'repeatable path pattern excluded from model input',
+    (value: string, previous: string[] = []) => [...previous, value],
+    [] as string[],
+  )
   .action(async (cmdOpts: {
     root: string;
     fix?: boolean;
@@ -787,7 +819,26 @@ const guardCommand = program
     scanners?: boolean;
     scannersOnly?: boolean;
     json?: boolean;
+    profile?: string;
+    privacy?: string;
+    offline?: boolean;
+    provider?: string;
+    model?: string;
+    maxInputTokensPerCall?: number;
+    maxTotalInputTokens?: number;
+    maxRequests?: number;
+    timeoutSeconds?: number;
+    maxParallel?: number;
+    exclude?: string[];
   }) => {
+    const controller = new AbortController();
+    const onSignal = (): void => controller.abort();
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    const cleanup = (): void => {
+      process.removeListener('SIGINT', onSignal);
+      process.removeListener('SIGTERM', onSignal);
+    };
     try {
       const { runGuard, formatGuardText, formatGuardJson } = await import('./guard/index');
       const { result, exitCode } = await runGuard({
@@ -800,15 +851,33 @@ const guardCommand = program
         noScanners: cmdOpts.scanners === false,
         scannersOnly: cmdOpts.scannersOnly,
         json: cmdOpts.json,
+        profile: cmdOpts.profile,
+        privacy: cmdOpts.privacy,
+        offline: cmdOpts.offline,
+        provider: cmdOpts.provider,
+        model: cmdOpts.model,
+        maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
+        maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
+        maxRequests: cmdOpts.maxRequests,
+        timeoutMs: cmdOpts.timeoutSeconds,
+        maxParallel: cmdOpts.maxParallel,
+        exclude: cmdOpts.exclude && cmdOpts.exclude.length > 0 ? cmdOpts.exclude : undefined,
+        signal: controller.signal,
       });
+
+      if (cmdOpts.json && result.review?.privacyDisclosure) {
+        process.stderr.write(result.review.privacyDisclosure + '\n');
+      }
 
       const output = cmdOpts.json
         ? formatGuardJson(result)
         : formatGuardText(result);
 
       process.stdout.write(output + (output.endsWith('\n') ? '' : '\n'));
+      cleanup();
       process.exit(exitCode);
     } catch (error) {
+      cleanup();
       console.error(
         'Error running guard:',
         error instanceof Error ? error.message : error,
@@ -844,7 +913,7 @@ guardCommand
   .description('Show loaded rules and provider config')
   .option('--root <path>', 'project root directory', process.cwd())
   .action(async (cmdOpts: { root: string }) => {
-    const { loadRules, loadGuardConfig } = await import('./guard/index');
+    const { loadRules, loadGuardConfig, readReviewConfigFile } = await import('./guard/index');
     const root = path.resolve(cmdOpts.root);
     try {
       const rules = loadRules(root);
@@ -853,6 +922,30 @@ guardCommand
       console.log(`    Provider: ${config.provider}`);
       console.log(`    Model: ${config.model}`);
       console.log(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}`);
+      const review = readReviewConfigFile(root);
+      if (review) {
+        const b = review.budgets ?? {};
+        const safeUrl = review.baseUrl
+          ? review.baseUrl.replace(/\/\/[^/@]+@/, '//***@')
+          : undefined;
+        console.log('\n  Review Config (.skannr/review.json):');
+        console.log(`    Profile: ${review.profile ?? 'standard'}`);
+        console.log(`    Privacy: ${review.privacy ?? 'standard'}`);
+        console.log(`    Provider: ${review.provider ?? 'not set (must be configured explicitly)'}`);
+        console.log(`    Model: ${review.model ?? 'provider default'}`);
+        console.log(`    API Key: ${review.apiKey ? '***' + review.apiKey.slice(-4) : 'not set'}`);
+        if (safeUrl) console.log(`    Base URL: ${safeUrl}`);
+        console.log(
+          `    Budgets: maxInputTokensPerCall=${b.maxInputTokensPerCall ?? 'default'}, ` +
+          `maxTotalInputTokens=${b.maxTotalInputTokens ?? 'default'}, ` +
+          `maxRequests=${b.maxRequests ?? 'default'}, ` +
+          `timeoutMs=${b.timeoutMs ?? 'default'}, ` +
+          `maxParallel=${b.maxParallel ?? 'default'}`,
+        );
+        if (review.exclude && review.exclude.length > 0) {
+          console.log(`    Exclude: ${review.exclude.join(', ')}`);
+        }
+      }
       console.log(`\n  Rules (${rules.length}):`);
       for (const r of rules) {
         console.log(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}`);
@@ -897,6 +990,7 @@ Examples:
   skannr guard                             Review staged changes against rules
   skannr guard --fix                       Auto-fix fixable violations
   skannr guard --pr-mode --json            Review PR diff, JSON output
+  skannr guard --offline --provider ollama Local-only review, no remote calls
   skannr guard install                     Install pre-commit hook
 
   skannr report                            Repo health summary
