@@ -24,7 +24,8 @@
     "src/guard/types.ts"
   ],
   "requirements": [
-    "Guard should complete reviews using each supported provider response contract and surface actionable provider failures."
+    "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+    "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
   ],
   "fixture": {
     "id": "guard-kiro-provider",

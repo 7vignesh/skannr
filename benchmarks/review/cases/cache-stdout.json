@@ -21,7 +21,7 @@
     "src/index.ts"
   ],
   "requirements": [
-    "Cached and uncached CLI runs must produce equally machine-readable output."
+    "Integrate caching into analyzeProject so repeated analyses can reuse cached results without changing existing analysis behavior."
   ],
   "fixture": {
     "id": "cache-stdout",

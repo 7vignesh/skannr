@@ -355,9 +355,25 @@ export function validateCase(
   const candidateContent = candidateFiles
     .map((rel) => fs.readFileSync(path.join(candidateDir, rel), 'utf-8'))
     .join('\n');
+  const requirementsText = manifest.requirements.join('\n');
+
+  for (const ref of manifest.source.issueRefs) {
+    if (requirementsText.includes(ref)) {
+      problem(`leak: requirements contain curator issue reference ${ref}`);
+    }
+  }
 
   for (const defect of oracle.defects) {
     const label = `${defect.id}`;
+    for (const [kind, value] of [
+      ['defect id', defect.id],
+      ['defect title', defect.title],
+      ['fix commit', defect.fixCommit],
+    ] as const) {
+      if (requirementsText.includes(value)) {
+        problem(`${label}: leak: requirements contain ${kind}`);
+      }
+    }
     for (const rel of defect.changedPaths) {
       if (!changed.has(rel)) problem(`${label}: defect changedPath ${rel} is not in manifest changedPaths`);
     }
@@ -389,6 +405,9 @@ export function validateCase(
     for (const ref of defect.regressionReferences) {
       if (ref.commit !== defect.fixCommit) {
         problem(`${label}: regression reference commit ${ref.commit} differs from fixCommit`);
+      }
+      if (requirementsText.includes(ref.testName)) {
+        problem(`${label}: leak: requirements contain future test name "${ref.testName}"`);
       }
       if (candidateContent.includes(ref.testName)) {
         problem(`${label}: leak: candidate snapshot contains future test name "${ref.testName}"`);

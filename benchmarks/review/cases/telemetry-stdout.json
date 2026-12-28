@@ -24,7 +24,8 @@
     "src/watcher.ts"
   ],
   "requirements": [
-    "First-run telemetry consent notice must not corrupt machine-readable CLI output on stdout."
+    "Add opt-in anonymous usage telemetry with a first-run consent prompt, deferred opt-in and explicit --telemetry-on/--telemetry-off controls.",
+    "Telemetry failures should be silent and must not interrupt normal CLI analysis."
   ],
   "fixture": {
     "id": "telemetry-stdout",
