@@ -15,6 +15,7 @@ import {
 } from '../src/guard/review/inventory';
 import { buildSymbolDiffsFromSnapshot } from '../src/guard/review/snapshot-diff';
 import { captureStagedSnapshot } from '../src/guard/review/snapshot';
+import type { ReviewSnapshot } from '../src/guard/review/snapshot';
 import { buildUserPrompt } from '../src/guard/provider';
 import type { SymbolDiffUnit } from '../src/guard/types';
 
@@ -72,6 +73,46 @@ describe('snapshot hunk inventory (#123)', () => {
     expect(hunk.rows.map((r) => r.kind)).toEqual(['context', 'del', 'add', 'context']);
     expect(hunk.rows[1].oldLine).toBe(2);
     expect(hunk.rows[2].newLine).toBe(2);
+  });
+
+  it('maps zero-count hunk headers without off-by-one line drift', () => {
+    const patch = [
+      'diff --git a/src/a.ts b/src/a.ts',
+      '--- a/src/a.ts',
+      '+++ b/src/a.ts',
+      '@@ -2,0 +3,2 @@ line2',
+      '+ins1',
+      '+ins2',
+      '@@ -4 +5,0 @@ line3',
+      '-line4',
+    ].join('\n');
+    const parsed = parseUnifiedPatch('src/a.ts', patch);
+    const [insert, remove] = parsed.hunks;
+    expect(insert.rows.map((r) => [r.kind, r.oldBefore, r.newBefore, r.newLine])).toEqual([
+      ['add', 3, 3, 3],
+      ['add', 3, 4, 4],
+    ]);
+    expect(remove.rows.map((r) => [r.kind, r.oldBefore, r.oldLine, r.newBefore])).toEqual([
+      ['del', 4, 4, 6],
+    ]);
+
+    const snapshot = {
+      root: '/tmp/skannr-zero-count',
+      files: [{
+        path: 'src/a.ts',
+        status: 'modified',
+        rawStatus: 'M',
+        old: { exists: true, binary: false, text: 'line1\nline2\nline3\nline4\n' },
+        new: { exists: true, binary: false, text: 'line1\nline2\nins1\nins2\nline3\n' },
+        patch,
+        binary: false,
+      }],
+      readFile: () => null,
+    } as unknown as ReviewSnapshot;
+    const inventory = buildReviewInventory(snapshot);
+    const unit = inventory.units.find((u) => u.file === 'src/a.ts')!;
+    expect(unit.diffText).toContain('@@ -2,0 +3,2 @@');
+    expect(unit.diffText).toContain('@@ -4,1 +5,0 @@');
   });
 
   it('assigns config, migration and top-level changes to file-level fallback units', () => {

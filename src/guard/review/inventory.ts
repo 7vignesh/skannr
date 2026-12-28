@@ -183,8 +183,8 @@ export function parseUnifiedPatch(file: string, patch: string): ParsedPatch {
         rows: [],
       };
       hunks.push(current);
-      oldLine = oldStart;
-      newLine = newStart;
+      oldLine = oldCount === 0 ? oldStart + 1 : oldStart;
+      newLine = newCount === 0 ? newStart + 1 : newStart;
       continue;
     }
     if (!current) {
