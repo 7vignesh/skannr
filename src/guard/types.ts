@@ -24,6 +24,88 @@ export interface SymbolDiffUnit {
   callers: string[];
   callees: string[];
   diffText: string;
+  /** Snapshot inventory metadata (#123). Present for units built from a review snapshot. */
+  coverageId?: string;
+  unitKind?: 'symbol' | 'file';
+  /** Old-side path when the old side exists (rename/copy changes, or deletions). */
+  oldPath?: string;
+  /** New-side path when the new side exists. */
+  newPath?: string;
+  /** Hunk ids from the snapshot inventory covered by this unit part. */
+  hunkIds?: string[];
+  /** Inclusive 1-based old-side line range for the symbol, when parsed. */
+  oldLineRange?: [number, number];
+  /** Inclusive 1-based new-side line range for the symbol, when parsed. */
+  newLineRange?: [number, number];
+  /** 1-based part number when a large unit was split with overlapping context. */
+  part?: number;
+  /** Total number of parts for this unit. */
+  parts?: number;
+}
+
+/** Status of one reviewed input (a changed hunk). */
+export type CoverageInputStatus = 'reviewed' | 'excluded' | 'incomplete';
+
+/** A changed hunk tracked by the snapshot inventory. */
+export interface CoverageHunk {
+  id: string;
+  file: string;
+  oldPath?: string;
+  status: CoverageInputStatus;
+  reason?: string;
+  unitIds: string[];
+}
+
+/** A file explicitly excluded from LLM review, with the reason. */
+export interface CoverageExcluded {
+  file: string;
+  oldPath?: string;
+  reason: string;
+  hunks: number;
+}
+
+/** A unit delivered to and completed by the provider. */
+export interface CoverageReviewedUnit {
+  unitId: string;
+  file: string;
+  oldPath?: string;
+  symbol: string;
+  changeType: SymbolDiffUnit['changeType'];
+  kind: 'symbol' | 'file';
+  hunkIds: string[];
+  part: number;
+  parts: number;
+}
+
+/** A unit or input that could not be completed, with the reason. */
+export interface CoverageIncomplete {
+  unitId?: string;
+  file?: string;
+  oldPath?: string;
+  symbol?: string;
+  hunkIds: string[];
+  reason: string;
+}
+
+/**
+ * Coverage of the snapshot's textual inputs. Counts describe delivered and
+ * completed inputs, not whether their review was correct.
+ */
+export interface ReviewCoverage {
+  complete: boolean;
+  counts: {
+    totalHunks: number;
+    reviewedHunks: number;
+    excludedHunks: number;
+    incompleteHunks: number;
+    totalUnits: number;
+    reviewedUnits: number;
+    excludedFiles: number;
+  };
+  hunks: CoverageHunk[];
+  excluded: CoverageExcluded[];
+  reviewed: CoverageReviewedUnit[];
+  incomplete: CoverageIncomplete[];
 }
 
 /** Where a violation came from: the LLM reviewer or a deterministic scanner. */
@@ -62,6 +144,44 @@ export interface ReviewResponse {
   summary: string;
 }
 
+/** Bounded budget for the opt-in review profile. */
+export interface ReviewBudgets {
+  maxInputTokensPerCall: number;
+  maxTotalInputTokens: number;
+  maxRequests: number;
+  timeoutMs: number;
+  maxParallel: number;
+}
+
+/** Truthful accounting of request estimates vs provider-reported usage. */
+export interface ReviewUsageSummary {
+  requests: number;
+  /** Estimated input tokens for requests attempted (chars / 4). */
+  estimatedInputTokens: number;
+  /** True when at least one provider call returned actual token usage. */
+  providerUsageAvailable: boolean;
+  /** True when every provider call returned actual token usage. */
+  providerUsageComplete: boolean;
+  providerInputTokens?: number;
+  providerOutputTokens?: number;
+  source: 'provider' | 'mixed' | 'estimated' | 'none';
+  note: string;
+}
+
+/** Metadata present only when the opt-in review profile is active. */
+export interface ReviewMetadata {
+  profile: 'standard';
+  privacy: 'standard' | 'offline';
+  provider: GuardConfig['provider'];
+  transport: 'local' | 'subscription' | 'byok';
+  remoteSourceTransfer: boolean;
+  privacyDisclosure: string;
+  budgets: ReviewBudgets;
+  usage: ReviewUsageSummary;
+  /** Files excluded from model input, with the reason. */
+  excluded?: Array<{ file: string; reason: string }>;
+}
+
 /** Result of a full guard run. */
 export interface GuardResult {
   response: ReviewResponse;
@@ -72,12 +192,16 @@ export interface GuardResult {
   scanners?: ScannerReport;
   /** `llm` when a model reviewed the change; `scanners-only` when only the deterministic scanners ran. */
   reviewMode: 'llm' | 'scanners-only';
+  /** Present only when the opt-in review profile is active; legacy output is unchanged. */
+  review?: ReviewMetadata;
+  /** Snapshot diff coverage, present when the review was built from a review snapshot (#123). */
+  coverage?: ReviewCoverage;
 }
 
 /** Guard configuration (provider, model, etc.). */
 export interface GuardConfig {
-  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */
-  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';
+  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama' */
+  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama';
   /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */
   model: string;
   /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */

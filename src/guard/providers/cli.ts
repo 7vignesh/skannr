@@ -1,0 +1,430 @@
+/**
+ * CLI provider adapters.
+ *
+ * Every provider is invoked directly with an argv array and stdin (no shell),
+ * gets a fresh process per call, and can apply read-only restrictions. Provider
+ * versions are checked before a new-profile review starts; legacy Guard calls
+ * keep their old invocation flags.
+ */
+
+import { compactDiagnostic, ProviderError, sanitizeArgs } from './errors';
+import { defaultProcessRunner } from './process';
+import type {
+  ProcessRunner,
+  ProviderAdapter,
+  ProviderCallRequest,
+  ProviderCallResult,
+  ProviderCapabilities,
+  ProviderDiscoveryOptions,
+  ProviderDiscoveryResult,
+  ProviderPurpose,
+  ProviderUsage,
+} from './types';
+
+interface CliSpec {
+  name: ProviderAdapter['name'];
+  command: string;
+  minVersion: [number, number, number];
+  authHint: string;
+  /** Prompt is written to stdin instead of argv. */
+  stdinPrompt: boolean;
+  reportsUsage: boolean;
+  buildArgs(request: ProviderCallRequest, fullPrompt: string): string[];
+}
+
+export interface CliAdapterSpecOverrides extends Partial<CliSpec> {}
+
+const CLI_CAPABILITIES: ProviderCapabilities = {
+  review: true,
+  verification: true,
+  structuredJson: true,
+  freshSession: true,
+  readOnly: true,
+  reportsUsage: false,
+};
+
+function withUsage(capabilities: ProviderCapabilities, reportsUsage: boolean): ProviderCapabilities {
+  return { ...capabilities, reportsUsage };
+}
+
+/** Parse the first major.minor(.patch) version in version command output. */
+export function parseVersion(text: string): [number, number, number] | null {
+  const match = text.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+}
+
+function compareVersions(a: [number, number, number], b: [number, number, number]): number {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function formatVersion(v: [number, number, number]): string {
+  return v.join('.');
+}
+
+const AUTH_FAILURE_PATTERN =
+  /not\s+logged\s+in|login\s+required|please\s+(?:log|sign)\s*in|unauthori[sz]ed|authentication\s+(?:failed|required)|invalid\s+api\s+key|api\s+key\s+(?:missing|required|invalid)|status\s*[:=]?\s*401|status\s*[:=]?\s*403/i;
+
+/** Parse Codex exec --json event output and optional token usage. */
+export function parseCodexCliOutput(stdout: string): { text: string; usage: ProviderUsage } {
+  const emptyUsage: ProviderUsage = { available: false, source: 'unavailable' };
+  const trimmed = stdout.trim();
+  if (!trimmed) return { text: '', usage: emptyUsage };
+
+  type Event = Record<string, unknown>;
+  const events: Event[] = [];
+
+  const tryWhole = (): Event | Event[] | null => {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((x): x is Event => !!x && typeof x === 'object');
+      if (parsed && typeof parsed === 'object') return parsed as Event;
+    } catch {
+      /* not a single JSON document */
+    }
+    return null;
+  };
+
+  const whole = tryWhole();
+  if (whole) {
+    if (Array.isArray(whole)) events.push(...whole);
+    else events.push(whole);
+  } else {
+    for (const line of trimmed.split(/\r?\n/)) {
+      const candidate = line.trim();
+      if (!candidate.startsWith('{')) continue;
+      try {
+        const parsed = JSON.parse(candidate) as unknown;
+        if (parsed && typeof parsed === 'object') events.push(parsed as Event);
+      } catch {
+        /* keep looking for event lines */
+      }
+    }
+  }
+
+  const messages: string[] = [];
+  const deltas: string[] = [];
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+
+  const extractUsage = (usage: unknown): void => {
+    if (!usage || typeof usage !== 'object') return;
+    const u = usage as Record<string, unknown>;
+    const input = u.input_tokens ?? u.inputTokens ?? u.prompt_tokens;
+    const output = u.output_tokens ?? u.outputTokens ?? u.completion_tokens;
+    if (typeof input === 'number' && Number.isFinite(input)) inputTokens = input;
+    if (typeof output === 'number' && Number.isFinite(output)) outputTokens = output;
+  };
+
+  for (const event of events) {
+    const type = typeof event.type === 'string' ? event.type : '';
+    if (event.usage) extractUsage(event.usage);
+
+    const item = event.item && typeof event.item === 'object'
+      ? event.item as Record<string, unknown>
+      : undefined;
+
+    if (type === 'item.completed' && item) {
+      const itemType = typeof item.type === 'string' ? item.type : '';
+      if ((itemType === 'agent_message' || itemType === 'assistant_message' || itemType === 'message') &&
+          typeof item.text === 'string') {
+        messages.push(item.text);
+      }
+    } else if ((type === 'agent_message' || type === 'assistant_message') && typeof event.text === 'string') {
+      messages.push(event.text);
+    } else if (type === 'message' && typeof event.text === 'string') {
+      messages.push(event.text);
+    } else if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
+      deltas.push(event.delta);
+    } else if (typeof event.text === 'string' && type === '') {
+      messages.push(event.text);
+    }
+  }
+
+  // A plain final JSON response may have been printed as one JSON object.
+  const wholeObject = !Array.isArray(whole) && whole ? whole : null;
+  if (wholeObject && ('violations' in wholeObject || 'status' in wholeObject)) {
+    return { text: trimmed, usage: emptyUsage };
+  }
+
+  const chosen = messages.length > 0
+    ? messages[messages.length - 1]
+    : deltas.length > 0
+      ? deltas.join('')
+      : '';
+
+  const usage: ProviderUsage = inputTokens !== undefined || outputTokens !== undefined
+    ? {
+        inputTokens,
+        outputTokens,
+        available: true,
+        source: 'provider',
+      }
+    : emptyUsage;
+
+  return { text: chosen || trimmed, usage };
+}
+
+function claudeArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
+  void fullPrompt;
+  const args = ['--print'];
+  if (request.restricted) args.push('--permission-mode', 'plan');
+  if (request.model) args.push('--model', request.model);
+  return args;
+}
+
+function geminiArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
+  const args: string[] = [];
+  if (request.model) args.push('-m', request.model);
+  if (request.restricted) args.push('--approval-mode', 'plan');
+  // Prompt is passed as an argv element: no shell, no command substitution (#47).
+  args.push('-p', fullPrompt);
+  return args;
+}
+
+function kiroArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
+  void request;
+  void fullPrompt;
+  // No tools trusted, non-interactive, prompt on stdin.
+  return ['chat', '--no-interactive', '--trust-tools='];
+}
+
+function codexArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
+  void fullPrompt;
+  const args = ['exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check'];
+  if (request.model) args.push('-m', request.model);
+  // '-' reads the prompt from stdin, avoiding argv size limits.
+  args.push('-');
+  return args;
+}
+
+const CLI_SPECS: Record<'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli', CliSpec> = {
+  'claude-cli': {
+    name: 'claude-cli',
+    command: 'claude',
+    minVersion: [1, 0, 0],
+    authHint: 'Run "claude auth login" (or start claude once) to authorize the installed CLI.',
+    stdinPrompt: true,
+    reportsUsage: false,
+    buildArgs: claudeArgs,
+  },
+  'gemini-cli': {
+    name: 'gemini-cli',
+    command: 'gemini',
+    minVersion: [0, 1, 0],
+    authHint: 'Run the gemini CLI once and complete its login flow.',
+    stdinPrompt: false,
+    reportsUsage: false,
+    buildArgs: geminiArgs,
+  },
+  'kiro-cli': {
+    name: 'kiro-cli',
+    command: 'kiro-cli',
+    minVersion: [3, 0, 0],
+    authHint: 'Run "kiro-cli login" (or authenticate with kiro-cli).',
+    stdinPrompt: true,
+    reportsUsage: false,
+    buildArgs: kiroArgs,
+  },
+  'codex-cli': {
+    name: 'codex-cli',
+    command: 'codex',
+    minVersion: [0, 1, 0],
+    authHint: 'Run "codex login" and confirm with "codex login status".',
+    stdinPrompt: true,
+    reportsUsage: true,
+    buildArgs: codexArgs,
+  },
+};
+
+/** Create a typed CLI adapter, optionally overriding the spec (used by tests). */
+export function createCliAdapter(
+  name: 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli',
+  overrides: CliAdapterSpecOverrides = {},
+  runner: ProcessRunner = defaultProcessRunner,
+): ProviderAdapter {
+  const spec: CliSpec = { ...CLI_SPECS[name], ...overrides };
+  const capabilities = withUsage(CLI_CAPABILITIES, spec.reportsUsage);
+
+  const adapter: ProviderAdapter = {
+    name: spec.name,
+    transport: 'subscription',
+    capabilities,
+    authHint: spec.authHint,
+
+    checkCapability(purpose: ProviderPurpose): void {
+      if (purpose === 'review' && !capabilities.review) {
+        throw new ProviderError(
+          'missing-capability',
+          spec.name,
+          `Provider ${spec.name} does not support the review purpose.`,
+        );
+      }
+      if (purpose === 'verification' && !capabilities.verification) {
+        throw new ProviderError(
+          'missing-capability',
+          spec.name,
+          `Provider ${spec.name} does not support the verification purpose.`,
+        );
+      }
+      if (!capabilities.structuredJson) {
+        throw new ProviderError(
+          'missing-capability',
+          spec.name,
+          `Provider ${spec.name} does not support structured JSON output.`,
+        );
+      }
+      if (!capabilities.freshSession) {
+        throw new ProviderError(
+          'missing-capability',
+          spec.name,
+          `Provider ${spec.name} cannot start a fresh session.`,
+        );
+      }
+    },
+
+    async discover(options: ProviderDiscoveryOptions = {}): Promise<ProviderDiscoveryResult> {
+      const timeoutMs = options.timeoutMs ?? 3000;
+      const r = await runner(spec.command, ['--version'], {
+        timeoutMs,
+        signal: options.signal,
+        maxBuffer: 1024 * 1024,
+      });
+
+      const base = {
+        provider: spec.name,
+        capabilities,
+        transport: adapter.transport,
+      } as const;
+
+      if (r.aborted) {
+        return { ...base, available: false, reason: `version check cancelled for ${spec.name}` };
+      }
+      if (r.timedOut) {
+        return { ...base, available: false, reason: `version check timed out for ${spec.name}` };
+      }
+      if (r.error) {
+        const code = r.error.code;
+        const detail = code === 'ENOENT'
+          ? `not installed ("${spec.command}" not found)`
+          : compactDiagnostic(r.error.message);
+        return { ...base, available: false, reason: `${detail}. ${spec.authHint}` };
+      }
+      if (r.status !== 0) {
+        const detail = compactDiagnostic(r.stderr || r.stdout) || `status ${r.status}`;
+        return { ...base, available: false, reason: `version check failed (${detail}). ${spec.authHint}` };
+      }
+
+      const version = parseVersion(`${r.stdout}\n${r.stderr}`);
+      if (!version) {
+        return {
+          ...base,
+          available: false,
+          reason: `could not determine ${spec.name} version from "${spec.command} --version".`,
+        };
+      }
+      if (compareVersions(version, spec.minVersion) < 0) {
+        return {
+          ...base,
+          available: false,
+          version: formatVersion(version),
+          reason:
+            `${spec.name} ${formatVersion(version)} is older than the supported minimum ` +
+            `${formatVersion(spec.minVersion)}.`,
+        };
+      }
+
+      return {
+        ...base,
+        available: true,
+        version: formatVersion(version),
+      };
+    },
+
+    async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
+      adapter.checkCapability(request.purpose);
+
+      const fullPrompt = `${request.systemPrompt}\n\n${request.userPrompt}`;
+      const args = spec.buildArgs(request, fullPrompt);
+      const timeoutMs = request.timeoutMs ?? 120_000;
+      const secrets = [request.apiKey];
+
+      const r = await runner(spec.command, args, {
+        cwd: request.root,
+        input: spec.stdinPrompt ? fullPrompt : undefined,
+        timeoutMs,
+        signal: request.signal,
+      });
+
+      if (r.aborted) {
+        throw new ProviderError(
+          'cancelled',
+          spec.name,
+          `Provider call cancelled (${spec.name}).`,
+        );
+      }
+      if (r.timedOut) {
+        throw new ProviderError(
+          'timeout',
+          spec.name,
+          `Provider call timed out after ${timeoutMs}ms (${spec.name}).`,
+        );
+      }
+      if (r.error) {
+        const code = r.error.code;
+        const detail = code === 'ENOENT'
+          ? `executable "${spec.command}" not found. ${spec.authHint}`
+          : compactDiagnostic(r.error.message, secrets);
+        throw new ProviderError(
+          code === 'ENOENT' ? 'unavailable' : 'nonzero-exit',
+          spec.name,
+          `Provider call failed (${spec.name}): ${detail}`,
+          { command: spec.command, args: sanitizeArgs(args, fullPrompt) },
+        );
+      }
+
+      if (r.status !== 0) {
+        const diagnostic = compactDiagnostic(`${r.stderr}\n${r.stdout}`, secrets);
+        const authFailure = AUTH_FAILURE_PATTERN.test(diagnostic);
+        if (authFailure) {
+          throw new ProviderError(
+            'authentication',
+            spec.name,
+            `Provider authentication failed (${spec.name}): ${diagnostic || 'not authorized'}. ${spec.authHint}`,
+            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+          );
+        }
+        throw new ProviderError(
+          'nonzero-exit',
+          spec.name,
+          `Provider call failed (${spec.name}): exited with status ${r.status}` +
+            `${diagnostic ? `: ${diagnostic}` : ''}`,
+          { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+        );
+      }
+
+      let parsed: { text: string; usage: ProviderUsage };
+      if (spec.name === 'codex-cli') {
+        parsed = parseCodexCliOutput(r.stdout);
+      } else {
+        parsed = { text: r.stdout, usage: { available: false, source: 'unavailable' } };
+      }
+
+      return {
+        text: parsed.text,
+        usage: parsed.usage,
+        diagnostics: {
+          provider: spec.name,
+          command: spec.command,
+          args: sanitizeArgs(args, fullPrompt),
+          exitCode: r.status,
+        },
+      };
+    },
+  };
+
+  return adapter;
+}

@@ -7,8 +7,9 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import type { Violation } from './types';
+import type { ReviewSnapshot } from './review/snapshot';
 
 /** Collapse runs of whitespace to a single space and trim, for tolerant matching. */
 function normalize(text: string): string {
@@ -23,10 +24,11 @@ function readStaged(root: string, file: string, cache: Map<string, string | null
   if (cache.has(file)) return cache.get(file)!;
   let content: string | null = null;
   try {
-    content = execSync(`git show ":${file}"`, {
+    content = execFileSync('git', ['show', `:${file}`], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     try {
@@ -90,6 +92,36 @@ export function verifyViolations(root: string, violations: Violation[]): Violati
 
   for (const v of violations) {
     const content = readStaged(root, v.file, cache);
+    const outcome = verifyEvidence(v, content);
+    if (outcome.verified) {
+      kept.push({ ...v, evidence_verified: true });
+    }
+  }
+
+  return kept;
+}
+
+/**
+ * Verify findings against the captured review snapshot only. Deleted files are
+ * checked against the old snapshot side; the working tree is never consulted.
+ */
+export function verifyViolationsFromSnapshot(
+  snapshot: ReviewSnapshot,
+  violations: Violation[],
+): Violation[] {
+  const cache = new Map<string, string | null>();
+  const kept: Violation[] = [];
+
+  for (const v of violations) {
+    let content: string | null;
+    if (cache.has(v.file)) {
+      content = cache.get(v.file) ?? null;
+    } else {
+      content = snapshot.hasFile(v.file, 'new')
+        ? snapshot.readFile(v.file, 'new')
+        : snapshot.readFile(v.file, 'old');
+      cache.set(v.file, content);
+    }
     const outcome = verifyEvidence(v, content);
     if (outcome.verified) {
       kept.push({ ...v, evidence_verified: true });
