@@ -273,20 +273,25 @@ export function validateCase(
   if (manifest.fixture.candidatePatch !== expectedPatch) problem(`fixture.candidatePatch must be ${expectedPatch}`);
 
   const fixtureDir = resolveWithin(root, `fixtures/${manifest.fixture.id}`, 'fixture directory');
+  const baseDir = resolveWithin(root, manifest.fixture.baseDir, 'fixture.baseDir');
+  const candidateDir = resolveWithin(root, manifest.fixture.candidateDir, 'fixture.candidateDir');
+  const patchPath = resolveWithin(root, manifest.fixture.candidatePatch, 'fixture.candidatePatch');
+  const hasBaseDir = fs.existsSync(baseDir) && fs.statSync(baseDir).isDirectory();
   const topEntries = fs.existsSync(fixtureDir)
     ? fs.readdirSync(fixtureDir).sort()
     : [];
-  const expectedEntries = ['base', 'candidate', 'candidate.patch'];
+  // Git does not track empty directories, so an additions-only fixture has no
+  // base/ directory after checkout. That is valid when every changed path
+  // exists in the candidate snapshot.
+  const expectedEntries = hasBaseDir
+    ? ['base', 'candidate', 'candidate.patch']
+    : ['candidate', 'candidate.patch'];
   if (JSON.stringify(topEntries) !== JSON.stringify(expectedEntries)) {
     problem(
       `fixture directory must contain only ${expectedEntries.join(', ')}; found ${topEntries.join(', ') || '(missing)'}`,
     );
   }
 
-  const baseDir = resolveWithin(root, manifest.fixture.baseDir, 'fixture.baseDir');
-  const candidateDir = resolveWithin(root, manifest.fixture.candidateDir, 'fixture.candidateDir');
-  const patchPath = resolveWithin(root, manifest.fixture.candidatePatch, 'fixture.candidatePatch');
-  if (!fs.existsSync(baseDir) || !fs.statSync(baseDir).isDirectory()) problem('fixture base directory is missing');
   if (!fs.existsSync(candidateDir) || !fs.statSync(candidateDir).isDirectory()) problem('fixture candidate directory is missing');
   if (!fs.existsSync(patchPath)) problem('fixture candidate.patch is missing');
 
@@ -298,8 +303,16 @@ export function validateCase(
   }
 
   const changed = new Set(manifest.changedPaths);
-  const baseFiles = walkFiles(baseDir);
+  const baseFiles = hasBaseDir ? walkFiles(baseDir) : [];
   const candidateFiles = walkFiles(candidateDir);
+  const candidatePatch = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, 'utf-8') : '';
+  if (!hasBaseDir) {
+    for (const rel of manifest.changedPaths) {
+      if (!candidateFiles.includes(rel) || candidatePatch.includes(`--- a/${rel}`)) {
+        problem(`fixture base directory is missing for changed path ${rel}`);
+      }
+    }
+  }
   for (const rel of baseFiles) {
     if (!changed.has(rel)) problem(`fixture base contains undeclared path ${rel}`);
   }
@@ -312,7 +325,6 @@ export function validateCase(
     }
   }
 
-  const candidatePatch = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, 'utf-8') : '';
   if (candidatePatch.length === 0) problem('candidate.patch is empty');
   for (const rel of manifest.changedPaths) {
     if (!patchHasPath(candidatePatch, rel)) problem(`candidate.patch does not mention changed path ${rel}`);

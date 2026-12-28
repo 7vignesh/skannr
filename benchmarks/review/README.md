@@ -49,7 +49,7 @@ benchmarks/review/
   baseline.json                    pinned baseline and tool versions
   cases/<case-id>.json             public case manifest (no oracle labels)
   fixtures/<fixture-id>/
-    base/                          base snapshot of changed paths
+    base/                          base snapshot of changed paths (absent when the change only adds files)
     candidate/                     candidate snapshot of changed paths
     candidate.patch                base -> candidate patch
   oracle/<case-id>.json            ground truth, evidence, match terms, clean adjudication

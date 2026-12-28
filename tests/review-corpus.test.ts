@@ -221,14 +221,16 @@ describe('reviewer input blinding', () => {
       const baseDir = path.join(DEFAULT_REVIEW_ROOT, manifest.fixture.baseDir);
       const baseRel = input.baseFiles.map((f) => f.path).sort();
       const expectedBaseRel: string[] = [];
-      const walk = (dir: string): void => {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-          const abs = path.join(dir, entry.name);
-          if (entry.isDirectory()) walk(abs);
-          else expectedBaseRel.push(path.relative(baseDir, abs).split(path.sep).join('/'));
-        }
-      };
-      walk(baseDir);
+      if (fs.existsSync(baseDir)) {
+        const walk = (dir: string): void => {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const abs = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(abs);
+            else expectedBaseRel.push(path.relative(baseDir, abs).split(path.sep).join('/'));
+          }
+        };
+        walk(baseDir);
+      }
       expect(baseRel).toEqual(expectedBaseRel.sort());
       for (const file of input.baseFiles) {
         expect(file.content.equals(fs.readFileSync(path.join(baseDir, file.path)))).toBe(true);
@@ -302,6 +304,20 @@ describe('validation catches tampering and malformed corpus data', () => {
     fs.appendFileSync(candidateFile, '\n// tampered\n');
     const problems = validateCase(loaded, tmp, { verifyPatches: false });
     expect(problems.some((p) => p.includes('fixture digest mismatch'))).toBe(true);
+  });
+
+  it('accepts an additions-only fixture with no base directory after checkout', () => {
+    const additions = loadAllCases(tmp).find((c) => c.manifest.id === 'clean-accuracy-harness')!;
+    const baseDir = path.join(tmp, additions.manifest.fixture.baseDir);
+    fs.rmSync(baseDir, { recursive: true, force: true });
+    expect(validateCase(additions, tmp, { verifyPatches: true })).toEqual([]);
+  });
+
+  it('reports a missing base directory when a changed path needs a base snapshot', () => {
+    const baseDir = path.join(tmp, loaded.manifest.fixture.baseDir);
+    fs.rmSync(baseDir, { recursive: true, force: true });
+    const problems = validateCase(loaded, tmp, { verifyPatches: false });
+    expect(problems.some((p) => p.includes('fixture base directory is missing for changed path'))).toBe(true);
   });
 
   it('reports an extra file in the fixture directory', () => {
