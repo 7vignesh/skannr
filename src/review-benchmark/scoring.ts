@@ -342,6 +342,18 @@ export interface ReviewerDataset {
   adjudications?: Adjudication[];
 }
 
+/** Positive reported or estimated cost indicates paid inference occurred. */
+export function recordsIndicatePaidInference(records: RawReviewRecord[]): boolean {
+  return records.some((record) => {
+    const cost = record.usage.costUsd;
+    return (cost.status === 'reported' || cost.status === 'estimated') && (cost.value ?? 0) > 0;
+  });
+}
+
+export function datasetsIndicateLiveModelRuns(datasets: ReviewerDataset[]): boolean {
+  return datasets.some((dataset) => dataset.reviewer.kind === 'external-model');
+}
+
 function normalizePath(value: string): string {
   return value.replace(/\\/g, '/').replace(/^\.\//, '');
 }
@@ -987,8 +999,11 @@ export interface BuildReportOptions {
 
 export function buildReport(options: BuildReportOptions): BaselineReport {
   const root = options.root ?? DEFAULT_REVIEW_ROOT;
-  const liveModelRunsPerformed = options.liveModelRunsPerformed ?? false;
-  const paidInferencePerformed = options.paidInferencePerformed ?? false;
+  const liveModelRunsPerformed =
+    datasetsIndicateLiveModelRuns(options.datasets) || (options.liveModelRunsPerformed ?? false);
+  const paidInferencePerformed =
+    options.datasets.some((dataset) => recordsIndicatePaidInference(dataset.records)) ||
+    (options.paidInferencePerformed ?? false);
   if (liveModelRunsPerformed && !options.baseline.environment.liveModelRunsAuthorized) {
     throw new Error('live model runs were performed without baseline authorization');
   }
@@ -1033,6 +1048,12 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
     };
   }
   const allDefects = options.cases.flatMap((loaded) => loaded.oracle.defects);
+  const caseCount = options.cases.length;
+  const defectCount = allDefects.length;
+  const cleanCaseCount = options.cases.filter((loaded) => loaded.oracle.verdict === 'clean').length;
+  const caseWord = caseCount === 1 ? 'case' : 'cases';
+  const defectWord = defectCount === 1 ? 'defect' : 'defects';
+  const cleanWord = cleanCaseCount === 1 ? 'clean change' : 'clean changes';
 
   const seed = options.bootstrapSeed ?? 20261228;
   const iterations = options.bootstrapIterations ?? 1000;
@@ -1046,10 +1067,10 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
       license: options.baseline.license,
     },
     corpus: {
-      caseCount: options.cases.length,
+      caseCount,
       defectCaseCount: options.cases.filter((loaded) => loaded.oracle.verdict === 'defect').length,
-      cleanCaseCount: options.cases.filter((loaded) => loaded.oracle.verdict === 'clean').length,
-      defectCount: allDefects.length,
+      cleanCaseCount,
+      defectCount,
       severeDefectCount: allDefects.filter((defect) => isSevereSeverity(defect.severity)).length,
       severeDefinition: 'high+critical',
       splits,
@@ -1074,7 +1095,7 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
     reviewers,
     pairedComparisons: computePairedComparisons(reviewers, iterations, seed),
     limitations: [
-      'Pilot corpus: 11 cases covering 11 defects and 4 clean changes; below the R0 exit targets of 40 defects, 10 clean changes and at least 20 held-out PRs.',
+      `Pilot corpus: ${caseCount} ${caseWord} covering ${defectCount} ${defectWord} and ${cleanCaseCount} ${cleanWord}; below the R0 exit targets of 40 defects, 10 clean changes and at least 20 held-out PRs.`,
       'Cases are retrospective commits from one repository selected because defects were later fixed and tested; they are not a random sample of live PRs.',
       'Oracle labels are agent-adjudicated; humanConfirmed is false and independent human confirmation is pending.',
       'Matching uses file plus curated causal-flaw and consequence terms; ambiguous or new claims remain pending until adjudicated and are counted conservatively in precision and clean noise.',

@@ -840,6 +840,65 @@ describe('validation and authorization guards', () => {
     });
   });
 
+  it('derives live model and paid inference flags from datasets when omitted', () => {
+    const externalReviewer: ReviewerDescriptor = {
+      ...reviewer,
+      id: 'external-model',
+      name: 'External Model Reviewer',
+      kind: 'external-model',
+      model: 'example-model',
+      modelVersion: '1.0',
+      effort: 'default',
+    };
+    const paidRecord = makeRecord('guard-kiro-provider', [], {
+      reviewer: externalReviewer,
+      usage: {
+        ...baseUsage(),
+        costUsd: usageReported(0.02, 'USD'),
+      },
+    });
+    expect(() => buildReport({
+      cases: [kiro],
+      baseline,
+      datasets: [dataset([paidRecord], externalReviewer)],
+    })).toThrow(/live model runs were performed without baseline authorization/);
+
+    const authorized = {
+      ...baseline,
+      environment: { ...baseline.environment, liveModelRunsAuthorized: true },
+    };
+    const derived = buildReport({
+      cases: [kiro],
+      baseline: authorized,
+      datasets: [dataset([paidRecord], externalReviewer)],
+    });
+    expect(derived.authorization).toMatchObject({
+      liveModelRunsAuthorized: true,
+      liveModelRunsPerformed: true,
+      paidInferencePerformed: true,
+    });
+
+    const estimatedPaid = makeRecord('guard-kiro-provider', [], {
+      usage: {
+        ...baseUsage(),
+        costUsd: { status: 'estimated', value: 0.01, unit: 'USD', method: 'list price' },
+      },
+    });
+    expect(() => buildReport({
+      cases: [kiro],
+      baseline,
+      datasets: [dataset([estimatedPaid])],
+      paidInferencePerformed: false,
+    })).toThrow(/paid inference was performed without baseline authorization/);
+  });
+
+  it('reports corpus-specific limitations for subset reports', () => {
+    const subsetReport = buildReport({ cases: [kiro], baseline, datasets: [] });
+    expect(subsetReport.limitations[0]).toContain(
+      'Pilot corpus: 1 case covering 1 defect and 0 clean changes',
+    );
+  });
+
   it('marks whether a semantic Guard LLM reviewer is included in report scope', () => {
     const fixtureReport = buildReport({
       cases: [kiro],

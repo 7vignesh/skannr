@@ -302,6 +302,7 @@ describe('review baseline script', () => {
       help: true,
     });
     expect(() => parseArgs(['--root'])).toThrow(/--root requires a directory/);
+    expect(() => parseArgs(['--root', '--report-only'])).toThrow(/--root requires a directory/);
     expect(() => parseArgs(['--unknown'])).toThrow(/Unknown argument/);
   });
 
@@ -363,6 +364,33 @@ describe('review baseline script', () => {
       });
       expect(second.recordsWritten).toEqual([]);
       expect(second.report).toEqual(first.report);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects unauthorized paid inference found in loaded records including estimates', async () => {
+    const tmp = copyCorpus();
+    try {
+      const source = records[0];
+      const reviewer = {
+        ...source.reviewer,
+        id: 'paid-fixture',
+        name: 'Paid Fixture Reviewer',
+        kind: 'fixture' as const,
+        model: null,
+        modelVersion: null,
+      };
+      writeRawRecord(path.join(tmp, 'records', 'paid-fixture', `${source.caseId}.json`), {
+        ...source,
+        reviewer,
+        usage: {
+          ...source.usage,
+          costUsd: { status: 'estimated', value: 0.01, unit: 'USD', method: 'list price' },
+        },
+      });
+      await expect(runBaseline({ root: tmp, reportOnly: true }))
+        .rejects.toThrow(/paid inference was performed without baseline authorization/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

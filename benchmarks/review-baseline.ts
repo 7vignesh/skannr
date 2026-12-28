@@ -25,11 +25,11 @@ import {
 import {
   loadAdjudications,
   loadRawRecords,
-  type RawReviewRecord,
   type ReviewerDescriptor,
 } from '../src/review-benchmark/records';
 import {
   buildReport,
+  recordsIndicatePaidInference,
   type BaselineReport,
   type ReviewerDataset,
 } from '../src/review-benchmark/scoring';
@@ -63,7 +63,7 @@ export function parseArgs(argv: string[]): CliArgs {
       help = true;
     } else if (arg === '--root') {
       const value = argv[i + 1];
-      if (!value) throw new Error('--root requires a directory');
+      if (!value || value.startsWith('--')) throw new Error('--root requires a directory');
       root = value;
       i += 1;
     } else {
@@ -121,12 +121,6 @@ export function loadReviewerDatasets(root: string): ReviewerDataset[] {
   return datasets;
 }
 
-function anyPaidInferenceRecorded(records: RawReviewRecord[]): boolean {
-  return records.some((record) =>
-    record.usage.costUsd.status === 'reported' && (record.usage.costUsd.value ?? 0) > 0,
-  );
-}
-
 export interface BaselineRunOptions {
   root?: string;
   reportOnly?: boolean;
@@ -173,7 +167,6 @@ export async function runBaseline(options: BaselineRunOptions = {}): Promise<Bas
   }
 
   const datasets = loadReviewerDatasets(root);
-  const allRecords = datasets.flatMap((dataset) => dataset.records);
   const report = buildReport({
     cases,
     baseline,
@@ -181,7 +174,7 @@ export async function runBaseline(options: BaselineRunOptions = {}): Promise<Bas
     generatedAt: options.generatedAt ?? new Date().toISOString(),
     root,
     liveModelRunsPerformed: datasets.some((dataset) => dataset.reviewer.kind === 'external-model'),
-    paidInferencePerformed: anyPaidInferenceRecorded(allRecords),
+    paidInferencePerformed: datasets.some((dataset) => recordsIndicatePaidInference(dataset.records)),
   });
 
   const reportsDir = path.join(root, 'reports');
