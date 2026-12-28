@@ -70,6 +70,16 @@ export interface ScanOptions {
   moduleDefinitions?: Record<string, string[]>;
 }
 
+export function discoverSourceRoot(root: string): string | undefined {
+  for (const candidate of SRC_CANDIDATES) {
+    const candidatePath = path.join(root, candidate);
+    if (fs.existsSync(candidatePath) && fs.statSync(candidatePath).isDirectory()) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 export function discoverModules(root: string): string[] {
   const srcCandidates = ['src', 'lib', 'packages', 'apps', 'modules'];
 
@@ -99,6 +109,7 @@ export function scanFiles(rootDir: string, options: ScanOptions = {}): string[] 
   const extensions = options.extensions?.map((ext) => ext.toLowerCase());
   const scanRoots = resolveScanRoots(rootDir, options);
   const ig = loadGitignore(rootDir);
+  const isExcluded = createExcludeMatcher(excludes);
 
   const scan = (dir: string): void => {
     let entries: fs.Dirent[];
@@ -115,7 +126,7 @@ export function scanFiles(rootDir: string, options: ScanOptions = {}): string[] 
         continue;
       }
 
-      if (shouldExclude(fullPath, rootDir, excludes)) {
+      if (isExcluded(relPath)) {
         continue;
       }
 
@@ -195,28 +206,19 @@ function resolveScanRoots(rootDir: string, options: ScanOptions): string[] {
   return resolved;
 }
 
-function shouldExclude(fullPath: string, rootDir: string, excludes: string[]): boolean {
-  const rel = path.relative(rootDir, fullPath).split(path.sep).join('/');
-  const hasSegment = (segment: string): boolean =>
-    rel === segment || rel.startsWith(`${segment}/`) || rel.includes(`/${segment}/`);
+/** Match repo-relative paths against ignore/gitignore-style exclude globs. */
+export function createExcludeMatcher(patterns: string[]): (relPath: string) => boolean {
+  const matcher = ignore();
+  const cleaned = patterns.map((p) => p.trim()).filter(Boolean);
+  if (cleaned.length > 0) matcher.add(cleaned);
 
-  for (const pattern of excludes) {
-    if (pattern.includes('node_modules') && hasSegment('node_modules')) return true;
-    if (pattern.includes('.git') && hasSegment('.git')) return true;
-    if (pattern.includes('/dist/') && hasSegment('dist')) return true;
-    if (pattern.includes('/build/') && hasSegment('build')) return true;
-    if (pattern.includes('/coverage/') && hasSegment('coverage')) return true;
-    if (pattern.includes('__pycache__') && hasSegment('__pycache__')) return true;
-    if (pattern.includes('/vendor/') && hasSegment('vendor')) return true;
-    if (pattern.includes('/.next/') && hasSegment('.next')) return true;
-    if (pattern.includes('/.nuxt/') && hasSegment('.nuxt')) return true;
-    if (pattern.includes('/target/') && hasSegment('target')) return true;
-    if (pattern.includes('/.cache/') && hasSegment('.cache')) return true;
-    if (pattern.includes('/.skannr/cache/') && hasSegment('.skannr/cache')) return true;
-    if (pattern.endsWith('*.min.js') && rel.endsWith('.min.js')) return true;
-    if (pattern.endsWith('*.bundle.js') && rel.endsWith('.bundle.js')) return true;
-    if (pattern.endsWith('*.pyc') && rel.endsWith('.pyc')) return true;
-  }
-
-  return false;
+  return (relPath: string): boolean => {
+    const rel = relPath.split(path.sep).join('/').replace(/^\.\//, '');
+    if (!rel || rel === '.' || rel.startsWith('..')) return false;
+    try {
+      return matcher.ignores(rel);
+    } catch {
+      return false;
+    }
+  };
 }
