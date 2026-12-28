@@ -15,12 +15,11 @@ import { symbolRangeByName } from './symbol-diff';
 import type { SymbolDiffUnit } from './types';
 import type { ReviewSnapshot } from './review/snapshot';
 
-/**
- * Enrich symbol diff units with caller and callee context.
- * Uses the project's dependency graph to find:
- * - callers: files that import the changed file (reverse deps)
- * - callees: the modules that the changed symbol itself uses (via the file's imports)
- */
+export interface CallContextOptions {
+  /** Optional file filter for the review profile (excluded files are not consulted). */
+  includeFile?: (relFile: string) => boolean;
+}
+
 type ContentReader = (relPath: string) => string | null;
 
 function enrichUnits(
@@ -28,6 +27,7 @@ function enrichUnits(
   root: string,
   reverseGraph: Map<string, string[]>,
   readContent: ContentReader,
+  options: CallContextOptions = {},
 ): SymbolDiffUnit[] {
   for (const unit of units) {
     const fileRel = unit.file;
@@ -44,7 +44,9 @@ function enrichUnits(
         normalizedKey.endsWith('/' + fileBase)
       ) {
         for (const importer of importers) {
-          callers.push(importer.split(path.sep).join('/'));
+          const normalizedImporter = importer.split(path.sep).join('/');
+          if (options.includeFile && !options.includeFile(normalizedImporter)) continue;
+          callers.push(normalizedImporter);
         }
       }
     }
@@ -63,6 +65,7 @@ function enrichUnits(
 export function enrichWithCallContext(
   units: SymbolDiffUnit[],
   root: string,
+  options: CallContextOptions = {},
 ): SymbolDiffUnit[] {
   if (units.length === 0) return units;
 
@@ -71,11 +74,21 @@ export function enrichWithCallContext(
   const allFiles = scanFiles(root, {
     extensions: config.extensions,
     exclude: config.exclude,
+  }).filter((file) => {
+    if (!options.includeFile) return true;
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    return options.includeFile(rel);
   });
 
   const forwardGraph = analyzeDependencyGraph(allFiles, root);
   const reverseGraph = buildReverseGraph(forwardGraph);
-  return enrichUnits(units, root, reverseGraph, (rel) => readFileContent(path.join(root, rel)));
+  return enrichUnits(
+    units,
+    root,
+    reverseGraph,
+    (rel) => readFileContent(path.join(root, rel)),
+    options,
+  );
 }
 
 const BUILTIN_GITIGNORE = [
@@ -106,7 +119,11 @@ function loadSnapshotConfig(snapshot: ReviewSnapshot): AnalyzerConfig {
   }
 }
 
-function snapshotProjectFiles(snapshot: ReviewSnapshot, config: AnalyzerConfig): string[] {
+function snapshotProjectFiles(
+  snapshot: ReviewSnapshot,
+  config: AnalyzerConfig,
+  options: CallContextOptions = {},
+): string[] {
   const ig = ignore();
   ig.add(BUILTIN_GITIGNORE);
   const gitignore = snapshot.readFile('.gitignore', 'new');
@@ -117,6 +134,7 @@ function snapshotProjectFiles(snapshot: ReviewSnapshot, config: AnalyzerConfig):
   return snapshot.listFiles('new').filter((rel) => {
     if (ig.ignores(rel)) return false;
     if (isExcluded(rel)) return false;
+    if (options.includeFile && !options.includeFile(rel)) return false;
     if (extensions && extensions.length > 0) {
       if (!extensions.includes(path.extname(rel).toLowerCase())) return false;
     }
@@ -131,20 +149,25 @@ function snapshotProjectFiles(snapshot: ReviewSnapshot, config: AnalyzerConfig):
 export function enrichWithCallContextFromSnapshot(
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
+  options: CallContextOptions = {},
 ): SymbolDiffUnit[] {
   if (units.length === 0) return units;
 
   const root = snapshot.root;
   const config = loadSnapshotConfig(snapshot);
-  const relFiles = snapshotProjectFiles(snapshot, config);
+  const relFiles = snapshotProjectFiles(snapshot, config, options);
   const absFiles = relFiles.map((rel) => path.join(root, ...rel.split('/')));
   const contents = new Map<string, string | null>();
   relFiles.forEach((rel, i) => contents.set(absFiles[i], snapshot.readFile(rel, 'new')));
 
   const forwardGraph = analyzeDependencyGraph(absFiles, root, contents);
   const reverseGraph = buildReverseGraph(forwardGraph);
-  return enrichUnits(units, root, reverseGraph, (rel) =>
-    snapshot.readFile(rel.split(path.sep).join('/'), 'new'),
+  return enrichUnits(
+    units,
+    root,
+    reverseGraph,
+    (rel) => snapshot.readFile(rel.split(path.sep).join('/'), 'new'),
+    options,
   );
 }
 

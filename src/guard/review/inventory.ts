@@ -18,6 +18,7 @@ import { getAdapter } from '../../languages/registry';
 import type { CodeSymbol, LanguageAdapter } from '../../languages/LanguageAdapter';
 import { DEFAULT_EXCLUDES, createExcludeMatcher } from '../../scanner';
 import { symbolSpans } from '../symbol-diff';
+import type { SourceFilter } from '../source-filter';
 import type {
   CoverageExcluded,
   CoverageHunk,
@@ -92,6 +93,8 @@ export interface InventoryOptions {
   maxDiffLines?: number;
   /** Overlapping rows between consecutive parts of a split hunk (default 6). */
   overlapLines?: number;
+  /** Review-profile source filter; excluded files are recorded as coverage exclusions. */
+  sourceFilter?: SourceFilter;
 }
 
 export interface InventoryHunk {
@@ -501,7 +504,17 @@ export function buildReviewInventory(
   for (const entry of snapshot.files) {
     const parsed = parseUnifiedPatch(entry.path, entry.patch);
     const oldPath = entry.oldPath;
-    const reason = exclusionReasonFor(entry, scope);
+    let reason = exclusionReasonFor(entry, scope);
+    if (!reason && options.sourceFilter) {
+      const candidates = [entry.path, ...(entry.oldPath ? [entry.oldPath] : [])];
+      for (const candidate of candidates) {
+        const decision = options.sourceFilter.check(candidate);
+        if (decision.excluded) {
+          reason = decision.reason ?? 'excluded by review source filter';
+          break;
+        }
+      }
+    }
 
     if (reason) {
       excluded.push({

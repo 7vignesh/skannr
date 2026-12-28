@@ -197,7 +197,7 @@ skannr guard install
 skannr guard uninstall
 ```
 
-Custom rules (optional):
+Custom rules (optional): `.skannr/rules.json`, `.skannr/rules.yaml` or `.skannr/rules.yml` share the same schema. JSON is checked first when more than one exists.
 
 ```json
 // .skannr/rules.json
@@ -213,6 +213,44 @@ Custom rules (optional):
   ]
 }
 ```
+
+### Review profile (opt-in)
+
+Legacy `skannr guard` behavior and output stay the same unless you opt in with `.skannr/review.json` or a review flag/environment variable. The review profile requires an explicit provider (it never auto-detects or silently falls back to a cloud provider), validates configuration, enforces budgets, filters and redacts source, and supports a fully offline mode.
+
+```bash
+skannr guard --provider ollama --privacy offline --json
+skannr guard --offline --provider ollama
+skannr guard --provider codex-cli --max-requests 4 --timeout-seconds 120
+```
+
+```json
+// .skannr/review.json
+{
+  "version": 1,
+  "profile": "standard",
+  "privacy": "offline",
+  "provider": "ollama",
+  "model": "llama3",
+  "baseUrl": "http://localhost:11434",
+  "budgets": {
+    "maxInputTokensPerCall": 24000,
+    "maxTotalInputTokens": 100000,
+    "maxRequests": 10,
+    "timeoutMs": 180000,
+    "maxParallel": 2
+  },
+  "exclude": ["generated/**"]
+}
+```
+
+Precedence in the review profile is flags > environment (`SKANNR_REVIEW_*`; legacy `SKANNR_GUARD_*` names are accepted where noted) > `.skannr/review.json` > defaults (legacy `.skannr/guard.json` provider/model/key/baseUrl are used as a fallback when the review file omits them). Legacy Guard precedence is unchanged when the review profile is not requested. `timeoutSeconds` is accepted as an alias for `timeoutMs`; `local` is an alias for `offline`; common budget key aliases are normalized and invalid/unknown keys are rejected with the file path and field name.
+
+Privacy modes: `standard` allows an explicitly configured provider and discloses remote source transfer. `offline` (alias `local`) only permits a local loopback provider (`ollama` or an OpenAI-compatible `baseUrl` on loopback) and rejects subscription CLIs and remote endpoints before any call; it also disables the network-dependent semgrep and osv-scanner steps. Metadata in text/JSON output distinguishes local, subscription and BYOK transports, shows the effective budgets and reports truthful usage (`provider`, `mixed`, `estimated` or `none`; estimated tokens are prompt-size estimates for enforcement, never presented as provider usage).
+
+Source filtering excludes `.env*`, home/credential paths (`.ssh`, `.aws`, `.npmrc`, keys, etc.), `.gitignore`/`.git/info/exclude` matches, `.git/`, `node_modules/`, generated/binary/lock/snapshot files, path traversal/absolute paths and any `exclude` patterns before files are read. Credential shapes and configured secrets are redacted from prompts before they reach a provider. `--offline`/review modes are read-only and reject `--fix`/`--dry-run`.
+
+Review flags: `--profile <name>`, `--privacy <standard|offline>`, `--offline`, `--provider <name>`, `--model <name>`, `--max-input-tokens-per-call <n>`, `--max-total-input-tokens <n>`, `--max-requests <n>`, `--timeout-seconds <n>`, `--max-parallel <n>` and repeatable `--exclude <pattern>`. `skannr guard config` validates and displays `.skannr/review.json` with secrets redacted.
 
 ### GitHub Action
 
@@ -439,12 +477,12 @@ What can leave your machine:
 
 | When | What is sent | To |
 |---|---|---|
-| `skannr guard` | the changed code, with caller and callee names | the provider you chose: your `claude`, `gemini` or `kiro-cli` session, a local `ollama`, or the Gemini or OpenAI API with your key |
+| `skannr guard` | the changed source, with caller and callee names | the provider you chose: your `claude`, `gemini` or `kiro-cli` session, a local `ollama`, or the Gemini or OpenAI API with your key. In the review profile, `--offline` allows only a loopback local provider and sends nothing remotely |
 | `skannr agent` | the retrieved skeletons and your questions | the Gemini API, with your key |
-| guard scanners | osv-scanner sends package names and versions; semgrep downloads its rules on first use | osv.dev, semgrep.dev |
+| guard scanners | osv-scanner sends package names and versions; semgrep downloads its rules on first use | osv.dev, semgrep.dev (both skipped in offline privacy mode) |
 | telemetry, see below | which flags you used, an anonymous id, skannr and Node versions, OS | `skannr-telemetry.vercel.app` |
 
-Telemetry never includes code, questions, or file paths. It only fires for questions asked with `skannr "<question>"`, and only when enabled. **It is enabled automatically 7 days after the first-run banner unless you turn it off.** The banner says so. Run `skannr --telemetry-off` to disable it for good, or `--telemetry-on` to enable it at once. This default is being reviewed in [#17](https://github.com/7vignesh/skannr/issues/17).
+Telemetry never includes code, questions, or file paths. It only fires for questions asked with `skannr "<question>"`, and only after explicit opt-in. **It is off by default and is not enabled after 7 days or by ignoring the first-run banner**; older deferred-opt-in preferences are not auto-enabled (#17). Run `skannr --telemetry-on` to enable it, or `skannr --telemetry-off` to disable it at any time.
 
 ## Releasing
 

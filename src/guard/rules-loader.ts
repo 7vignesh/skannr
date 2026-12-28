@@ -5,9 +5,10 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
+import * as yaml from 'js-yaml';
 import { RulesFileSchema } from './schema';
 import type { GuardRule, GuardConfig } from './types';
-import { GuardConfigSchema } from './schema';
 
 /** Default locations to search for the rules file. */
 const RULES_PATHS = [
@@ -72,10 +73,20 @@ export function loadRules(root: string): GuardRule[] {
   const raw = fs.readFileSync(rulesPath, 'utf-8');
   let parsed: unknown;
 
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error(`Failed to parse rules file as JSON: ${rulesPath}`);
+  const isYaml = rulesPath.endsWith('.yaml') || rulesPath.endsWith('.yml');
+  if (isYaml) {
+    try {
+      parsed = yaml.load(raw);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message.split('\n')[0] : String(err);
+      throw new Error(`Failed to parse rules file as YAML: ${rulesPath}${detail ? ` (${detail})` : ''}`);
+    }
+  } else {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error(`Failed to parse rules file as JSON: ${rulesPath}`);
+    }
   }
 
   const result = RulesFileSchema.safeParse(parsed);
@@ -127,8 +138,6 @@ export function loadGuardConfig(root: string): GuardConfig {
  * Priority: existing CLI tools (free, already authenticated) > API keys.
  */
 function autoDetectProvider(apiKey?: string): string {
-  const { spawnSync } = require('child_process') as typeof import('child_process');
-
   // Check for CLI tools first (no API key needed). Run directly (no shell) so
   // this probe works on native Windows too (#47).
   const cliChecks: Array<[string, string]> = [
@@ -166,7 +175,7 @@ function autoDetectProvider(apiKey?: string): string {
 }
 
 /** Get the default model for a provider. */
-function getDefaultModel(provider: string): string {
+export function getDefaultModel(provider: string): string {
   switch (provider) {
     case 'gemini': return 'gemini-2.0-flash-exp';
     case 'openai': return 'gpt-4o';

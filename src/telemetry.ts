@@ -13,13 +13,11 @@ const PKG_VERSION: string = require('../package.json').version as string;
 
 const CONFIG_PATH = path.join(os.homedir(), '.skannr', 'config.json');
 const TELEMETRY_ENDPOINT = 'https://skannr-telemetry.vercel.app/api/event';
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface TelemetryConfig {
   enabled: boolean;
   anonymousId: string;
   askedAt: string;
-  /** User ran `--telemetry-off`; blocks deferred opt-in. */
   explicitOptOut?: boolean;
 }
 
@@ -43,24 +41,16 @@ export function saveConfig(config: TelemetryConfig): void {
   }
 }
 
-/** If the user was shown the banner and never opted out, enable after 7 days. */
+/**
+ * Telemetry is opt-in only (#17). This export is kept for callers from older
+ * versions but never changes the stored preference; ignoring the first-run
+ * banner must not enroll a user.
+ */
 export function maybeApplyDeferredTelemetryOptIn(): void {
-  const c = readRawConfig();
-  if (!c || c.enabled || c.explicitOptOut) {
-    return;
-  }
-  const asked = new Date(c.askedAt).getTime();
-  if (Number.isNaN(asked)) {
-    return;
-  }
-  if (Date.now() - asked < SEVEN_DAYS_MS) {
-    return;
-  }
-  saveConfig({ ...c, enabled: true });
+  // Intentionally a no-op: there is no deferred opt-in.
 }
 
 export async function askTelemetryConsent(): Promise<void> {
-  maybeApplyDeferredTelemetryOptIn();
   if (readRawConfig() !== null) {
     return;
   }
@@ -75,7 +65,7 @@ export async function askTelemetryConsent(): Promise<void> {
   Run \x1b[36mskannr --telemetry-off\x1b[0m to disable at any time.
   Run \x1b[36mskannr --telemetry-on\x1b[0m to enable.
 
-  \x1b[90mAutomatic opt-in after 7 days if no action taken.\x1b[0m
+  \x1b[90mTelemetry is off unless you explicitly enable it.\x1b[0m
   \x1b[90m─────────────────────────────────────────────────────\x1b[0m
 `);
 
@@ -107,7 +97,6 @@ export function track(
   flags: Record<string, boolean | string | number>,
 ): void {
   try {
-    maybeApplyDeferredTelemetryOptIn();
     const config = readRawConfig();
     if (!config?.enabled) {
       return;
