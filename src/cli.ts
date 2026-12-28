@@ -540,7 +540,8 @@ program
   .command('skeleton <file>')
   .description('Print the skeleton and exact symbol line ranges of one file (cached in .skannr/cache)')
   .option('--root <path>', 'project root directory; <file> is resolved against it', process.cwd())
-  .option('--json', 'output as JSON')
+  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
+  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
   .option('--no-cache', 'ignore .skannr/cache and rebuild')
   .action(async (file: string, cmdOpts: { root: string; json?: boolean; cache?: boolean }) => {
     const { getFileSkeleton, SkeletonError } = await import('./skeleton-store');
@@ -687,7 +688,8 @@ hooksCommand
   .option('--root <path>', 'git repository root', process.cwd())
   .option('--from <rev>', 'old revision, or "none" for every file in --to', 'HEAD~1')
   .option('--to <rev>', 'new revision', 'HEAD')
-  .option('--json', 'output as JSON')
+  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
+  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
   .action(async (cmdOpts: { root: string; from: string; to: string; json?: boolean }) => {
     const { refreshChanged } = await import('./cache-hooks');
     try {
@@ -794,12 +796,15 @@ const guardCommand = program
   .option('--root <path>', 'project root directory', process.cwd())
   .option('--fix', 'apply auto-fixes for fixable violations')
   .option('--dry-run', 'show what --fix would change without writing')
+  .option('--mode <mode>', 'review mode: rules (default) | correctness (advisory, snapshot-backed)')
+  .option('--staged', 'review the staged index snapshot (conflicts with --base/--pr-mode)')
   .option('--pr-mode', 'review full PR diff vs base branch')
   .option('--base <ref>', 'base ref for the PR diff (implies --pr-mode, default: origin/main)')
   .option('--diff-only', 'skip cross-file context (faster, cheaper)')
   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
   .option('--scanners-only', 'run only the scanners: no model call, no API key (not an AI review)')
-  .option('--json', 'output as JSON')
+  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
+  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
   .option('--profile <name>', 'opt-in review profile (supported: standard)')
   .option('--privacy <mode>', 'privacy mode: standard | offline (local is an alias)')
   .option('--offline', 'shorthand for --privacy offline; no remote provider, no remote scanners')
@@ -818,6 +823,8 @@ const guardCommand = program
   )
   .action(async (cmdOpts: {
     root: string;
+    mode?: string;
+    staged?: boolean;
     fix?: boolean;
     dryRun?: boolean;
     prMode?: boolean;
@@ -826,6 +833,7 @@ const guardCommand = program
     scanners?: boolean;
     scannersOnly?: boolean;
     json?: boolean;
+    report?: boolean;
     profile?: string;
     privacy?: string;
     offline?: boolean;
@@ -842,7 +850,7 @@ const guardCommand = program
     try {
       const { runGuard, formatGuardText, formatGuardJson } = await import('./guard/index');
       const { isReviewModeRequested } = await import('./guard/index');
-      const reviewMode = isReviewModeRequested(path.resolve(cmdOpts.root), {
+      const reviewMode = cmdOpts.mode === 'correctness' || isReviewModeRequested(path.resolve(cmdOpts.root), {
         profile: cmdOpts.profile,
         privacy: cmdOpts.privacy,
         offline: cmdOpts.offline,
@@ -869,6 +877,8 @@ const guardCommand = program
       }
       const { result, exitCode } = await runGuard({
         root: cmdOpts.root,
+        mode: cmdOpts.mode,
+        staged: cmdOpts.staged,
         fix: cmdOpts.fix,
         dryRun: cmdOpts.dryRun,
         prMode: cmdOpts.prMode,
@@ -877,6 +887,7 @@ const guardCommand = program
         noScanners: cmdOpts.scanners === false,
         scannersOnly: cmdOpts.scannersOnly,
         json: cmdOpts.json,
+        report: cmdOpts.report,
         profile: cmdOpts.profile,
         privacy: cmdOpts.privacy,
         offline: cmdOpts.offline,
@@ -895,7 +906,7 @@ const guardCommand = program
         process.stderr.write(result.review.privacyDisclosure + '\n');
       }
 
-      const output = cmdOpts.json
+      const output = (cmdOpts.json || cmdOpts.report)
         ? formatGuardJson(result)
         : formatGuardText(result);
 

@@ -10,10 +10,18 @@ import { installHook, uninstallHook } from './hook-installer';
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { isReviewModeRequested } from './review-config';
 import type { ReviewOverrides } from './review-config';
+import { exitCodeForVerdict, type ReviewReportV1 } from './review/report';
+import type { ProcessRunner, ProviderAdapter } from './providers';
 import type { GuardResult, Violation } from './types';
 
 export interface GuardCliOptions {
   root: string;
+  /** Review mode: legacy rules (default) or advisory correctness. */
+  mode?: string;
+  /** Explicitly review the staged index snapshot. */
+  staged?: boolean;
+  /** Emit the versioned correctness report JSON (requires --mode correctness). */
+  report?: boolean;
   fix?: boolean;
   dryRun?: boolean;
   prMode?: boolean;
@@ -41,6 +49,9 @@ export interface GuardCliOptions {
   signal?: AbortSignal;
   /** Injected environment for deterministic tests. */
   env?: NodeJS.ProcessEnv;
+  /** Injected provider adapter/process runner for deterministic tests. */
+  adapter?: ProviderAdapter;
+  runner?: ProcessRunner;
 }
 
 /**
@@ -48,8 +59,30 @@ export interface GuardCliOptions {
  * Exit codes: 0 = pass, 1 = fail (violations), 2 = tool error.
  */
 export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {
-  const { root, fix = false, dryRun = false, prMode = false, base, diffOnly = false, noScanners = false, scannersOnly = false } = options;
+  const {
+    root,
+    fix = false,
+    dryRun = false,
+    prMode = false,
+    base,
+    diffOnly = false,
+    noScanners = false,
+    scannersOnly = false,
+    mode,
+    staged = false,
+    report = false,
+  } = options;
   const absoluteRoot = path.resolve(root);
+  if (mode !== undefined && mode !== 'rules' && mode !== 'correctness') {
+    throw new Error(`Unsupported --mode "${mode}". Supported: rules, correctness.`);
+  }
+  const correctnessMode = mode === 'correctness';
+  if (report && !correctnessMode) {
+    throw new Error('--report requires --mode correctness.');
+  }
+  if (staged && (base !== undefined || prMode)) {
+    throw new Error('Incompatible flags: --staged conflicts with --base/--pr-mode.');
+  }
 
   const reviewOverrides: ReviewOverrides = {
     profile: options.profile,
@@ -64,7 +97,7 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     maxParallel: options.maxParallel,
     exclude: options.exclude,
   };
-  const reviewMode = isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
+  const reviewMode = correctnessMode || isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
   if (reviewMode && (fix || dryRun)) {
     throw new Error(
       '--fix/--dry-run are not supported with the review profile or privacy mode: new modes are read-only and never modify files.',
@@ -110,6 +143,10 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     diffOnly,
     noScanners,
     scannersOnly,
+    ...(mode ? { mode: mode as 'rules' | 'correctness' } : {}),
+    ...(staged ? { staged: true } : {}),
+    ...(options.adapter ? { adapter: options.adapter } : {}),
+    ...(options.runner ? { runner: options.runner } : {}),
     ...reviewOverrides,
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.env ? { env: options.env } : {}),
@@ -128,14 +165,65 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     }
   }
 
-  const exitCode = result.response.status === 'fail' ? 1 : 0;
+  const exitCode = result.report
+    ? exitCodeForVerdict(result.report.verdict)
+    : result.response.status === 'fail' ? 1 : 0;
   return { result, exitCode };
+}
+
+/** Format the versioned correctness report for terminal output. */
+export function formatReviewReportText(report: ReviewReportV1): string {
+  const lines: string[] = [];
+  lines.push('');
+  lines.push('  Skannr Guard — Correctness Review');
+  lines.push('  ' + '─'.repeat(50));
+  lines.push('');
+  lines.push(`  Verdict: ${report.verdict.toUpperCase()}`);
+  lines.push(`  ${report.verdictReason}`);
+  lines.push(`  Kind: ${report.kind} | Snapshot: ${report.manifestDigest}`);
+  lines.push(`  Base tree: ${report.base.treeSha}${report.base.sha ? ` (${report.base.sha})` : ''}`);
+  lines.push(`  Head tree: ${report.head.treeSha}${report.head.sha ? ` (${report.head.sha})` : ''}`);
+  lines.push(`  Completeness: ${report.completeness} — ${report.completenessReason}`);
+  lines.push(`  Model: ${report.model.status}${report.model.error ? ` (${report.model.error})` : ''}`);
+  lines.push(`  Duration: ${report.durationMs}ms | Requests: ${report.requests} | Token source: ${report.usage.source}`);
+  lines.push(`  Verification: evidence=${report.verification.evidence}; semantic=${report.verification.semantic}`);
+  lines.push(`  ${report.verification.note}`);
+  if (report.review) {
+    lines.push(`  Profile: ${report.review.profile} | Privacy: ${report.review.privacy} | Provider: ${report.review.provider} (${report.review.transport})`);
+  }
+  lines.push(`  Scanners: ${report.scannerResults.report.ran.length > 0 ? report.scannerResults.report.ran.join(', ') : 'none'}; ${report.scannerResults.findings.length} finding(s)`);
+  lines.push(`  Hunk dispositions: ${report.hunkDispositions.filter((h) => h.status === 'reviewed').length} reviewed, ` +
+    `${report.hunkDispositions.filter((h) => h.status === 'excluded').length} excluded, ` +
+    `${report.hunkDispositions.filter((h) => h.status === 'incomplete').length} incomplete`);
+  lines.push('');
+
+  if (report.findings.length > 0) {
+    lines.push('  Correctness findings (evidence-validated, not semantically confirmed):');
+    for (const f of report.findings) {
+      lines.push(`    ${f.severity.toUpperCase()} ${f.snapshot.path}:${f.snapshot.lineStart}-${f.snapshot.lineEnd} [${f.category}] ${f.id}`);
+      lines.push(`      ${f.title}`);
+      lines.push(`      Trigger: ${f.trigger}`);
+      lines.push(`      Expected: ${f.expected}`);
+      lines.push(`      Actual: ${f.actual}`);
+      lines.push(`      Impact: ${f.impact}`);
+      lines.push('');
+    }
+  }
+  if (report.rejectedCandidates.length > 0) {
+    lines.push('  Rejected candidates:');
+    for (const r of report.rejectedCandidates) {
+      lines.push(`    #${r.index} ${r.stage}/${r.code}: ${r.reason}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
 }
 
 /**
  * Format the guard result for terminal output.
  */
 export function formatGuardText(result: GuardResult): string {
+  if (result.report) return formatReviewReportText(result.report);
   const lines: string[] = [];
   const { response } = result;
 
@@ -222,6 +310,7 @@ export function formatGuardText(result: GuardResult): string {
  * Format the guard result as JSON.
  */
 export function formatGuardJson(result: GuardResult): string {
+  if (result.report) return JSON.stringify(result.report, null, 2);
   return JSON.stringify({
     status: result.response.status,
     summary: result.response.summary,
@@ -246,4 +335,4 @@ export {
   isReviewModeRequested,
   DEFAULT_REVIEW_BUDGETS,
 } from './review-config';
-export type { GuardResult, Violation, ReviewMetadata } from './types';
+export type { GuardResult, Violation, ReviewMetadata, ReviewReportV1 } from './types';

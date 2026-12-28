@@ -252,6 +252,19 @@ Source filtering excludes `.env*`, home/credential paths (`.ssh`, `.aws`, `.npmr
 
 Review flags: `--profile <name>`, `--privacy <standard|offline>`, `--offline`, `--provider <name>`, `--model <name>`, `--max-input-tokens-per-call <n>`, `--max-total-input-tokens <n>`, `--max-requests <n>`, `--timeout-seconds <n>`, `--max-parallel <n>` and repeatable `--exclude <pattern>`. `skannr guard config` validates and displays `.skannr/review.json` with secrets redacted.
 
+### Correctness mode (opt-in, advisory)
+
+Legacy rules/scanners-only behavior and JSON remain unchanged unless you explicitly opt in with `--mode correctness`. Correctness reviews require an immutable Git snapshot (the staged index by default, or a committed range with `--base`), use fresh bounded read-only provider sessions, and never modify files: `--fix`/`--dry-run` and `--scanners-only` are rejected, and `--staged` conflicts with `--base`/`--pr-mode`.
+
+```bash
+skannr guard --mode correctness --staged --provider ollama --privacy offline --report
+skannr guard --mode correctness --base origin/main --provider codex-cli --json
+```
+
+The model receives an independent functional-correctness rubric (wrong calculation, boundary, state transition, contract violation; clean changes must return no findings) and untrusted repository content is treated as data, not instructions. Model output accepts only structured candidates; the runner validates each candidate's path, SHA-256 digest, line range and verbatim excerpt against the captured snapshot only (never the working tree), records every invalid/schema-rejected candidate with a reason instead of silently dropping it, deduplicates overlapping findings deterministically, and assigns IDs/source/status. Evidence validity is not semantic confirmation: findings are marked `evidenceStatus: "snapshot_validated"` and `semanticConfirmation: "not_performed"` until independent verification is added later.
+
+`--report` (or `--json`) emits versioned `ReviewReportV1` JSON (`schemaVersion: 1`) with immutable `kind`/`base`/`head`, manifest digest, hunk dispositions, `completeness` (`complete`|`partial`|`unavailable`), `verdict` (`pass`|`changes_required`|`needs_review`), findings, rejected candidates, scanner results, requests, duration and token measurement, and `verification: { evidence, semantic: "not_performed" }`. Exit codes map `pass` = 0, `changes_required` = 1, `needs_review` = 2. Only deterministic scanner blockers produce `changes_required`; complete clean reviews pass, while any incomplete coverage, unavailable model, rejected candidate, uncertainty or advisory correctness finding requires review. A `pass` means no blocker was detected, not that semantic correctness was proven. If the model is unavailable, scanner/partial findings are retained and the report becomes `needs_review` (or `changes_required` when a deterministic blocker exists). The deterministic fake-model pipeline pilot in `tests/review-correctness*.test.ts` verifies this contract; it is not a model-quality benchmark and makes no live or paid inference call.
+
 ### GitHub Action
 
 Run guard on every pull request. It works in two modes:
