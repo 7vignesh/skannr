@@ -30,6 +30,9 @@ import type {
 import { runScanners } from '../src/guard/scanners';
 import type { ScannerAdapter } from '../src/guard/scanners/types';
 import * as scannerModule from '../src/guard/scanners';
+import { captureStagedSnapshot } from '../src/guard/review/snapshot';
+import { buildReviewInventory } from '../src/guard/review/inventory';
+import type { Violation } from '../src/guard/types';
 
 const GOOD = JSON.stringify({ violations: [], status: 'pass', summary: 'All good.' });
 
@@ -518,8 +521,120 @@ describe('runGuardReview review profile', () => {
     expect(result.review!.usage.requests).toBe(3);
   });
 
-  it('passes offline mode to scanners so network-dependent scanners are skipped', async () => {
+  it('enforces maxInputTokensPerCall using full snapshot diffs, not legacy 100-line prompts', async () => {
+    const body = (offset: number) =>
+      Array.from({ length: 130 }, (_, i) => `  const v${i} = ${i + offset};`).join('\n');
+    const base = `function huge() {\n${body(0)}\n}\n`;
+    const staged = `function huge() {\n${body(1000)}\n}\n`;
+    const repo = track(makeRepo({ 'src/huge.js': base }, { 'src/huge.js': staged }));
+    const rules = loadRules(repo);
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot, { maxDiffLines: 300 });
+    const systemPrompt = buildSystemPrompt(rules);
+    const fullEstimate = estimateCallInputTokens(
+      systemPrompt,
+      buildUserPrompt(inventory.units, { fullDiff: true }),
+    );
+    const truncatedEstimate = estimateCallInputTokens(
+      systemPrompt,
+      buildUserPrompt(inventory.units),
+    );
+    expect(fullEstimate).toBeGreaterThan(truncatedEstimate);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxInputTokensPerCall: truncatedEstimate + 10 },
+    });
+    const fake = createFakeAdapter();
+    const err = await runGuardReview({
+      root: repo,
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+      maxUnitDiffLines: 300,
+    }).then(() => null, (e: Error) => e);
+    expect(err).toBeInstanceOf(ReviewBudgetError);
+    expect((err as ReviewBudgetError).limit).toBe('maxInputTokensPerCall');
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('reports snapshot diff coverage alongside review profile metadata and exclusions', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.js': FN_BASE },
+      {
+        'src/a.js': FN_BASE.replace('1', '3'),
+        '.env': 'TOP_SECRET=ENV_SECRET_MARKER\n',
+      },
+    ));
+    writeReviewConfig(repo, {
+      profile: 'standard',
+      privacy: 'offline',
+      provider: 'ollama',
+      model: 'local-test',
+    });
+    const fake = createFakeAdapter();
+    const result = await runGuardReview({
+      root: repo,
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].userPrompt).not.toContain('ENV_SECRET_MARKER');
+    expect(fake.calls[0].userPrompt).toContain('return 3;');
+    expect(result.review).toBeDefined();
+    expect(result.coverage).toBeDefined();
+    expect(result.coverage!.complete).toBe(true);
+    expect(result.coverage!.counts.reviewedHunks).toBe(1);
+    expect(result.coverage!.counts.excludedHunks).toBe(1);
+    expect(result.coverage!.excluded).toEqual([
+      expect.objectContaining({ file: '.env', reason: 'environment-file' }),
+    ]);
+    expect(result.review!.excluded?.some((e) => e.file === '.env' && /\.env/.test(e.reason))).toBe(true);
+    const json = JSON.parse(formatGuardJson(result));
+    expect(json.review.provider).toBe('ollama');
+    expect(json.coverage.complete).toBe(true);
+    const text = formatGuardText(result);
+    expect(text).toContain('Profile: standard');
+    expect(text).toContain('Coverage: 1/2 hunk(s) reviewed');
+  });
+
+  it('returns review metadata and incomplete coverage when a blocking scanner finding survives an LLM failure', async () => {
     const repo = track(makeRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_BASE.replace('1', '2') }));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const secret: Violation = {
+      rule_id: 'gitleaks:test',
+      file: 'src/a.js',
+      symbol: '',
+      line_start: 2,
+      line_end: 2,
+      severity: 'critical',
+      confidence: 0.9,
+      fixable: false,
+      message: 'secret',
+      source: 'gitleaks',
+    };
+    const spy = jest.spyOn(scannerModule, 'runScanners').mockReturnValue({
+      violations: [secret],
+      report: { ran: ['gitleaks'], skipped: [] },
+    });
+    const fake = createFakeAdapter({
+      call: async () => {
+        throw new Error('provider down');
+      },
+    });
+    try {
+      const result = await runGuardReview({ root: repo, adapter: fake.adapter, env: {} });
+      expect(result.response.status).toBe('fail');
+      expect(result.review?.provider).toBe('ollama');
+      expect(result.coverage?.complete).toBe(false);
+      expect(result.coverage?.incomplete.some((i) => i.reason.includes('did not complete'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('passes offline mode to scanners so network-dependent scanners are skipped', async () => {    const repo = track(makeRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_BASE.replace('1', '2') }));
     writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
     const fake = createFakeAdapter();
     const spy = jest.spyOn(scannerModule, 'runScanners').mockReturnValue({

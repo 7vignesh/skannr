@@ -3,7 +3,7 @@
  */
 
 import * as path from 'path';
-import { discoverModules, readFileContent, scanFiles, scanTypeScriptFiles } from './scanner';
+import { discoverModules, discoverSourceRoot, readFileContent, scanFiles } from './scanner';
 import { rankFiles } from './ranker';
 import { rankFilesEnhanced } from './ranker-enhanced';
 import { buildSkeletonForFile } from './skeletonizer';
@@ -19,7 +19,7 @@ import {
   FileAnalysis,
   type SymbolLineRange,
 } from './types';
-import { getCacheManager, type CacheConfig } from './cache';
+import { CacheManager, getCacheManager, type CacheConfig } from './cache';
 import { detectRepoLanguages, getAdapter, initializeAdapters } from './languages/registry';
 
 export async function analyzeProject(
@@ -52,14 +52,21 @@ export async function analyzeProject(
   // Tree-sitter grammars load asynchronously. Wait for them so Python/Go/Rust/Java
   // files are parsed deterministically instead of racing the raw-excerpt fallback.
   await initializeAdapters();
+  const explicitModuleKeys =
+    moduleKeys && moduleKeys.length > 0 ? moduleKeys : undefined;
+  const sourceRoot = explicitModuleKeys ? undefined : discoverSourceRoot(absoluteRoot);
   const effectiveModuleKeys =
-    moduleKeys && moduleKeys.length > 0 ? moduleKeys : discoverModules(absoluteRoot);
+    explicitModuleKeys ?? (sourceRoot ? [sourceRoot] : discoverModules(absoluteRoot));
   const effectiveExtensions = resolveExtensions(absoluteRoot, lang, extensions);
 
+  // With no explicit module selection, scan the whole source root (for example
+  // `src/`) rather than only its sub-directories, so files sitting directly in
+  // `src/` are included (#40). Explicit --modules still narrows the scan.
+  const scanModuleKeys = explicitModuleKeys ?? (sourceRoot ? [sourceRoot] : undefined);
   const allFiles = scanFiles(absoluteRoot, {
     extensions: effectiveExtensions,
     exclude,
-    moduleKeys: effectiveModuleKeys,
+    moduleKeys: scanModuleKeys,
     moduleDefinitions,
   });
 
@@ -72,12 +79,10 @@ export async function analyzeProject(
     };
   }
 
-  const cacheManager = cacheConfig ? getCacheManager() : getCacheManager();
-  if (cacheConfig) {
-    // cache manager behavior intentionally unchanged
-  }
+  const cacheManager = cacheConfig ? new CacheManager(cacheConfig) : getCacheManager();
+  const useCache = !skipCache && cacheConfig?.enabled !== false;
 
-  if (!skipCache) {
+  if (useCache) {
     const cachedResult = cacheManager.get(
       absoluteRoot,
       question,
@@ -147,7 +152,7 @@ export async function analyzeProject(
     files: fileAnalyses,
   };
 
-  if (!skipCache) {
+  if (useCache) {
     cacheManager.set(
       absoluteRoot,
       question,
@@ -196,7 +201,7 @@ function resolveExtensions(
 export { rankFiles } from './ranker';
 export { rankFilesEnhanced } from './ranker-enhanced';
 export { buildSkeletonForFile } from './skeletonizer';
-export { scanTypeScriptFiles, scanFiles, discoverModules } from './scanner';
+export { scanTypeScriptFiles, scanFiles, discoverModules, discoverSourceRoot } from './scanner';
 export { countTokens } from './tokenizer';
 export {
   buildSkeletonWithMapping,

@@ -25,7 +25,7 @@ import {
   withCliMetrics,
 } from './formatter';
 import { loadConfig } from './config';
-import { discoverModules, scanFiles } from './scanner';
+import { discoverModules, discoverSourceRoot, scanFiles } from './scanner';
 import { detectRepoLanguages } from './languages/registry';
 import {
   askTelemetryConsent,
@@ -122,11 +122,18 @@ function runReport(root: string, lang: Lang): void {
   const config = loadConfig(absoluteRoot);
   const moduleKeys =
     config.modules ? Object.keys(config.modules) : discoverModules(absoluteRoot);
+  const sourceRoot =
+    !config.modules && discoverSourceRoot(absoluteRoot);
+  const scanModuleKeys = config.modules
+    ? Object.keys(config.modules)
+    : sourceRoot
+      ? [sourceRoot]
+      : undefined;
   const extensions = resolveExtensionsForLanguage(lang) ?? config.extensions;
   const files = scanFiles(absoluteRoot, {
     extensions,
     exclude: config.exclude,
-    moduleKeys,
+    moduleKeys: scanModuleKeys,
     moduleDefinitions: config.modules,
   });
   const languages = detectRepoLanguages(absoluteRoot);
@@ -294,7 +301,7 @@ program.action(async (
         ? moduleKeysFromCli
         : config.modules
           ? Object.keys(config.modules)
-          : discoverModules(absoluteRoot);
+          : undefined;
 
     const limitProvided = opts.limit !== undefined;
     const limit = limitProvided ? opts.limit! : (config.defaultLimit ?? 10);
