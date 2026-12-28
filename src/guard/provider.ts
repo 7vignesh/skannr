@@ -49,6 +49,11 @@ export interface LlmReviewOptions {
     userPrompt: string;
   }) => void | Promise<void>;
   onUsage?: (usage: ProviderUsage) => void;
+  /**
+   * Include every line of each unit's diff. New snapshot-backed reviews split
+   * oversized hunks themselves and pass this so nothing is silently truncated.
+   */
+  fullDiff?: boolean;
 }
 
 export interface LlmReviewCallRecord {
@@ -96,19 +101,25 @@ export function buildSystemPrompt(rules: GuardRule[]): string {
 
 /**
  * Build the user prompt with symbol diff units.
+ * Exported for deterministic prompt-scope regression tests.
  */
-export function buildUserPrompt(units: SymbolDiffUnit[]): string {
+export function buildUserPrompt(units: SymbolDiffUnit[], options: LlmReviewOptions = {}): string {
   const parts: string[] = ['Review these symbol-level changes:\n'];
 
   for (const unit of units) {
-    parts.push(`--- ${unit.file} :: ${unit.symbol} (${unit.changeType}) ---`);
+    const partLabel = unit.parts && unit.parts > 1 ? ` [part ${unit.part ?? 1}/${unit.parts}]` : '';
+    parts.push(`--- ${unit.file} :: ${unit.symbol} (${unit.changeType})${partLabel} ---`);
+    if (unit.oldPath && unit.oldPath !== unit.file) parts.push(`Old path: ${unit.oldPath}`);
     if (unit.oldSignature) parts.push(`Old: ${unit.oldSignature}`);
     if (unit.newSignature) parts.push(`New: ${unit.newSignature}`);
     if (unit.callers.length > 0) parts.push(`Callers: ${unit.callers.join(', ')}`);
     if (unit.callees.length > 0) parts.push(`Callees: ${unit.callees.join(', ')}`);
     parts.push('');
-    // Include a trimmed diff (first 100 lines to avoid token explosion)
-    const diffLines = unit.diffText.split('\n').slice(0, 100);
+    // Legacy callers keep the historical first-100-line trim. New snapshot
+    // reviews pass fullDiff and receive every line of the (already split) unit.
+    const diffLines = options.fullDiff
+      ? unit.diffText.split('\n')
+      : unit.diffText.split('\n').slice(0, 100);
     parts.push(diffLines.join('\n'));
     parts.push('');
   }
@@ -217,7 +228,7 @@ export async function runLlmReviewWithDetails(
   const systemPrompt = options.sanitizePrompt
     ? options.sanitizePrompt(rawSystemPrompt, 'system')
     : rawSystemPrompt;
-  const userPromptBase = buildUserPrompt(units);
+  const userPromptBase = buildUserPrompt(units, options);
 
   let lastError: string | null = null;
   const calls: LlmReviewCallRecord[] = [];

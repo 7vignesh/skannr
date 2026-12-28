@@ -47,7 +47,7 @@ export class CacheManager {
   constructor(config: Partial<CacheConfig> = {}) {
     this.config = { ...DEFAULT_CACHE_CONFIG, ...config };
 
-    if (this.config.onDisk && !fs.existsSync(this.config.cacheDir)) {
+    if (this.config.enabled && this.config.onDisk && !fs.existsSync(this.config.cacheDir)) {
       fs.mkdirSync(this.config.cacheDir, { recursive: true });
     }
   }

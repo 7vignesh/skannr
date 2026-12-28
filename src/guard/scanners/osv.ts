@@ -75,7 +75,9 @@ export const osvAdapter: ScannerAdapter = {
       const after = scanContent(now, name, path.join(tmpDir, `osv-${i}-after`), ctx, exec);
       if ('error' in after) return { skipped: after.error };
 
-      const baseContent = gitShow(ctx, exec, `${ctx.baseRev}:${file}`);
+      const baseContent = ctx.readBase
+        ? ctx.readBase(file)
+        : gitShow(ctx, exec, `${ctx.baseRev}:${file}`);
       const before = new Set<string>();
       if (baseContent !== null) {
         const b = scanContent(baseContent, name, path.join(tmpDir, `osv-${i}-before`), ctx, exec);

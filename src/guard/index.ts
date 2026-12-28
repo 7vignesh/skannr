@@ -115,6 +115,20 @@ export function formatGuardText(result: GuardResult): string {
     lines.push(`  Scanners run: ${ran.length > 0 ? ran.join(', ') : 'none'}`);
     for (const s of skipped) lines.push(`  Scanner skipped: ${s.name} (${s.reason})`);
   }
+  if (result.coverage) {
+    const { counts, excluded, incomplete, complete } = result.coverage;
+    lines.push(
+      `  Coverage: ${counts.reviewedHunks}/${counts.totalHunks} hunk(s) reviewed, ` +
+      `${counts.excludedHunks} excluded, ${counts.incompleteHunks} incomplete (${complete ? 'complete' : 'incomplete'})`,
+    );
+    for (const e of excluded) {
+      lines.push(`  Excluded: ${e.file} (${e.reason})`);
+    }
+    for (const i of incomplete) {
+      const where = i.file ?? i.unitId ?? 'unknown';
+      lines.push(`  Incomplete: ${where}${i.symbol ? ` :: ${i.symbol}` : ''} (${i.reason})`);
+    }
+  }
   lines.push('');
 
   if (response.violations.length > 0) {
@@ -157,6 +171,7 @@ export function formatGuardJson(result: GuardResult): string {
     rulesUsed: result.rulesUsed.length,
     durationMs: result.durationMs,
     ...(result.scanners ? { scanners: result.scanners } : {}),
+    ...(result.coverage ? { coverage: result.coverage } : {}),
   }, null, 2);
 }
 
