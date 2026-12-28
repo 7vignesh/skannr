@@ -38,6 +38,7 @@ function initRepo(prefix: string): string {
   git(root, ['config', 'user.email', 't@t.local']);
   git(root, ['config', 'user.name', 't']);
   git(root, ['config', 'commit.gpgsign', 'false']);
+  git(root, ['config', 'core.autocrlf', 'false']);
   return root;
 }
 

@@ -44,7 +44,7 @@ function enrichUnits(
         normalizedKey.endsWith('/' + fileBase)
       ) {
         for (const importer of importers) {
-          callers.push(importer);
+          callers.push(importer.split(path.sep).join('/'));
         }
       }
     }
