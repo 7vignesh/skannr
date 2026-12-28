@@ -322,8 +322,14 @@ describe('the installed hook, run by git', () => {
 
   afterAll(async () => {
     // Let any refresh still running finish before the directory is deleted;
-    // on Windows an open handle makes rmdir fail with EBUSY.
+    // on Windows an open handle makes rmdir fail with EBUSY. If a background
+    // hook process still holds the temp dir after retries, leave it to the
+    // runner's temp cleanup instead of failing the suite.
     await settle(3_000);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 80, retryDelay: 250 });
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 80, retryDelay: 250 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EBUSY') throw err;
+    }
   }, 60_000);
 });

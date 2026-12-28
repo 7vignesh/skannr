@@ -76,7 +76,7 @@ function extractChangedLines(diff: string): Set<number> {
 }
 
 /** A symbol's estimated line span in the new file: it runs until the next symbol starts. */
-function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
+export function symbolSpans(allSymbols: CodeSymbol[]): Array<{ sym: CodeSymbol; start: number; end: number }> {
   // Synthetic `export` markers all sit at line 1 and carry no real range.
   const real = allSymbols.filter((s) => s.kind !== 'export').sort((a, b) => a.line - b.line);
   return real.map((sym, i) => ({
@@ -161,7 +161,7 @@ export function scopeDiffToRange(diff: string, start: number, end: number, lastL
 }
 
 /** The part of a file's diff that belongs to one symbol (whole diff if the symbol cannot be located). */
-function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
+export function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, content: string): string {
   const range = symbolRangeByName(symbols, name);
   if (!range) return diff;
   const lastLine = content.replace(/\r?\n$/, '').split('\n').length;
@@ -172,7 +172,7 @@ function scopeToSymbol(diff: string, symbols: CodeSymbol[], name: string, conten
  * Determine which symbols in a file were affected by the staged changes.
  * Matches symbols whose line range overlaps any changed line.
  */
-function findAffectedSymbols(
+export function findAffectedSymbols(
   symbols: Symbol[],
   changedLines: Set<number>,
   allSymbols: Symbol[],

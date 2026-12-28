@@ -5,10 +5,16 @@
 
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
-import { enrichWithCallContext } from './call-context';
+import { enrichWithCallContext, enrichWithCallContextFromSnapshot } from './call-context';
 import { runLlmReview } from './provider';
-import { verifyViolations } from './evidence-verifier';
+import { verifyViolations, verifyViolationsFromSnapshot } from './evidence-verifier';
 import { runScanners } from './scanners';
+import {
+  captureStagedSnapshot,
+  captureRangeSnapshot,
+  type ReviewSnapshot,
+} from './review/snapshot';
+import { buildSymbolDiffsFromSnapshot } from './review/snapshot-diff';
 import type { GuardResult, ReviewResponse, SymbolDiffUnit, Violation } from './types';
 
 /** Maximum symbols to include in a single LLM call. */
@@ -46,6 +52,23 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     throw new Error('--scanners-only and --no-scanners together: nothing would run.');
   }
 
+  // Capture the snapshot once, before rules, scanners, context or evidence read anything.
+  let snapshot: ReviewSnapshot | undefined;
+  if (baseRef) {
+    try {
+      snapshot = captureRangeSnapshot(root, baseRef);
+    } catch (err) {
+      // Preserve the legacy path for explicit diff strings whose base ref is not local.
+      if (!diffContent) throw err;
+    }
+  } else if (!diffContent) {
+    try {
+      snapshot = captureStagedSnapshot(root);
+    } catch {
+      snapshot = undefined;
+    }
+  }
+
   // 1. Load rules
   const rules = loadRules(root);
 
@@ -57,7 +80,24 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
   //     skip the evidence check below because they have no quoted evidence.
   const scan = noScanners
     ? undefined
-    : runScanners({ root, mode: diffContent ? 'range' : 'staged', diffText: diffContent, baseRef });
+    : runScanners({
+        root,
+        mode: snapshot ? snapshot.mode : diffContent ? 'range' : 'staged',
+        diffText: snapshot ? snapshot.diffText : diffContent,
+        baseRef,
+        ...(snapshot
+          ? {
+              snapshot: {
+                diffText: snapshot.diffText,
+                baseRev: snapshot.mode === 'range'
+                  ? snapshot.identity.mergeBaseSha
+                  : snapshot.identity.headSha || undefined,
+                readChanged: (file: string) => snapshot!.readFile(file, 'new'),
+                readBase: (file: string) => snapshot!.readFile(file, 'old'),
+              },
+            }
+          : {}),
+      });
   const scannerViolations = scan?.violations ?? [];
 
   if (scannersOnly) {
@@ -79,9 +119,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     };
   }
 
-  // 3. Build symbol-level diffs
+  // 3. Build symbol-level diffs from the captured snapshot (or the legacy path)
   let units: SymbolDiffUnit[];
-  if (diffContent) {
+  if (snapshot) {
+    units = buildSymbolDiffsFromSnapshot(snapshot);
+  } else if (diffContent) {
     units = buildSymbolDiffsFromDiff(root, diffContent);
   } else {
     units = buildSymbolDiffs(root);
@@ -106,7 +148,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
 
   // 4. Enrich with call context (unless --diff-only)
   if (!diffOnly) {
-    units = enrichWithCallContext(units, root);
+    units = snapshot
+      ? enrichWithCallContextFromSnapshot(units, snapshot)
+      : enrichWithCallContext(units, root);
   }
 
   // 5. Batch and review
@@ -147,8 +191,10 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
 
   // 6. Verify each finding's quoted evidence against the file. Drop any whose
   //    quote is not in the code (hallucinated line, invented snippet).
-  const verified = verifyViolations(root, allViolations)
-    .map((v): Violation => ({ ...v, source: 'llm' }));
+  const verified = (snapshot
+    ? verifyViolationsFromSnapshot(snapshot, allViolations)
+    : verifyViolations(root, allViolations)
+  ).map((v): Violation => ({ ...v, source: 'llm' }));
 
   // 7. Merge scanner findings and determine status.
   const all = [...verified, ...scannerViolations];
