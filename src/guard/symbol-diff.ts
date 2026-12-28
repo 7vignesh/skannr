@@ -6,7 +6,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { getAdapter } from '../languages/registry';
 import { readFileContent } from '../scanner';
 import type { Symbol, CodeSymbol } from '../languages/LanguageAdapter';
@@ -15,11 +15,12 @@ import type { SymbolDiffUnit } from './types';
 /** Get the list of staged files (paths relative to root). */
 export function getStagedFiles(root: string): string[] {
   try {
-    const output = execSync('git diff --cached --name-only --diff-filter=ACMR', {
-      cwd: root,
-      encoding: 'utf-8',
-    });
-    return output.trim().split('\n').filter(Boolean);
+    const output = execFileSync(
+      'git',
+      ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'],
+      { cwd: root, encoding: 'utf-8', windowsHide: true },
+    );
+    return output.trim().split(/\r?\n/).filter(Boolean);
   } catch {
     return [];
   }
@@ -28,10 +29,11 @@ export function getStagedFiles(root: string): string[] {
 /** Get the diff text for a specific staged file. */
 function getStagedDiff(root: string, file: string): string {
   try {
-    return execSync(`git diff --cached -- "${file}"`, {
+    return execFileSync('git', ['diff', '--cached', '--', file], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return '';
@@ -41,10 +43,11 @@ function getStagedDiff(root: string, file: string): string {
 /** Get the old (HEAD) version of a file, or null if newly added. */
 function getHeadContent(root: string, file: string): string | null {
   try {
-    return execSync(`git show HEAD:"${file}"`, {
+    return execFileSync('git', ['show', `HEAD:${file}`], {
       cwd: root,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch {
     return null;

@@ -363,9 +363,11 @@ Guard auto-detects in this order (no config needed):
 5. Gemini API (set `GEMINI_API_KEY`)
 6. OpenAI API (set `OPENAI_API_KEY`)
 
-Override with `SKANNR_GUARD_PROVIDER` env var or `.skannr/guard.json`.
+Override with `SKANNR_GUARD_PROVIDER` env var or `.skannr/guard.json`. `codex-cli` is supported only when selected explicitly (`SKANNR_GUARD_PROVIDER=codex-cli`); it is not part of auto-detection.
 
-A CLI provider has to answer with the review JSON. Guard runs `kiro-cli` with `--trust-tools=` (no tools) so it reviews the prompt instead of trying to explore the workspace; checked against kiro-cli 3.9.0. `claude` and `gemini` are used as-is and have not been tested in this repository. If a provider replies with something else, the error names it and suggests setting `SKANNR_GUARD_PROVIDER`.
+A CLI provider has to answer with the review JSON. Guard runs `kiro-cli` with `--trust-tools=` (no tools) so it reviews the prompt instead of trying to explore the workspace; checked against kiro-cli 3.9.0. `codex-cli` is invoked as `codex exec --json --sandbox read-only --skip-git-repo-check -` with the prompt on stdin and requires Codex CLI >= 0.1.0. `claude` and `gemini` are used as-is and have not been tested in this repository. If a provider replies with something else, the error names it and suggests setting `SKANNR_GUARD_PROVIDER`.
+
+CLI providers are spawned directly without a shell, with the prompt on stdin (or as a single argv for Gemini CLI), so paths with spaces and Unicode work on native Windows as well as POSIX. Provider errors redact credentials and prompts. A missing CLI, unsupported version, missing capability, authentication failure, timeout or cancellation is reported with a specific error code; guard never substitutes a different provider or falls back to a cloud API.
 
 ## Config File (optional)
 

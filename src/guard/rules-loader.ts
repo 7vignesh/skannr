@@ -127,9 +127,10 @@ export function loadGuardConfig(root: string): GuardConfig {
  * Priority: existing CLI tools (free, already authenticated) > API keys.
  */
 function autoDetectProvider(apiKey?: string): string {
-  const { execSync } = require('child_process');
+  const { spawnSync } = require('child_process') as typeof import('child_process');
 
-  // Check for CLI tools first (no API key needed)
+  // Check for CLI tools first (no API key needed). Run directly (no shell) so
+  // this probe works on native Windows too (#47).
   const cliChecks: Array<[string, string]> = [
     ['claude', 'claude-cli'],
     ['gemini', 'gemini-cli'],
@@ -138,8 +139,8 @@ function autoDetectProvider(apiKey?: string): string {
 
   for (const [cmd, provider] of cliChecks) {
     try {
-      execSync(`${cmd} --version`, { stdio: 'ignore', timeout: 3000 });
-      return provider;
+      const r = spawnSync(cmd, ['--version'], { stdio: 'ignore', timeout: 3000, windowsHide: true });
+      if (!r.error && r.status === 0) return provider;
     } catch {
       // Not available, try next
     }
@@ -147,8 +148,8 @@ function autoDetectProvider(apiKey?: string): string {
 
   // Check for Ollama (local, no key needed)
   try {
-    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });
-    return 'ollama';
+    const r = spawnSync('ollama', ['--version'], { stdio: 'ignore', timeout: 3000, windowsHide: true });
+    if (!r.error && r.status === 0) return 'ollama';
   } catch {
     // Not available
   }
@@ -170,6 +171,7 @@ function getDefaultModel(provider: string): string {
     case 'gemini': return 'gemini-2.0-flash-exp';
     case 'openai': return 'gpt-4o';
     case 'ollama': return 'llama3';
+    case 'codex-cli': return '';
     default: return ''; // CLI providers don't need a model specified
   }
 }
