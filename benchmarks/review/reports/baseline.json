@@ -1,0 +1,577 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-28T20:54:51.777Z",
+  "baseline": {
+    "commit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "packageVersion": "0.3.1",
+    "license": "MIT"
+  },
+  "corpus": {
+    "caseCount": 11,
+    "defectCaseCount": 7,
+    "cleanCaseCount": 4,
+    "defectCount": 11,
+    "severeDefectCount": 6,
+    "severeDefinition": "high+critical",
+    "splits": {
+      "development": {
+        "cases": 2,
+        "defectCases": 1,
+        "cleanCases": 1,
+        "defects": 4,
+        "severeDefects": 2
+      },
+      "calibration": {
+        "cases": 4,
+        "defectCases": 3,
+        "cleanCases": 1,
+        "defects": 3,
+        "severeDefects": 2
+      },
+      "holdout": {
+        "cases": 5,
+        "defectCases": 3,
+        "cleanCases": 2,
+        "defects": 4,
+        "severeDefects": 2
+      }
+    }
+  },
+  "authorization": {
+    "liveModelRunsAuthorized": false,
+    "liveModelRunsPerformed": false,
+    "paidInferencePerformed": false,
+    "notes": [
+      "This report only includes raw records supplied to the scorer.",
+      "The legacy Guard scanners-only reviewer performs deterministic scanners with no model or paid API call.",
+      "Live model or frontier comparisons require explicit authorization and separately recorded raw records."
+    ]
+  },
+  "scope": {
+    "includedReviewerKinds": [
+      "legacy-guard-scanners-only"
+    ],
+    "semanticGuardReviewIncluded": false,
+    "note": "This report contains no external-model reviewer. It is only a deterministic/scanners-only baseline, not the semantic Guard LLM review baseline, which has not been run and remains pending explicit authorization and separately recorded raw records."
+  },
+  "reviewers": [
+    {
+      "reviewer": {
+        "id": "legacy-guard-scanners-only",
+        "name": "skannr Guard (legacy scanners-only)",
+        "kind": "legacy-guard-scanners-only",
+        "toolVersion": "0.3.1",
+        "model": null,
+        "modelVersion": null,
+        "effort": "deterministic-scanners-only",
+        "allowances": {
+          "maxRequests": 0,
+          "maxTokens": null,
+          "timeoutMs": 360000,
+          "notes": [
+            "Deterministic scanners-only path: no provider configuration, no model request and no paid API call.",
+            "Scanner availability is recorded in rawOutput.scanners; unavailable scanners are reported as skipped."
+          ]
+        },
+        "promptAccess": [
+          "case requirements recorded in the snapshot (not consumed by the scanners-only pipeline)",
+          "materialized base snapshot with candidate.patch applied as a base..candidate git history"
+        ],
+        "toolAccess": [
+          "git diff/show for changed files",
+          "gitleaks if installed (otherwise reported as skipped)",
+          "semgrep if installed (otherwise reported as skipped)",
+          "osv-scanner if installed (otherwise reported as skipped)"
+        ]
+      },
+      "coverage": {
+        "totalCases": 11,
+        "completedCases": 11,
+        "failedCases": 0,
+        "incompleteCases": 0,
+        "missingCases": 0,
+        "value": 1,
+        "wilson95": {
+          "method": "wilson",
+          "confidence": "95%",
+          "z": 1.96,
+          "low": 0.7411599827511859,
+          "high": 1
+        },
+        "bySplit": {
+          "holdout": {
+            "totalCases": 5,
+            "completedCases": 5,
+            "failedCases": 0,
+            "incompleteCases": 0,
+            "missingCases": 0
+          },
+          "development": {
+            "totalCases": 2,
+            "completedCases": 2,
+            "failedCases": 0,
+            "incompleteCases": 0,
+            "missingCases": 0
+          },
+          "calibration": {
+            "totalCases": 4,
+            "completedCases": 4,
+            "failedCases": 0,
+            "incompleteCases": 0,
+            "missingCases": 0
+          }
+        }
+      },
+      "denominator": {
+        "cases": 11,
+        "completedCases": 11,
+        "defectCases": 7,
+        "defectCasesCompleted": 7,
+        "defects": 11,
+        "severeDefects": 6,
+        "cleanCases": 4,
+        "cleanCasesCompleted": 4
+      },
+      "metrics": {
+        "defectRecall": {
+          "numerator": 0,
+          "denominator": 11,
+          "value": 0,
+          "wilson95": {
+            "method": "wilson",
+            "confidence": "95%",
+            "z": 1.96,
+            "low": 0,
+            "high": 0.2588400172488141
+          }
+        },
+        "severeDefectRecall": {
+          "numerator": 0,
+          "denominator": 6,
+          "value": 0,
+          "wilson95": {
+            "method": "wilson",
+            "confidence": "95%",
+            "z": 1.96,
+            "low": 0,
+            "high": 0.3903430336530645
+          }
+        },
+        "findingPrecision": {
+          "truePositives": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "evaluatedFindings": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "value": null,
+          "wilson95": null
+        },
+        "cleanNoise": {
+          "cleanCasesExpected": 4,
+          "cleanCasesCompleted": 4,
+          "actionableFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "perCleanPr": 0,
+          "perExpectedCleanPr": 0
+        },
+        "attribution": {
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "value": null,
+          "wilson95": null
+        },
+        "completeness": {
+          "findingsTotal": 0,
+          "findingsResolved": 0,
+          "findingsPending": 0,
+          "findingResolutionRatio": null,
+          "casesScoredComplete": 11,
+          "casesScoredIncomplete": 0,
+          "caseCompletenessRatio": 1
+        },
+        "latencyMs": {
+          "sampleCount": 11,
+          "p50": 92,
+          "p95": 151
+        },
+        "usage": {
+          "inputTokens": {
+            "field": "inputTokens",
+            "unit": "tokens",
+            "reportedCount": 0,
+            "reportedTotal": null,
+            "estimatedCount": 0,
+            "estimatedTotal": null,
+            "unavailableCount": 11,
+            "unavailableReasons": [
+              "legacy Guard scanners-only path makes no model call and reports no token usage"
+            ]
+          },
+          "outputTokens": {
+            "field": "outputTokens",
+            "unit": "tokens",
+            "reportedCount": 0,
+            "reportedTotal": null,
+            "estimatedCount": 0,
+            "estimatedTotal": null,
+            "unavailableCount": 11,
+            "unavailableReasons": [
+              "legacy Guard scanners-only path makes no model call and reports no token usage"
+            ]
+          },
+          "totalTokens": {
+            "field": "totalTokens",
+            "unit": "tokens",
+            "reportedCount": 0,
+            "reportedTotal": null,
+            "estimatedCount": 0,
+            "estimatedTotal": null,
+            "unavailableCount": 11,
+            "unavailableReasons": [
+              "legacy Guard scanners-only path makes no model call and reports no token usage"
+            ]
+          },
+          "requests": {
+            "field": "requests",
+            "unit": "requests",
+            "reportedCount": 11,
+            "reportedTotal": 0,
+            "estimatedCount": 0,
+            "estimatedTotal": null,
+            "unavailableCount": 0,
+            "unavailableReasons": []
+          },
+          "costUsd": {
+            "field": "costUsd",
+            "unit": "USD",
+            "reportedCount": 11,
+            "reportedTotal": 0,
+            "estimatedCount": 0,
+            "estimatedTotal": null,
+            "unavailableCount": 0,
+            "unavailableReasons": []
+          }
+        }
+      },
+      "cases": [
+        {
+          "caseId": "agent-cli-forwarding",
+          "split": "holdout",
+          "series": "agent-cli-2026-07",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 1,
+          "severeDefectCount": 1,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 82,
+          "findings": []
+        },
+        {
+          "caseId": "cache-stdout",
+          "split": "holdout",
+          "series": "cache-output-2026-03",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 1,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 73,
+          "findings": []
+        },
+        {
+          "caseId": "clean-accuracy-harness",
+          "split": "development",
+          "series": "clean-accuracy-harness",
+          "verdict": "clean",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 0,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 92,
+          "findings": []
+        },
+        {
+          "caseId": "clean-benchmark-docs",
+          "split": "holdout",
+          "series": "clean-benchmark-docs",
+          "verdict": "clean",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 0,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 104,
+          "findings": []
+        },
+        {
+          "caseId": "clean-scanners-only",
+          "split": "holdout",
+          "series": "clean-scanners-only",
+          "verdict": "clean",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 0,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 147,
+          "findings": []
+        },
+        {
+          "caseId": "clean-update-cli",
+          "split": "calibration",
+          "series": "clean-update-cli",
+          "verdict": "clean",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 0,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 100,
+          "findings": []
+        },
+        {
+          "caseId": "guard-core-symbol-review",
+          "split": "development",
+          "series": "guard-core-2026-07",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 4,
+          "severeDefectCount": 2,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 151,
+          "findings": []
+        },
+        {
+          "caseId": "guard-kiro-provider",
+          "split": "calibration",
+          "series": "guard-cli-providers",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 1,
+          "severeDefectCount": 1,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 89,
+          "findings": []
+        },
+        {
+          "caseId": "ranker-regex-metachar",
+          "split": "calibration",
+          "series": "ranking-regex-2026-04",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 1,
+          "severeDefectCount": 1,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 91,
+          "findings": []
+        },
+        {
+          "caseId": "telemetry-stdout",
+          "split": "calibration",
+          "series": "telemetry-2026-05",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 1,
+          "severeDefectCount": 0,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 91,
+          "findings": []
+        },
+        {
+          "caseId": "ts-skeleton-adapter-initial",
+          "split": "holdout",
+          "series": "typescript-adapter-2026-05",
+          "verdict": "defect",
+          "recordStatus": "completed",
+          "scoringStatus": "complete",
+          "failure": null,
+          "defectCount": 2,
+          "severeDefectCount": 1,
+          "matchedDefects": 0,
+          "severeMatchedDefects": 0,
+          "findingCount": 0,
+          "findingsResolved": 0,
+          "truePositiveFindings": 0,
+          "confirmedFalsePositives": 0,
+          "pendingClaims": 0,
+          "duplicates": 0,
+          "outOfScope": 0,
+          "newTrueDefects": 0,
+          "cleanActionableFindings": 0,
+          "mappedMatchedFindings": 0,
+          "attributedMatchedFindings": 0,
+          "durationMs": 122,
+          "findings": []
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "pairedComparisons": [
+    {
+      "pair": [
+        "legacy-guard-scanners-only",
+        null
+      ],
+      "status": "not_computed_single_reviewer",
+      "method": "paired_case_bootstrap",
+      "metric": "mean_case_defect_recall_difference (B - A)",
+      "pairedCaseIds": [],
+      "perCase": [],
+      "iterations": 0,
+      "seed": 20261228,
+      "estimate": null,
+      "ci95": null
+    }
+  ],
+  "limitations": [
+    "Pilot corpus: 11 cases covering 11 defects and 4 clean changes; below the R0 exit targets of 40 defects, 10 clean changes and at least 20 held-out PRs.",
+    "Cases are retrospective commits from one repository selected because defects were later fixed and tested; they are not a random sample of live PRs.",
+    "Oracle labels are agent-adjudicated; humanConfirmed is false and independent human confirmation is pending.",
+    "Matching uses file plus curated causal-flaw and consequence terms; ambiguous or new claims remain pending until adjudicated and are counted conservatively in precision and clean noise.",
+    "Recall uses the full corpus defect denominator, so failed, missing or incomplete records count as unreported coverage rather than being silently dropped.",
+    "Adjudicated new_true_defect findings count as true positives in precision but do not enter oracle recall; a new true defect on a clean case should trigger re-curation.",
+    "No semantic Guard LLM baseline is included; the included reviewer(s) are deterministic/scanners-only or fixture reviewers and their recall/latency must not be read as semantic Guard review quality.",
+    "Latency is wall-clock time for the offline fixture run and depends on host performance and which optional scanner binaries are installed."
+  ]
+}

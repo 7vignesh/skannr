@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "caseId": "guard-core-symbol-review",
+  "reviewer": {
+    "id": "legacy-guard-scanners-only",
+    "name": "skannr Guard (legacy scanners-only)",
+    "kind": "legacy-guard-scanners-only",
+    "toolVersion": "0.3.1",
+    "model": null,
+    "modelVersion": null,
+    "effort": "deterministic-scanners-only",
+    "allowances": {
+      "maxRequests": 0,
+      "maxTokens": null,
+      "timeoutMs": 360000,
+      "notes": [
+        "Deterministic scanners-only path: no provider configuration, no model request and no paid API call.",
+        "Scanner availability is recorded in rawOutput.scanners; unavailable scanners are reported as skipped."
+      ]
+    },
+    "promptAccess": [
+      "case requirements recorded in the snapshot (not consumed by the scanners-only pipeline)",
+      "materialized base snapshot with candidate.patch applied as a base..candidate git history"
+    ],
+    "toolAccess": [
+      "git diff/show for changed files",
+      "gitleaks if installed (otherwise reported as skipped)",
+      "semgrep if installed (otherwise reported as skipped)",
+      "osv-scanner if installed (otherwise reported as skipped)"
+    ]
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "966fe582e0eae1a3bf572ed37a981161908250b4",
+    "candidateCommit": "64a64f78926252d1db4713ec7c9318f11f1f083b",
+    "fixtureId": "guard-core-2026-07",
+    "fixtureSha256": "992cfe7c8e307e438ef51c3774b29a036a869687865424bedc20c9938739ccd1",
+    "baseTreeSha256": "ecfa83187ba92c2c59dfc3cce67d6f3acaf2b5edc317bc6eb15031a954fd36e7",
+    "candidateTreeSha256": "c54c71f08bc51514d044b1735d7f6fcf4ef7cd9c315eca05e96f6f6f1365b71e",
+    "candidatePatchSha256": "c7b1f1530cacb30e3d0c0e1348eabc79ab92205abf08647ec447612efedf95ec",
+    "changedPaths": [
+      "package.json",
+      "src/cli.ts",
+      "src/guard/call-context.ts",
+      "src/guard/fix-applier.ts",
+      "src/guard/hook-installer.ts",
+      "src/guard/index.ts",
+      "src/guard/provider.ts",
+      "src/guard/review-runner.ts",
+      "src/guard/rules-loader.ts",
+      "src/guard/schema.ts",
+      "src/guard/symbol-diff.ts",
+      "src/guard/types.ts",
+      "src/mcp-server.ts",
+      "tests/guard.test.ts"
+    ],
+    "requirements": [
+      "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+      "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+      "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+      "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+    ]
+  },
+  "startedAt": "2026-12-28T20:54:51.207Z",
+  "finishedAt": "2026-12-28T20:54:51.358Z",
+  "durationMs": 151,
+  "status": "completed",
+  "failure": null,
+  "findings": [],
+  "usage": {
+    "inputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "outputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "totalTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 0,
+      "unit": "requests",
+      "source": "run harness: legacy Guard scanners-only path configures no provider"
+    },
+    "costUsd": {
+      "status": "reported",
+      "value": 0,
+      "unit": "USD",
+      "source": "run harness: no model inference or paid API call"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "Scanners only, no AI review. No scanner findings. No scanner could run."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 0,
+    "durationMs": 84,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "scanners-only"
+  }
+}

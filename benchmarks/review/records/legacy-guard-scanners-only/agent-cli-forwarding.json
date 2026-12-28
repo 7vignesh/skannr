@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "caseId": "agent-cli-forwarding",
+  "reviewer": {
+    "id": "legacy-guard-scanners-only",
+    "name": "skannr Guard (legacy scanners-only)",
+    "kind": "legacy-guard-scanners-only",
+    "toolVersion": "0.3.1",
+    "model": null,
+    "modelVersion": null,
+    "effort": "deterministic-scanners-only",
+    "allowances": {
+      "maxRequests": 0,
+      "maxTokens": null,
+      "timeoutMs": 360000,
+      "notes": [
+        "Deterministic scanners-only path: no provider configuration, no model request and no paid API call.",
+        "Scanner availability is recorded in rawOutput.scanners; unavailable scanners are reported as skipped."
+      ]
+    },
+    "promptAccess": [
+      "case requirements recorded in the snapshot (not consumed by the scanners-only pipeline)",
+      "materialized base snapshot with candidate.patch applied as a base..candidate git history"
+    ],
+    "toolAccess": [
+      "git diff/show for changed files",
+      "gitleaks if installed (otherwise reported as skipped)",
+      "semgrep if installed (otherwise reported as skipped)",
+      "osv-scanner if installed (otherwise reported as skipped)"
+    ]
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "03dec4878c92878bfe372eb23cf3f633354ba4cc",
+    "candidateCommit": "bf633a07c03dae36044a32b8fd13817ce6c4b119",
+    "fixtureId": "agent-cli-forwarding",
+    "fixtureSha256": "aecf4694334844589b0ede584be444fa6dc26b426a5cf63d2b6d7b9c3a5410e2",
+    "baseTreeSha256": "8b04afa7ad0e2bf58b6043673d55c71826bfee4e9ed661082adcd6004dc1d9d1",
+    "candidateTreeSha256": "86d8ecfc103747dd47e9e949054cf1eeb8e26327bd0c2dc943cfe0f5f78568b2",
+    "candidatePatchSha256": "6cef236ce468fc0bb0657dbd516fb874e32bdbe9df3c7923876141e4fc611569",
+    "changedPaths": [
+      "src/cli.ts"
+    ],
+    "requirements": [
+      "Add subcommands risk, report, agent and cache stats|clear with positional questions and short flags while keeping legacy flags backward compatible.",
+      "The agent subcommand should launch interactive exploration mode consistent with the standalone agent CLI."
+    ]
+  },
+  "startedAt": "2026-12-28T20:54:50.584Z",
+  "finishedAt": "2026-12-28T20:54:50.666Z",
+  "durationMs": 82,
+  "status": "completed",
+  "failure": null,
+  "findings": [],
+  "usage": {
+    "inputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "outputTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "totalTokens": {
+      "status": "unavailable",
+      "reason": "legacy Guard scanners-only path makes no model call and reports no token usage"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 0,
+      "unit": "requests",
+      "source": "run harness: legacy Guard scanners-only path configures no provider"
+    },
+    "costUsd": {
+      "status": "reported",
+      "value": 0,
+      "unit": "USD",
+      "source": "run harness: no model inference or paid API call"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "Scanners only, no AI review. No scanner findings. No scanner could run."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 0,
+    "durationMs": 23,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "scanners-only"
+  }
+}

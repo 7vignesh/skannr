@@ -11,13 +11,13 @@ import { z } from 'zod';
 export const SplitSchema = z.enum(['development', 'calibration', 'holdout']);
 export const SeveritySchema = z.enum(['low', 'medium', 'high', 'critical']);
 
-const CommitShaSchema = z
+export const CommitShaSchema = z
   .string()
   .regex(/^[0-9a-f]{40}$/, 'must be a 40-character lowercase git commit SHA');
-const Sha256Schema = z
+export const Sha256Schema = z
   .string()
   .regex(/^[0-9a-f]{64}$/, 'must be a 64-character lowercase SHA-256 hex digest');
-const SlugSchema = z
+export const SlugSchema = z
   .string()
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be lowercase words joined by hyphens');
 

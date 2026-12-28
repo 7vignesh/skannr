@@ -171,5 +171,18 @@ The blinded correctness corpus for Guard R0 lives in
 [`benchmarks/review/`](../benchmarks/review/README.md). It pins baseline
 `92a1365188a49c8dc90773392f1f8ac1a6e88f90`, contains 11 pilot cases (11
 historical defects and 4 clean changes) with separate oracle data, and documents
-its validation, leak checks, and limitations. No live model runs are performed
-by these corpus tests.
+its validation, leak checks, and limitations.
+
+`npm run bench:review` runs the offline fixture runner and normalized scorer
+with the pinned legacy Guard scanners-only reviewer (no model, no paid API
+call), writes raw records under `benchmarks/review/records/`, and generates
+[`benchmarks/review/reports/baseline.md`](../benchmarks/review/reports/baseline.md)
+and `baseline.json`. The committed run completed all 11 cases, made zero
+findings (no optional scanner binaries were installed) and therefore reports
+0/11 defect recall, 0/6 severe recall, `n/a` precision and zero clean noise,
+with token usage marked `unavailable`, requests and cost reported as zero, and
+latency p50 92 ms / p95 151 ms. The report includes an explicit scope marking it
+as scanners-only rather than semantic Guard LLM review; no semantic Guard
+baseline, live model or frontier comparison has been run or authorized
+(`liveModelRunsAuthorized: false`). `npm run bench:review -- --report-only`
+re-scores committed raw records without rerunning the reviewer.
