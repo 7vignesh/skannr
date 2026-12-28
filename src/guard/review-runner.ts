@@ -14,8 +14,12 @@ import {
   captureRangeSnapshot,
   type ReviewSnapshot,
 } from './review/snapshot';
-import { buildSymbolDiffsFromSnapshot } from './review/snapshot-diff';
-import type { GuardResult, ReviewResponse, SymbolDiffUnit, Violation } from './types';
+import {
+  buildReviewInventory,
+  finalizeReviewCoverage,
+  type ReviewInventory,
+} from './review/inventory';
+import type { GuardResult, ReviewCoverage, ReviewResponse, SymbolDiffUnit, Violation } from './types';
 
 /** Maximum symbols to include in a single LLM call. */
 const BATCH_SIZE = 15;
@@ -33,6 +37,12 @@ export interface RunOptions {
   noScanners?: boolean;
   /** Run only the scanners: no provider is resolved and no model is called. */
   scannersOnly?: boolean;
+  /** Max rows in one rendered unit part before splitting a large hunk (default 80). */
+  maxUnitDiffLines?: number;
+  /** Overlap rows between split parts of a large hunk (default 6). */
+  overlapLines?: number;
+  /** Optional cap on units sent to the provider; unreviewed units are reported incomplete. */
+  maxUnits?: number;
 }
 
 /** Same threshold the LLM findings have always used: a confident high/critical finding fails the review. */
@@ -45,7 +55,17 @@ function isBlocking(v: Violation): boolean {
  * Returns a GuardResult with violations, or throws with exit code 2 errors.
  */
 export async function runGuardReview(options: RunOptions): Promise<GuardResult> {
-  const { root, diffContent, baseRef, diffOnly = false, noScanners = false, scannersOnly = false } = options;
+  const {
+    root,
+    diffContent,
+    baseRef,
+    diffOnly = false,
+    noScanners = false,
+    scannersOnly = false,
+    maxUnitDiffLines,
+    overlapLines,
+    maxUnits,
+  } = options;
   const started = Date.now();
 
   if (scannersOnly && noScanners) {
@@ -119,55 +139,101 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     };
   }
 
-  // 3. Build symbol-level diffs from the captured snapshot (or the legacy path)
+  // 3. Build covered review units from the captured snapshot (or the legacy path)
+  let inventory: ReviewInventory | undefined;
   let units: SymbolDiffUnit[];
   if (snapshot) {
-    units = buildSymbolDiffsFromSnapshot(snapshot);
+    inventory = buildReviewInventory(snapshot, {
+      maxDiffLines: maxUnitDiffLines,
+      overlapLines,
+    });
+    units = inventory.units;
   } else if (diffContent) {
     units = buildSymbolDiffsFromDiff(root, diffContent);
   } else {
     units = buildSymbolDiffs(root);
   }
 
+  const coverageFor = (delivered: Set<string>, reasons?: Map<string, string>): ReviewCoverage | undefined =>
+    inventory
+      ? finalizeReviewCoverage(inventory, {
+          delivered,
+          ...(reasons ? { incompleteReasons: reasons } : {}),
+        })
+      : undefined;
+
   if (units.length === 0) {
+    const coverage = coverageFor(new Set());
+    let summary = scannerViolations.length > 0
+      ? `${scannerViolations.length} violation(s) found by scanners.`
+      : 'No staged changes with identifiable symbols to review.';
+    if (coverage && !coverage.complete) {
+      summary += ` Review incomplete: ${coverage.counts.incompleteHunks} hunk(s) not reviewed.`;
+    }
     return {
       response: {
         violations: scannerViolations,
         status: scannerViolations.some(isBlocking) ? 'fail' : 'pass',
-        summary: scannerViolations.length > 0
-          ? `${scannerViolations.length} violation(s) found by scanners.`
-          : 'No staged changes with identifiable symbols to review.',
+        summary,
       },
       rulesUsed: rules,
       symbolsReviewed: 0,
       durationMs: Date.now() - started,
       scanners: scan?.report,
       reviewMode: 'llm',
+      ...(coverage ? { coverage } : {}),
     };
   }
 
-  // 4. Enrich with call context (unless --diff-only)
-  if (!diffOnly) {
-    units = snapshot
-      ? enrichWithCallContextFromSnapshot(units, snapshot)
-      : enrichWithCallContext(units, root);
+  const reviewUnits = maxUnits !== undefined && maxUnits < units.length
+    ? units.slice(0, Math.max(0, maxUnits))
+    : units;
+  const incompleteReasons = new Map<string, string>();
+  if (reviewUnits.length < units.length) {
+    for (const unit of units.slice(reviewUnits.length)) {
+      if (unit.coverageId) {
+        incompleteReasons.set(unit.coverageId, `unit budget exceeded (maxUnits=${maxUnits})`);
+      }
+    }
   }
+
+  // 4. Enrich with call context (unless --diff-only)
+  const unitsToSend = diffOnly
+    ? reviewUnits
+    : snapshot
+      ? enrichWithCallContextFromSnapshot(reviewUnits, snapshot)
+      : enrichWithCallContext(reviewUnits, root);
 
   // 5. Batch and review
   const allViolations: ReviewResponse['violations'] = [];
-  const batches = batchUnits(units, BATCH_SIZE);
+  const batches = batchUnits(unitsToSend, BATCH_SIZE);
+  const delivered = new Set<string>();
 
   // Run batches concurrently (up to 3 in parallel)
   const CONCURRENCY = 3;
   try {
     for (let i = 0; i < batches.length; i += CONCURRENCY) {
       const chunk = batches.slice(i, i + CONCURRENCY);
-      const results = await Promise.all(
-        chunk.map((batch) => runLlmReview(config!, rules, batch)),
+      const settled = await Promise.allSettled(
+        chunk.map(async (batch) => {
+          const result = snapshot
+            ? await runLlmReview(config!, rules, batch, { fullDiff: true })
+            : await runLlmReview(config!, rules, batch);
+          for (const unit of batch) {
+            if (unit.coverageId) delivered.add(unit.coverageId);
+          }
+          return result;
+        }),
       );
-      for (const result of results) {
-        allViolations.push(...result.violations);
+      let firstError: unknown;
+      for (const outcome of settled) {
+        if (outcome.status === 'fulfilled') {
+          allViolations.push(...outcome.value.violations);
+        } else if (firstError === undefined) {
+          firstError = outcome.reason;
+        }
       }
+      if (firstError !== undefined) throw firstError;
     }
   } catch (err) {
     // Exit code 2 (tool error) is non-blocking in the pre-commit hook, so an LLM
@@ -175,6 +241,17 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     // leaked secret. Any other failure keeps its old behaviour and still throws.
     if (!scannerViolations.some(isBlocking)) throw err;
     const reason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    for (const unit of reviewUnits) {
+      if (unit.coverageId && !delivered.has(unit.coverageId)) {
+        incompleteReasons.set(unit.coverageId, `LLM review did not complete: ${reason}`);
+      }
+    }
+    for (const unit of units.slice(reviewUnits.length)) {
+      if (unit.coverageId && !incompleteReasons.has(unit.coverageId)) {
+        incompleteReasons.set(unit.coverageId, 'review did not complete');
+      }
+    }
+    const coverage = coverageFor(delivered, incompleteReasons);
     return {
       response: {
         violations: scannerViolations,
@@ -182,10 +259,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         summary: `${scannerViolations.length} violation(s) found by scanners. The LLM review did not complete: ${reason}`,
       },
       rulesUsed: rules,
-      symbolsReviewed: units.length,
+      symbolsReviewed: coverage && !coverage.complete ? coverage.counts.reviewedUnits : units.length,
       durationMs: Date.now() - started,
       scanners: scan?.report,
       reviewMode: 'llm',
+      ...(coverage ? { coverage } : {}),
     };
   }
 
@@ -199,24 +277,38 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
   // 7. Merge scanner findings and determine status.
   const all = [...verified, ...scannerViolations];
   const hasHighConfidenceFail = all.some(isBlocking);
+  const coverage = coverageFor(delivered, incompleteReasons);
+
+  let summary: string;
+  if (coverage && !coverage.complete) {
+    const incomplete = `Review incomplete: ${coverage.counts.incompleteHunks} hunk(s) not reviewed (${coverage.counts.reviewedUnits}/${coverage.counts.totalUnits} unit(s) reviewed).`;
+    summary = all.length === 0
+      ? incomplete
+      : scannerViolations.length > 0
+        ? `${all.length} violation(s) found (${scannerViolations.length} from scanners) across ${units.length} symbol(s). ${incomplete}`
+        : `${all.length} violation(s) found across ${units.length} symbol(s). ${incomplete}`;
+  } else {
+    summary = all.length === 0
+      ? `All ${units.length} symbol(s) pass review.`
+      : scannerViolations.length > 0
+        ? `${all.length} violation(s) found (${scannerViolations.length} from scanners) across ${units.length} symbol(s).`
+        : `${all.length} violation(s) found across ${units.length} symbol(s).`;
+  }
 
   const response: ReviewResponse = {
     violations: all,
     status: hasHighConfidenceFail ? 'fail' : 'pass',
-    summary: all.length === 0
-      ? `All ${units.length} symbol(s) pass review.`
-      : scannerViolations.length > 0
-        ? `${all.length} violation(s) found (${scannerViolations.length} from scanners) across ${units.length} symbol(s).`
-        : `${all.length} violation(s) found across ${units.length} symbol(s).`,
+    summary,
   };
 
   return {
     response,
     rulesUsed: rules,
-    symbolsReviewed: units.length,
+    symbolsReviewed: coverage && !coverage.complete ? coverage.counts.reviewedUnits : units.length,
     durationMs: Date.now() - started,
     scanners: scan?.report,
     reviewMode: 'llm',
+    ...(coverage ? { coverage } : {}),
   };
 }
 
