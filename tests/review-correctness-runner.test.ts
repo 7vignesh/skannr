@@ -1,0 +1,504 @@
+/**
+ * R3.a-2 / R3.b integration (#126, #119): deterministic fake-model correctness
+ * scenarios (wrong calculation, boundary, state transition, clean, forged
+ * output), discovery/capability checks, read-only fresh sessions, incomplete
+ * coverage and comparison against legacy rules mode.
+ *
+ * These are deterministic pipeline tests. They do NOT measure model quality and
+ * make no live or paid inference call.
+ */
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { execFileSync } from 'child_process';
+import { runGuardReview } from '../src/guard/review-runner';
+import { runGuard } from '../src/guard/index';
+import { captureStagedSnapshot } from '../src/guard/review/snapshot';
+import { buildReviewInventory } from '../src/guard/review/inventory';
+import {
+  buildCorrectnessSystemPrompt,
+  buildCorrectnessUserPrompt,
+  type CorrectnessCandidate,
+} from '../src/guard/review/correctness';
+import { ReviewReportV1Schema } from '../src/guard/review/report';
+import { estimateCallInputTokens } from '../src/guard/budgets';
+import { ProviderError } from '../src/guard/providers';
+import * as scannerModule from '../src/guard/scanners';
+import type { Violation } from '../src/guard/types';
+import type {
+  ProviderAdapter,
+  ProviderCallRequest,
+  ProviderCallResult,
+  ProviderCapabilities,
+  ProviderName,
+  ProviderTransport,
+} from '../src/guard/providers';
+
+const GOOD_RULES = JSON.stringify({ violations: [], status: 'pass', summary: 'All good.' });
+
+function git(repo: string, ...args: string[]): void {
+  execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+    cwd: repo,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+}
+
+function makeRepo(baseFiles: Record<string, string>, staged: Record<string, string>): string {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'skannr-correct-runner-'));
+  git(repo, 'init');
+  git(repo, 'config', 'user.email', 't@t.local');
+  git(repo, 'config', 'user.name', 't');
+  for (const [name, body] of Object.entries(baseFiles)) {
+    fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+    fs.writeFileSync(path.join(repo, name), body);
+  }
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-m', 'base', '--allow-empty');
+  for (const [name, body] of Object.entries(staged)) {
+    fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
+    fs.writeFileSync(path.join(repo, name), body);
+  }
+  git(repo, 'add', '-A');
+  return repo;
+}
+
+function writeReviewConfig(repo: string, config: unknown): void {
+  fs.mkdirSync(path.join(repo, '.skannr'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.skannr', 'review.json'), JSON.stringify(config));
+}
+
+const DEFAULT_CAPS: ProviderCapabilities = {
+  review: true,
+  verification: true,
+  structuredJson: true,
+  freshSession: true,
+  readOnly: true,
+  reportsUsage: true,
+};
+
+function createFakeAdapter(opts: {
+  capabilities?: Partial<ProviderCapabilities>;
+  discoverAvailable?: boolean;
+  discoverReason?: string;
+  call?: (request: ProviderCallRequest, index: number) => Promise<ProviderCallResult>;
+} = {}) {
+  const name: ProviderName = 'ollama';
+  const transport: ProviderTransport = 'local';
+  const capabilities = { ...DEFAULT_CAPS, ...opts.capabilities };
+  const calls: ProviderCallRequest[] = [];
+  const usage = { available: true, source: 'provider' as const, inputTokens: 40, outputTokens: 10 };
+  const adapter: ProviderAdapter = {
+    name,
+    transport,
+    capabilities,
+    authHint: 'test-only',
+    discover: jest.fn(async () => ({
+      provider: name,
+      available: opts.discoverAvailable ?? true,
+      ...(opts.discoverReason ? { reason: opts.discoverReason } : {}),
+      version: '1.0.0',
+      capabilities,
+      transport,
+    })),
+    checkCapability: jest.fn(() => {
+      if (!capabilities.review) {
+        throw new ProviderError('missing-capability', name, `Provider ${name} does not support review.`);
+      }
+    }),
+    call: jest.fn(async (request: ProviderCallRequest) => {
+      calls.push(request);
+      if (opts.call) return await opts.call(request, calls.length - 1);
+      return { text: JSON.stringify({ candidates: [] }), usage };
+    }),
+  };
+  return { adapter, calls, usage };
+}
+
+function candidateFor(
+  snapshot: ReturnType<typeof captureStagedSnapshot>,
+  file: string,
+  overrides: Partial<CorrectnessCandidate> = {},
+): CorrectnessCandidate {
+  const entry = snapshot.entryForPath(file)!;
+  const text = entry.new.text!.replace(/\r\n/g, '\n');
+  const lines = text.split('\n');
+  const lineIndex = lines.findIndex((line) => line.trim() !== '' && line.trim() !== '{' && line.trim() !== '}');
+  const targetIndex = lineIndex === -1 ? 0 : lineIndex;
+  return {
+    title: 'Wrong calculation in changed code',
+    category: 'wrong_calculation',
+    severity: 'high',
+    trigger: 'normal input',
+    expected: 'correct result',
+    actual: 'wrong result',
+    impact: 'callers receive an incorrect value',
+    snapshot: {
+      path: entry.path,
+      digest: entry.new.digest!,
+      lineStart: targetIndex + 1,
+      lineEnd: targetIndex + 1,
+      excerpt: lines[targetIndex],
+    },
+    ...overrides,
+  };
+}
+
+describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
+  const repos: string[] = [];
+  const track = (repo: string): string => {
+    repos.push(repo);
+    return repo;
+  };
+  afterEach(() => {
+    for (const repo of repos.splice(0)) fs.rmSync(repo, { recursive: true, force: true });
+  });
+
+  it('reports a wrong calculation and compares with legacy rules mode deterministically', async () => {
+    const repo = track(makeRepo(
+      { 'src/calc.ts': 'function average(values: number[]) {\n  return values.reduce((a, b) => a + b, 0) / values.length;\n}\n' },
+      { 'src/calc.ts': 'function average(values: number[]) {\n  return values.reduce((a, b) => a + b, 0) / (values.length + 1);\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline', model: 'fake' });
+    const snapshot = captureStagedSnapshot(repo);
+    const modeled = candidateFor(snapshot, 'src/calc.ts', {
+      title: 'Average divides by length plus one',
+      trigger: 'average([1, 2])',
+      expected: '1.5',
+      actual: '1',
+    });
+    const fake = createFakeAdapter({
+      call: async () => ({ text: JSON.stringify({ candidates: [modeled] }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
+    });
+
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'correctness',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(report.kind).toBe('staged');
+    expect(report.manifestDigest).toBe(snapshot.identity.manifestDigest);
+    expect(report.base.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(report.head).toMatchObject({ kind: 'index', treeSha: snapshot.identity.newTreeSha });
+    expect(report.findings).toHaveLength(1);
+    expect(report.findings[0]).toMatchObject({
+      id: 'correctness-1',
+      category: 'wrong_calculation',
+      source: 'model',
+      evidenceStatus: 'snapshot_validated',
+      semanticConfirmation: 'not_performed',
+    });
+    expect(report.completeness).toBe('complete');
+    expect(report.verdict).toBe('needs_review');
+    expect(report.verification.semantic).toBe('not_performed');
+    expect(report.requests).toBe(1);
+    expect(report.usage.source).toBe('provider');
+    expect(report.hunkDispositions[0].status).toBe('reviewed');
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]).toMatchObject({ restricted: true, root: repo });
+
+    // Deterministic pilot comparison: legacy rules mode misses the same defect.
+    const rulesFake = createFakeAdapter({
+      call: async () => ({ text: GOOD_RULES, usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
+    });
+    const rulesResult = await runGuardReview({
+      root: repo,
+      noScanners: true,
+      adapter: rulesFake.adapter,
+      env: {},
+    });
+    expect(rulesResult.report).toBeUndefined();
+    expect(rulesResult.response.violations).toHaveLength(0);
+    expect(rulesResult.response.status).toBe('pass');
+  });
+
+  it.each([
+    [
+      'boundary',
+      'for (let i = 0; i < items.length; i++) {\n    total += items[i] ?? 0;\n  }',
+      'for (let i = 0; i <= items.length; i++) {\n    total += items[i] ?? 0;\n  }',
+    ],
+    [
+      'state_transition',
+      'let ready = true;\n  process.nextTick(() => { ready = true; });\n  return ready;',
+      'let ready = false;\n  process.nextTick(() => { ready = true; });\n  return ready;',
+    ],
+  ] as const)('reports a %s defect from structured fake output', async (category, baseBody, stagedBody) => {
+    const repo = track(makeRepo(
+      { 'src/logic.ts': `function run(items: number[]) {\n  let total = 0;\n  ${baseBody.split('\n').join('\n  ')}\n  return total;\n}\n` },
+      {
+        'src/logic.ts': `function run(items: number[]) {\n  let total = 0;\n  ${stagedBody.split('\n').join('\n  ')}\n  return total;\n}\n`,
+      },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const snapshot = captureStagedSnapshot(repo);
+    const modeled = candidateFor(snapshot, 'src/logic.ts', {
+      title: `${category} defect`,
+      category,
+      severity: 'high',
+      trigger: 'edge input',
+      expected: 'expected behavior',
+      actual: 'actual behavior',
+    });
+    const fake = createFakeAdapter({
+      call: async () => ({ text: JSON.stringify({ candidates: [modeled] }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    expect(result.report!.findings).toHaveLength(1);
+    expect(result.report!.findings[0].category).toBe(category);
+    expect(result.report!.verdict).toBe('needs_review');
+    expect(result.report!.completeness).toBe('complete');
+  });
+
+  it('passes a clean change with an empty candidate list and exits 0', async () => {
+    const repo = track(makeRepo(
+      { 'src/clean.ts': 'export function add(a: number, b: number) {\n  return a + b;\n}\n' },
+      { 'src/clean.ts': 'export function add(a: number, b: number) {\n  return a + b;\n}\n\nexport function use() {\n  return add(1, 2);\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const fake = createFakeAdapter();
+    const { result, exitCode } = await runGuard({
+      root: repo,
+      mode: 'correctness',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    expect(exitCode).toBe(0);
+    expect(result.report!.verdict).toBe('pass');
+    expect(result.report!.completeness).toBe('complete');
+    expect(result.report!.findings).toEqual([]);
+    expect(result.report!.rejectedCandidates).toEqual([]);
+    expect(result.report!.verification.semantic).toBe('not_performed');
+  });
+
+  it('records every forged or schema-invalid candidate rejection without silent skipping', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const snapshot = captureStagedSnapshot(repo);
+    const entry = snapshot.entryForPath('src/a.ts')!;
+    const forged = [
+      { title: 'missing fields' },
+      candidateFor(snapshot, 'src/a.ts', {
+        title: 'wrong digest',
+        snapshot: { ...candidateFor(snapshot, 'src/a.ts').snapshot, digest: 'f'.repeat(64) },
+      }),
+      candidateFor(snapshot, 'src/a.ts', {
+        title: 'invented excerpt',
+        snapshot: { ...candidateFor(snapshot, 'src/a.ts').snapshot, excerpt: 'return 999;' },
+      }),
+      candidateFor(snapshot, 'src/a.ts', {
+        title: 'untouched path',
+        snapshot: { ...candidateFor(snapshot, 'src/a.ts').snapshot, path: 'src/untouched.ts' },
+      }),
+      candidateFor(snapshot, 'src/a.ts', {
+        title: 'wrong range',
+        snapshot: { ...candidateFor(snapshot, 'src/a.ts').snapshot, lineStart: 50, lineEnd: 60 },
+      }),
+    ];
+    const fake = createFakeAdapter({
+      call: async () => ({ text: JSON.stringify({ candidates: forged }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(report.findings).toEqual([]);
+    expect(report.rejectedCandidates).toHaveLength(5);
+    expect(report.rejectedCandidates.map((r) => r.code).sort()).toEqual([
+      'digest_mismatch',
+      'excerpt_mismatch',
+      'invalid_schema',
+      'line_range_invalid',
+      'path_not_changed',
+    ]);
+    expect(report.rejectedCandidates.every((r) => r.reason.length > 0)).toBe(true);
+    expect(report.rejectedCandidates.map((r) => r.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(entry.new.digest).toBeTruthy();
+    expect(report.verdict).toBe('needs_review');
+    expect(report.completeness).toBe('complete');
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('requires fresh read-only structured sessions and reports provider discovery availability', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+
+    const unavailable = createFakeAdapter({ discoverAvailable: false, discoverReason: 'not installed' });
+    const r1 = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: unavailable.adapter, env: {} });
+    expect(unavailable.calls).toHaveLength(0);
+    expect(r1.report!.model).toMatchObject({ status: 'unavailable' });
+    expect(r1.report!.model.error).toMatch(/unavailable/i);
+    expect(r1.report!.completeness).toBe('unavailable');
+    expect(r1.report!.verdict).toBe('needs_review');
+    expect(r1.report!.requests).toBe(0);
+
+    for (const missing of ['readOnly', 'freshSession'] as const) {
+      const fake = createFakeAdapter({ capabilities: { [missing]: false } });
+      const r = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+      expect(fake.calls).toHaveLength(0);
+      expect(r.report!.model.error).toMatch(new RegExp(`missing .*${missing}|${missing}`));
+      expect(r.report!.verdict).toBe('needs_review');
+    }
+  });
+
+  it('retains partial findings when a later model batch fails', async () => {
+    const makeBody = (n: number) => `export function f(x: number) {\n  return x + ${n};\n}\n`;
+    const repo = track(makeRepo(
+      { 'src/a.ts': makeBody(1), 'src/b.ts': makeBody(2) },
+      { 'src/a.ts': makeBody(10), 'src/b.ts': makeBody(20) },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot);
+    expect(inventory.units.length).toBe(2);
+    const systemPrompt = buildCorrectnessSystemPrompt();
+    const singleCosts = inventory.units.map((u) => estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([u], snapshot)));
+    const maxSingle = Math.max(...singleCosts);
+    expect(estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(inventory.units, snapshot))).toBeGreaterThan(maxSingle);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxInputTokensPerCall: maxSingle, maxTotalInputTokens: maxSingle * 10, maxRequests: 10, maxParallel: 1 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request, index) => {
+        if (index === 0) {
+          const file = request.userPrompt.includes('src/a.ts') ? 'src/a.ts' : 'src/b.ts';
+          return {
+            text: JSON.stringify({ candidates: [candidateFor(snapshot, file)] }),
+            usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 },
+          };
+        }
+        throw new ProviderError('unavailable', 'ollama', 'provider down on second batch');
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(report.findings).toHaveLength(1);
+    expect(report.completeness).toBe('partial');
+    expect(report.model.status).toBe('partial');
+    expect(report.model.error).toMatch(/provider down/i);
+    expect(report.verdict).toBe('needs_review');
+    expect(report.hunkDispositions.some((h) => h.status === 'incomplete')).toBe(true);
+    expect(report.requests).toBe(2);
+  });
+
+
+  it('never edits production files or the index in correctness mode', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const before = {
+      worktree: fs.readFileSync(path.join(repo, 'src', 'a.ts'), 'utf-8'),
+      diff: execFileSync('git', ['diff'], { cwd: repo, encoding: 'utf-8' }),
+      cached: execFileSync('git', ['diff', '--cached'], { cwd: repo, encoding: 'utf-8' }),
+    };
+    const snapshot = captureStagedSnapshot(repo);
+    const modeled = candidateFor(snapshot, 'src/a.ts');
+    const fake = createFakeAdapter({
+      call: async () => ({ text: JSON.stringify({ candidates: [modeled] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } }),
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    expect(result.report!.findings).toHaveLength(1);
+    expect(fs.readFileSync(path.join(repo, 'src', 'a.ts'), 'utf-8')).toBe(before.worktree);
+    expect(execFileSync('git', ['diff'], { cwd: repo, encoding: 'utf-8' })).toBe(before.diff);
+    expect(execFileSync('git', ['diff', '--cached'], { cwd: repo, encoding: 'utf-8' })).toBe(before.cached);
+  });
+
+  it('retains scanner findings and exits 1 when a deterministic blocker survives model unavailability', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const secret: Violation = {
+      rule_id: 'gitleaks:test',
+      file: 'src/a.ts',
+      symbol: '',
+      line_start: 2,
+      line_end: 2,
+      severity: 'critical',
+      confidence: 0.9,
+      fixable: false,
+      message: 'secret',
+      source: 'gitleaks',
+    };
+    const spy = jest.spyOn(scannerModule, 'runScanners').mockReturnValue({
+      violations: [secret],
+      report: { ran: ['gitleaks'], skipped: [] },
+    });
+    const fake = createFakeAdapter({ discoverAvailable: false, discoverReason: 'provider down' });
+    try {
+      const { result, exitCode } = await runGuard({
+        root: repo,
+        mode: 'correctness',
+        adapter: fake.adapter,
+        env: {},
+      });
+      expect(exitCode).toBe(1);
+      expect(result.report!.verdict).toBe('changes_required');
+      expect(result.report!.completeness).toBe('unavailable');
+      expect(result.report!.model.status).toBe('unavailable');
+      expect(result.report!.scannerResults.findings).toHaveLength(1);
+      expect(result.report!.findings).toEqual([]);
+      expect(result.response.status).toBe('fail');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('pins a committed range snapshot when --base is used in correctness mode', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      {},
+    ));
+    git(repo, 'branch', 'main-base');
+    git(repo, 'checkout', '-b', 'feature');
+    fs.writeFileSync(path.join(repo, 'src', 'a.ts'), 'export function f() {\n  return 2;\n}\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-m', 'change');
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const fake = createFakeAdapter();
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'correctness',
+      baseRef: 'main-base',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(report.kind).toBe('range');
+    expect(report.base).toMatchObject({ kind: 'commit', ref: 'main-base' });
+    expect(report.base.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(report.head).toMatchObject({ kind: 'commit' });
+    expect(report.head.sha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('treats excluded hunks as complete coverage and records their dispositions', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f() {\n  return 1;\n}\n' },
+      { 'src/a.ts': 'export function f() {\n  return 2;\n}\n', '.env': 'SECRET=value\n' },
+    ));
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline' });
+    const fake = createFakeAdapter();
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(report.completeness).toBe('complete');
+    expect(report.verdict).toBe('pass');
+    expect(report.hunkDispositions.some((h) => h.file === '.env' && h.status === 'excluded')).toBe(true);
+    expect(report.excludedFiles.some((e) => e.file === '.env')).toBe(true);
+    expect(fake.calls[0].userPrompt).not.toContain('SECRET=value');
+  });
+});

@@ -12,7 +12,7 @@
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
 import { enrichWithCallContext, enrichWithCallContextFromSnapshot } from './call-context';
-import { buildSystemPrompt, buildUserPrompt, runLlmReview, runLlmReviewWithDetails } from './provider';
+import { buildSystemPrompt, buildUserPrompt, runCorrectnessReviewWithDetails, runLlmReview, runLlmReviewWithDetails } from './provider';
 import { verifyViolations, verifyViolationsFromSnapshot } from './evidence-verifier';
 import { runScanners } from './scanners';
 import {
@@ -36,6 +36,20 @@ import {
   finalizeReviewCoverage,
   type ReviewInventory,
 } from './review/inventory';
+import {
+  buildCorrectnessSystemPrompt,
+  buildCorrectnessUserPrompt,
+  finalizeCorrectnessFindings,
+  validateCorrectnessCandidates,
+  type IndexedCorrectnessCandidate,
+  type RejectedCorrectnessCandidate,
+} from './review/correctness';
+import {
+  buildReviewReport,
+  deriveCompleteness,
+  deriveModelStatus,
+  deriveVerdict,
+} from './review/report';
 import type {
   GuardResult,
   ReviewCoverage,
@@ -53,6 +67,10 @@ const CONCURRENCY = 3;
 export interface RunOptions {
   /** Project root directory. */
   root: string;
+  /** Review mode: legacy rules (default) or advisory functional correctness. */
+  mode?: 'rules' | 'correctness';
+  /** Explicitly request the staged-index snapshot (conflicts with base/pr-mode). */
+  staged?: boolean;
   /** If provided, review this diff instead of staged files. */
   diffContent?: string;
   /** Skip cross-file caller/callee context (faster, cheaper). */
@@ -183,7 +201,17 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
   const started = Date.now();
   const env = options.env ?? process.env;
   const overrides = reviewOverridesFrom(options);
-  const reviewMode = isReviewModeRequested(root, overrides, env);
+  const correctnessMode = options.mode === 'correctness';
+  if (options.mode !== undefined && options.mode !== 'rules' && options.mode !== 'correctness') {
+    throw new Error(`Unsupported --mode "${options.mode}". Supported: rules, correctness.`);
+  }
+  if (correctnessMode && scannersOnly) {
+    throw new Error('Incompatible flags: --mode correctness conflicts with --scanners-only (scanners-only never calls a model).');
+  }
+  if (options.staged && baseRef !== undefined) {
+    throw new Error('Incompatible flags: --staged conflicts with --base/--pr-mode.');
+  }
+  const reviewMode = correctnessMode || isReviewModeRequested(root, overrides, env);
 
   if (scannersOnly && noScanners) {
     throw new Error('--scanners-only and --no-scanners together: nothing would run.');
@@ -196,14 +224,18 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       snapshot = captureRangeSnapshot(root, baseRef);
     } catch (err) {
       // Preserve the legacy path for explicit diff strings whose base ref is not local.
-      if (!diffContent) throw err;
+      if (!diffContent || correctnessMode) throw err;
     }
   } else if (!diffContent) {
     try {
       snapshot = captureStagedSnapshot(root);
-    } catch {
+    } catch (err) {
+      if (correctnessMode) throw err;
       snapshot = undefined;
     }
+  }
+  if (correctnessMode && !snapshot) {
+    throw new Error('Correctness mode requires an immutable git snapshot (staged index or committed range).');
   }
 
   // 1. Load rules
@@ -328,6 +360,53 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
 
   if (units.length === 0) {
     const coverage = coverageFor(new Set());
+    if (correctnessMode) {
+      const hadReviewableUnits = false;
+      const reviewedUnits = 0;
+      const completeness = deriveCompleteness({ coverage, hadReviewableUnits, reviewedUnits });
+      const verdict = deriveVerdict({
+        scannerFindings: scannerViolations,
+        findingsCount: 0,
+        rejectedCandidates: 0,
+        completeness: completeness.completeness,
+      });
+      const usage = tracker.snapshot();
+      const model = deriveModelStatus({ hadReviewableUnits, reviewedUnits });
+      const report = buildReviewReport({
+        snapshot: snapshot!,
+        coverage,
+        hunkDispositions: coverage?.hunks ?? [],
+        excludedFiles: coverage?.excluded ?? [],
+        completeness: completeness.completeness,
+        completenessReason: completeness.reason,
+        verdict: verdict.verdict,
+        verdictReason: verdict.reason,
+        findings: [],
+        rejectedCandidates: [],
+        deduplicatedCandidates: 0,
+        ...(scan?.report ? { scannerReport: scan.report } : {}),
+        scannerFindings: scannerViolations,
+        usage,
+        durationMs: Date.now() - started,
+        model,
+        review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+      });
+      return {
+        response: {
+          violations: scannerViolations,
+          status: verdict.verdict === 'changes_required' ? 'fail' : 'pass',
+          summary: verdict.reason,
+        },
+        rulesUsed: rules,
+        symbolsReviewed: 0,
+        durationMs: Date.now() - started,
+        scanners: scan?.report,
+        reviewMode: 'llm',
+        review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+        ...(coverage ? { coverage } : {}),
+        report,
+      };
+    }
     let summary = scannerViolations.length > 0
       ? `${scannerViolations.length} violation(s) found by scanners.`
       : 'No staged changes with identifiable symbols to review.';
@@ -371,6 +450,98 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     : snapshot
       ? enrichWithCallContextFromSnapshot(reviewUnits, snapshot, contextOptions)
       : enrichWithCallContext(reviewUnits, root, contextOptions);
+
+  if (correctnessMode) {
+    const correctnessBatches = batchCorrectnessUnitsByBudget(
+      unitsToSend,
+      snapshot!,
+      reviewCfg!.budgets.maxInputTokensPerCall,
+    );
+    const delivered = new Set<string>();
+    const batchOutcome = await runCorrectnessBatches({
+      options,
+      cfg: reviewCfg!,
+      tracker,
+      batches: correctnessBatches,
+      snapshot: snapshot!,
+      delivered,
+    });
+    const modelError = batchOutcome.error;
+    if (modelError) {
+      for (const unit of reviewUnits) {
+        if (unit.coverageId && !delivered.has(unit.coverageId)) {
+          incompleteReasons.set(unit.coverageId, `model review did not complete: ${modelError}`);
+        }
+      }
+      for (const unit of units.slice(reviewUnits.length)) {
+        if (unit.coverageId && !incompleteReasons.has(unit.coverageId)) {
+          incompleteReasons.set(unit.coverageId, 'review did not complete');
+        }
+      }
+    }
+
+    const validation = validateCorrectnessCandidates(snapshot!, batchOutcome.candidates);
+    const rejectedCandidates = [...batchOutcome.rejected, ...validation.rejected]
+      .sort((a, b) => a.index - b.index || a.stage.localeCompare(b.stage) || a.code.localeCompare(b.code));
+    const finalized = finalizeCorrectnessFindings(validation.accepted);
+    const coverage = coverageFor(delivered, incompleteReasons);
+    const reviewedUnits = coverage?.counts.reviewedUnits ?? delivered.size;
+    const hadReviewableUnits = units.length > 0;
+    const completeness = deriveCompleteness({
+      coverage,
+      hadReviewableUnits,
+      reviewedUnits,
+      ...(modelError ? { modelError } : {}),
+    });
+    const verdict = deriveVerdict({
+      scannerFindings: scannerViolations,
+      findingsCount: finalized.findings.length,
+      rejectedCandidates: rejectedCandidates.length,
+      completeness: completeness.completeness,
+      ...(modelError ? { modelError } : {}),
+    });
+    const usage = tracker.snapshot();
+    const model = deriveModelStatus({
+      hadReviewableUnits,
+      reviewedUnits,
+      ...(modelError ? { modelError } : {}),
+    });
+    const report = buildReviewReport({
+      snapshot: snapshot!,
+      coverage,
+      hunkDispositions: coverage?.hunks ?? [],
+      excludedFiles: coverage?.excluded ?? [],
+      completeness: completeness.completeness,
+      completenessReason: completeness.reason,
+      verdict: verdict.verdict,
+      verdictReason: verdict.reason,
+      findings: finalized.findings,
+      rejectedCandidates,
+      deduplicatedCandidates: finalized.deduplicated,
+      ...(scan?.report ? { scannerReport: scan.report } : {}),
+      scannerFindings: scannerViolations,
+      usage,
+      durationMs: Date.now() - started,
+      model,
+      review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+    });
+
+    return {
+      response: {
+        violations: scannerViolations,
+        status: verdict.verdict === 'changes_required' ? 'fail' : 'pass',
+        summary: verdict.reason,
+      },
+      rulesUsed: rules,
+      symbolsReviewed: coverage && !coverage.complete ? coverage.counts.reviewedUnits : units.length,
+      durationMs: Date.now() - started,
+      scanners: scan?.report,
+      reviewMode: 'llm',
+      review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+      ...(coverage ? { coverage } : {}),
+      report,
+    };
+  }
 
   // 5. Batch and review
   const allViolations: ReviewResponse['violations'] = [];
@@ -597,6 +768,164 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
     clearTimeout(timer);
     if (external) external.removeEventListener('abort', onExternalAbort);
   }
+}
+
+function batchCorrectnessUnitsByBudget(
+  units: SymbolDiffUnit[],
+  snapshot: ReviewSnapshot,
+  maxInputTokensPerCall: number,
+): SymbolDiffUnit[][] {
+  const systemPrompt = buildCorrectnessSystemPrompt();
+  const batches: SymbolDiffUnit[][] = [];
+  let current: SymbolDiffUnit[] = [];
+  const fits = (list: SymbolDiffUnit[]): boolean =>
+    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot)) <= maxInputTokensPerCall;
+
+  for (const unit of units) {
+    if (!fits([unit])) {
+      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot));
+      throw new ReviewBudgetError(
+        'maxInputTokensPerCall',
+        `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
+        `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
+      );
+    }
+    if (current.length > 0 && !fits([...current, unit])) {
+      batches.push(current);
+      current = [unit];
+    } else {
+      current.push(unit);
+    }
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
+interface CorrectnessBatchContext {
+  options: RunOptions;
+  cfg: ResolvedReviewConfig;
+  tracker: ReviewBudgetTracker;
+  batches: SymbolDiffUnit[][];
+  snapshot: ReviewSnapshot;
+  delivered: Set<string>;
+}
+
+interface CorrectnessBatchOutcome {
+  candidates: IndexedCorrectnessCandidate[];
+  rejected: RejectedCorrectnessCandidate[];
+  error?: string;
+}
+
+async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<CorrectnessBatchOutcome> {
+  const { options, cfg, tracker, batches, snapshot, delivered } = ctx;
+  const external = options.signal;
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = (): void => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, cfg.budgets.timeoutMs);
+  timer.unref?.();
+
+  const env = options.env ?? process.env;
+  const secrets = [
+    cfg.config.apiKey,
+    env.SKANNR_REVIEW_API_KEY,
+    env.SKANNR_GUARD_API_KEY,
+    env.OPENAI_API_KEY,
+    env.GEMINI_API_KEY,
+  ];
+
+  const candidates: IndexedCorrectnessCandidate[] = [];
+  const rejected: RejectedCorrectnessCandidate[] = [];
+  let indexOffset = 0;
+  let error: string | undefined;
+
+  try {
+    const concurrency = cfg.budgets.maxParallel;
+    for (let i = 0; i < batches.length; i += concurrency) {
+      if (external?.aborted) {
+        throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
+      }
+      const chunk = batches.slice(i, i + concurrency);
+      const settled = await Promise.allSettled(
+        chunk.map(async (batch) => {
+          const result = await runCorrectnessReviewWithDetails(cfg.config, batch, snapshot, {
+            restricted: true,
+            validateCapability: true,
+            requireReadOnlyFreshSession: true,
+            root: options.root,
+            signal: controller.signal,
+            timeoutMs: cfg.budgets.timeoutMs,
+            ...(options.adapter ? { adapter: options.adapter } : {}),
+            ...(options.runner ? { runner: options.runner } : {}),
+            sanitizePrompt: (text) => redactCredentials(text, secrets),
+            beforeCall: (info) => tracker.beforeCall(info),
+            onUsage: (usage) => tracker.recordUsage(usage),
+          });
+          return { batch, result };
+        }),
+      );
+
+      let chunkFailed = false;
+      for (const outcome of settled) {
+        if (outcome.status === 'fulfilled') {
+          const { batch, result } = outcome.value;
+          for (const unit of batch) {
+            if (unit.coverageId) delivered.add(unit.coverageId);
+          }
+          const maxIndex = Math.max(
+            -1,
+            ...result.candidates.map((c) => c.index),
+            ...result.rejected.map((r) => r.index),
+          );
+          candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
+          rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
+          indexOffset += maxIndex + 1;
+        } else if (!error) {
+          const reason = outcome.reason instanceof Error
+            ? outcome.reason.message.split('\n')[0]
+            : String(outcome.reason);
+          error = reason;
+          chunkFailed = true;
+        }
+      }
+      if (chunkFailed) {
+        if (timedOut) {
+          error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        }
+        break;
+      }
+      if (timedOut) {
+        error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        break;
+      }
+    }
+  } catch (err) {
+    if (!controller.signal.aborted) controller.abort();
+    if (err instanceof ProviderError && err.code === 'cancelled' && external?.aborted) {
+      throw err;
+    }
+    error = timedOut
+      ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
+      : err instanceof Error
+        ? err.message.split('\n')[0]
+        : String(err);
+  } finally {
+    clearTimeout(timer);
+    if (external) external.removeEventListener('abort', onExternalAbort);
+  }
+
+  return {
+    candidates,
+    rejected,
+    ...(error ? { error } : {}),
+  };
 }
 
 /** Split units into batches of the given size. */

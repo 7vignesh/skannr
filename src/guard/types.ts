@@ -2,6 +2,9 @@
  * Shared type definitions for the guard module.
  */
 
+import type { ReviewReportV1 } from './review/report';
+export type { ReviewReportV1 };
+
 /** Severity levels for rules and violations. */
 export type Severity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -196,6 +199,8 @@ export interface GuardResult {
   review?: ReviewMetadata;
   /** Snapshot diff coverage, present when the review was built from a review snapshot (#123). */
   coverage?: ReviewCoverage;
+  /** Present only in --mode correctness; legacy GuardResult fields remain intact. */
+  report?: ReviewReportV1;
 }
 
 /** Guard configuration (provider, model, etc.). */
