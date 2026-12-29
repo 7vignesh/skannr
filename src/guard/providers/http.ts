@@ -130,6 +130,9 @@ async function callOllama(
         ],
         stream: false,
         format: 'json',
+        ...(request.maxOutputTokens !== undefined
+          ? { options: { num_predict: request.maxOutputTokens } }
+          : {}),
       }),
       signal: control.signal,
     });
@@ -195,6 +198,9 @@ async function callOpenAI(
         ],
         response_format: { type: 'json_object' },
         temperature: 0.1,
+        ...(request.maxOutputTokens !== undefined
+          ? { max_tokens: request.maxOutputTokens }
+          : {}),
       }),
       signal: control.signal,
     });
@@ -262,6 +268,9 @@ async function callGemini(
       model: request.model,
       generationConfig: {
         responseMimeType: 'application/json',
+        ...(request.maxOutputTokens !== undefined
+          ? { maxOutputTokens: request.maxOutputTokens }
+          : {}),
       },
     });
 

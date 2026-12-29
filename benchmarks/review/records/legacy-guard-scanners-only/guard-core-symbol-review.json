@@ -29,6 +29,25 @@
       "osv-scanner if installed (otherwise reported as skipped)"
     ]
   },
+  "evaluation": {
+    "mode": "scanners-only",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "execution": "deterministic-replay",
+    "liveInference": false,
+    "budgets": {
+      "maxInputTokensPerCall": 0,
+      "maxTotalInputTokens": 0,
+      "maxOutputTokensPerCall": 0,
+      "maxTotalOutputTokens": 0,
+      "maxRequests": 0,
+      "timeoutMs": 360000,
+      "maxParallel": 1
+    },
+    "settings": {
+      "scannerPolicy": "scanners-only"
+    }
+  },
   "snapshot": {
     "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
     "baseCommit": "966fe582e0eae1a3bf572ed37a981161908250b4",
@@ -61,9 +80,9 @@
       "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
     ]
   },
-  "startedAt": "2026-12-28T20:54:51.207Z",
-  "finishedAt": "2026-12-28T20:54:51.358Z",
-  "durationMs": 151,
+  "startedAt": "2026-12-29T17:58:00.619Z",
+  "finishedAt": "2026-12-29T17:58:00.876Z",
+  "durationMs": 257,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -144,7 +163,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 84,
+    "durationMs": 193,
     "scanners": {
       "ran": [],
       "skipped": [

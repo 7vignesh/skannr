@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "guard-kiro-provider",
+  "reviewerId": "rv-53241bc100c3",
   "split": "calibration",
   "series": "guard-cli-providers",
   "title": "feat(guard): auto-detect CLI providers, no API key needed",

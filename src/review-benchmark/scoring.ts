@@ -14,7 +14,9 @@ import { isDeepStrictEqual } from 'util';
 import { DEFAULT_REVIEW_ROOT, type LoadedCase } from './corpus';
 import type { Adjudication, NormalizedFinding, RawReviewRecord, ReviewerDescriptor, UsageRecord, UsageValue } from './records';
 import { expectedSnapshotDescriptor } from './runner';
-import type { Baseline, OracleDefect, Severity, Split } from './schema';
+import { validateEvaluationRecord } from './evaluation';
+import { loadEvaluationProtocol, type LoadedEvaluationProtocol } from './protocol';
+import type { Baseline, EvaluationMode, OracleDefect, Severity, Split } from './schema';
 
 const Z_95 = 1.96;
 export const SEVERE_DEFECT_SEVERITIES: ReadonlySet<Severity> = new Set<Severity>(['high', 'critical']);
@@ -197,6 +199,7 @@ export interface CaseOutcome {
 
 export interface ReviewerReport {
   reviewer: ReviewerDescriptor;
+  evaluationModes: EvaluationMode[];
   coverage: {
     totalCases: number;
     completedCases: number;
@@ -326,8 +329,15 @@ export interface BaselineReport {
     paidInferencePerformed: boolean;
     notes: string[];
   };
+  protocol: {
+    protocolId: string;
+    sha256: string;
+    frozenAt: string;
+    liveModelRunsAuthorized: boolean;
+  };
   scope: {
     includedReviewerKinds: string[];
+    includedEvaluationModes: EvaluationMode[];
     semanticGuardReviewIncluded: boolean;
     note: string;
   };
@@ -351,7 +361,11 @@ export function recordsIndicatePaidInference(records: RawReviewRecord[]): boolea
 }
 
 export function datasetsIndicateLiveModelRuns(datasets: ReviewerDataset[]): boolean {
-  return datasets.some((dataset) => dataset.reviewer.kind === 'external-model');
+  return datasets.some(
+    (dataset) =>
+      dataset.reviewer.kind === 'external-model' ||
+      dataset.records.some((record) => record.evaluation.liveInference),
+  );
 }
 
 function normalizePath(value: string): string {
@@ -398,11 +412,20 @@ export function validateReviewRecords(
   baseline: Baseline,
   records: RawReviewRecord[],
   root: string = DEFAULT_REVIEW_ROOT,
+  protocol?: LoadedEvaluationProtocol,
 ): string[] {
   const problems: string[] = [];
   const caseById = new Map(cases.map((loaded) => [loaded.manifest.id, loaded]));
   const expectedCache = new Map<string, ReturnType<typeof expectedSnapshotDescriptor>>();
   const seenKeys = new Set<string>();
+  let resolvedProtocol = protocol;
+  if (!resolvedProtocol) {
+    try {
+      resolvedProtocol = loadEvaluationProtocol(root);
+    } catch (err) {
+      problems.push(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   for (const record of records) {
     const loaded = caseById.get(record.caseId);
@@ -415,6 +438,14 @@ export function validateReviewRecords(
       problems.push(`${record.reviewer.id}: duplicate raw record for case ${record.caseId}`);
     }
     seenKeys.add(key);
+    if (resolvedProtocol) {
+      problems.push(...validateEvaluationRecord(record, {
+        loaded,
+        baseline,
+        protocol: resolvedProtocol,
+        root,
+      }));
+    }
 
     let expected = expectedCache.get(record.caseId);
     if (!expected) {
@@ -794,8 +825,11 @@ export function scoreReviewerDataset(
     }
   }
 
+  const evaluationModes = [...new Set(dataset.records.map((record) => record.evaluation.mode))].sort() as EvaluationMode[];
+
   return {
     reviewer: dataset.reviewer,
+    evaluationModes,
     coverage: {
       totalCases,
       completedCases,
@@ -989,6 +1023,7 @@ export interface BuildReportOptions {
   cases: LoadedCase[];
   baseline: Baseline;
   datasets: ReviewerDataset[];
+  protocol?: LoadedEvaluationProtocol;
   generatedAt?: string;
   root?: string;
   bootstrapSeed?: number;
@@ -999,6 +1034,7 @@ export interface BuildReportOptions {
 
 export function buildReport(options: BuildReportOptions): BaselineReport {
   const root = options.root ?? DEFAULT_REVIEW_ROOT;
+  const protocol = options.protocol ?? loadEvaluationProtocol(root);
   const liveModelRunsPerformed =
     datasetsIndicateLiveModelRuns(options.datasets) || (options.liveModelRunsPerformed ?? false);
   const paidInferencePerformed =
@@ -1021,6 +1057,7 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
   const sortedDatasets = [...options.datasets].sort((a, b) => a.reviewer.id.localeCompare(b.reviewer.id));
   const reviewers = sortedDatasets.map((dataset) => scoreReviewerDataset(options.cases, options.baseline, dataset, root));
   const includedReviewerKinds = [...new Set(reviewers.map((reviewer) => reviewer.reviewer.kind))].sort();
+  const includedEvaluationModes = [...new Set(reviewers.flatMap((reviewer) => reviewer.evaluationModes))].sort() as EvaluationMode[];
   const semanticGuardReviewIncluded = includedReviewerKinds.includes('external-model');
 
   const caseIds = new Set<string>();
@@ -1075,6 +1112,12 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
       severeDefinition: 'high+critical',
       splits,
     },
+    protocol: {
+      protocolId: protocol.protocol.protocolId,
+      sha256: protocol.sha256,
+      frozenAt: protocol.protocol.frozenAt,
+      liveModelRunsAuthorized: protocol.protocol.liveModelRunsAuthorized,
+    },
     authorization: {
       liveModelRunsAuthorized: options.baseline.environment.liveModelRunsAuthorized,
       liveModelRunsPerformed,
@@ -1087,6 +1130,7 @@ export function buildReport(options: BuildReportOptions): BaselineReport {
     },
     scope: {
       includedReviewerKinds,
+      includedEvaluationModes,
       semanticGuardReviewIncluded,
       note: semanticGuardReviewIncluded
         ? 'This report includes at least one external-model reviewer. Semantic Guard LLM claims are limited to the separately recorded and authorized raw records supplied to the scorer.'

@@ -185,6 +185,10 @@ describe('isReviewModeRequested', () => {
       expect(isReviewModeRequested(empty, { secondModel: 'reviewer-2' }, {})).toBe(true);
       expect(isReviewModeRequested(empty, {}, { SKANNR_REVIEW_PROVIDER: 'ollama' })).toBe(true);
       expect(isReviewModeRequested(empty, {}, { SKANNR_GUARD_PRIVACY: 'offline' })).toBe(true);
+      expect(isReviewModeRequested(empty, {}, { SKANNR_REVIEW_MAX_OUTPUT_TOKENS_PER_CALL: '2048' })).toBe(true);
+      expect(isReviewModeRequested(empty, {}, { SKANNR_GUARD_MAX_TOTAL_OUTPUT_TOKENS: '8192' })).toBe(true);
+      expect(isReviewModeRequested(empty, { maxOutputTokensPerCall: 2048 }, {})).toBe(true);
+      expect(isReviewModeRequested(empty, { maxTotalOutputTokens: 8192 }, {})).toBe(true);
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
     }
@@ -210,6 +214,10 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(cfg.provider).toBe('ollama');
     expect(cfg.config.model).toBe('llama3');
     expect(cfg.budgets).toEqual(DEFAULT_REVIEW_BUDGETS);
+    expect(cfg.budgets).toMatchObject({
+      maxOutputTokensPerCall: 4096,
+      maxTotalOutputTokens: 40960,
+    });
     expect(cfg.exclude).toEqual([]);
     expect(cfg.transport).toBe('local');
     expect(cfg.remoteSourceTransfer).toBe(false);
@@ -220,6 +228,8 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(DEEP_REVIEW_BUDGETS).toEqual({
       maxInputTokensPerCall: 24000,
       maxTotalInputTokens: 250000,
+      maxOutputTokensPerCall: 4096,
+      maxTotalOutputTokens: 98304,
       maxRequests: 24,
       timeoutMs: 300000,
       maxParallel: 2,
@@ -255,6 +265,52 @@ describe('resolveReviewConfig precedence and validation', () => {
 
     const noSecond = resolveReviewConfig(temp({ provider: 'ollama' }), {}, {});
     expect(noSecond.secondModel).toBeUndefined();
+  });
+
+  it('resolves output token budgets and rejects reversed per-call/total caps', () => {
+    const root = temp({
+      provider: 'ollama',
+      budgets: {
+        maxOutputTokensPerCall: 2048,
+        maxTotalOutputTokens: 8192,
+      },
+    });
+    const fromFile = resolveReviewConfig(root, {}, {});
+    expect(fromFile.budgets).toMatchObject({
+      maxOutputTokensPerCall: 2048,
+      maxTotalOutputTokens: 8192,
+    });
+
+    const fromEnv = resolveReviewConfig(root, {}, {
+      SKANNR_REVIEW_MAX_OUTPUT_TOKENS_PER_CALL: '1024',
+      SKANNR_GUARD_MAX_TOTAL_OUTPUT_TOKENS: '4096',
+    });
+    expect(fromEnv.budgets).toMatchObject({
+      maxOutputTokensPerCall: 1024,
+      maxTotalOutputTokens: 4096,
+    });
+
+    const fromFlags = resolveReviewConfig(root, {
+      maxOutputTokensPerCall: 512,
+      maxTotalOutputTokens: 16384,
+    }, {
+      SKANNR_REVIEW_MAX_OUTPUT_TOKENS_PER_CALL: '1024',
+      SKANNR_REVIEW_MAX_TOTAL_OUTPUT_TOKENS: '4096',
+    });
+    expect(fromFlags.budgets).toMatchObject({
+      maxOutputTokensPerCall: 512,
+      maxTotalOutputTokens: 16384,
+    });
+
+    const reversed = temp({
+      provider: 'ollama',
+      budgets: { maxOutputTokensPerCall: 8192, maxTotalOutputTokens: 4096 },
+    });
+    expect(() => resolveReviewConfig(reversed, {}, {})).toThrow(/maxTotalOutputTokens.*must be >= maxOutputTokensPerCall/);
+    expect(() => resolveReviewConfig(temp({ provider: 'ollama' }), {
+      maxOutputTokensPerCall: 5000,
+      maxTotalOutputTokens: 1000,
+    }, {})).toThrow(/maxTotalOutputTokens/);
   });
 
   it('resolves flags > environment > review file > legacy file > defaults', () => {

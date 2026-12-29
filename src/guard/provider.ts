@@ -73,8 +73,9 @@ export interface LlmReviewOptions {
     attempt: number;
     systemPrompt: string;
     userPrompt: string;
-  }) => void | Promise<void>;
-  onUsage?: (usage: ProviderUsage) => void;
+  }) => void | { maxOutputTokens?: number } | Promise<void | { maxOutputTokens?: number }>;
+  onUsage?: (usage: ProviderUsage, outputText?: string) => void;
+  onCallFailed?: () => void;
   /**
    * Include every line of each unit's diff. New snapshot-backed reviews split
    * oversized hunks themselves and pass this so nothing is silently truncated.
@@ -269,6 +270,7 @@ async function callAdapter(
     purpose: ProviderPurpose;
     systemPrompt: string;
     userPrompt: string;
+    maxOutputTokens?: number;
     options: LlmReviewOptions;
   },
 ): Promise<ProviderCallResult> {
@@ -283,6 +285,7 @@ async function callAdapter(
       root: request.options.root,
       signal: request.options.signal,
       timeoutMs: request.options.timeoutMs,
+      ...(request.maxOutputTokens !== undefined ? { maxOutputTokens: request.maxOutputTokens } : {}),
       restricted: request.options.restricted,
     });
   } catch (err) {
@@ -328,14 +331,14 @@ export async function runLlmReviewWithDetails(
       ? options.sanitizePrompt(rawPrompt, 'user')
       : rawPrompt;
 
-    if (options.beforeCall) {
-      await options.beforeCall({
-        provider: config.provider,
-        attempt,
-        systemPrompt,
-        userPrompt: prompt,
-      });
-    }
+    const budget = options.beforeCall
+      ? await options.beforeCall({
+          provider: config.provider,
+          attempt,
+          systemPrompt,
+          userPrompt: prompt,
+        })
+      : undefined;
 
     let callResult: ProviderCallResult;
     try {
@@ -343,9 +346,13 @@ export async function runLlmReviewWithDetails(
         purpose,
         systemPrompt,
         userPrompt: prompt,
+        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
+          ? { maxOutputTokens: budget.maxOutputTokens }
+          : {}),
         options,
       });
     } catch (err) {
+      options.onCallFailed?.();
       throw err instanceof Error ? err : new Error(String(err));
     }
 
@@ -353,7 +360,7 @@ export async function runLlmReviewWithDetails(
       usage: callResult.usage,
       diagnostics: callResult.diagnostics,
     });
-    options.onUsage?.(callResult.usage);
+    options.onUsage?.(callResult.usage, callResult.text);
 
     const rawResponse = callResult.text;
 
@@ -444,24 +451,33 @@ export async function runCorrectnessReviewWithDetails(
       ? options.sanitizePrompt(rawPrompt, 'user')
       : rawPrompt;
 
-    if (options.beforeCall) {
-      await options.beforeCall({
-        provider: config.provider,
-        attempt,
+    const budget = options.beforeCall
+      ? await options.beforeCall({
+          provider: config.provider,
+          attempt,
+          systemPrompt,
+          userPrompt: prompt,
+        })
+      : undefined;
+
+    let callResult: ProviderCallResult;
+    try {
+      callResult = await callAdapter(adapter, config, {
+        purpose: 'review',
         systemPrompt,
         userPrompt: prompt,
+        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
+          ? { maxOutputTokens: budget.maxOutputTokens }
+          : {}),
+        options: { ...options, restricted: options.restricted ?? true },
       });
+    } catch (err) {
+      options.onCallFailed?.();
+      throw err;
     }
 
-    const callResult = await callAdapter(adapter, config, {
-      purpose: 'review',
-      systemPrompt,
-      userPrompt: prompt,
-      options: { ...options, restricted: options.restricted ?? true },
-    });
-
     calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
-    options.onUsage?.(callResult.usage);
+    options.onUsage?.(callResult.usage, callResult.text);
 
     try {
       const jsonStr = extractJson(callResult.text);
@@ -529,24 +545,33 @@ export async function runVerificationReviewWithDetails(
       ? options.sanitizePrompt(rawPrompt, 'user')
       : rawPrompt;
 
-    if (options.beforeCall) {
-      await options.beforeCall({
-        provider: config.provider,
-        attempt,
+    const budget = options.beforeCall
+      ? await options.beforeCall({
+          provider: config.provider,
+          attempt,
+          systemPrompt,
+          userPrompt: prompt,
+        })
+      : undefined;
+
+    let callResult: ProviderCallResult;
+    try {
+      callResult = await callAdapter(adapter, config, {
+        purpose: 'verification',
         systemPrompt,
         userPrompt: prompt,
+        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
+          ? { maxOutputTokens: budget.maxOutputTokens }
+          : {}),
+        options: { ...options, restricted: options.restricted ?? true },
       });
+    } catch (err) {
+      options.onCallFailed?.();
+      throw err;
     }
 
-    const callResult = await callAdapter(adapter, config, {
-      purpose: 'verification',
-      systemPrompt,
-      userPrompt: prompt,
-      options: { ...options, restricted: options.restricted ?? true },
-    });
-
     calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
-    options.onUsage?.(callResult.usage);
+    options.onUsage?.(callResult.usage, callResult.text);
 
     try {
       const jsonStr = extractJson(callResult.text);

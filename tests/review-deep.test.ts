@@ -760,6 +760,8 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     const matchedBudgets = {
       maxInputTokensPerCall: 24000,
       maxTotalInputTokens: 250000,
+      maxOutputTokensPerCall: 4096,
+      maxTotalOutputTokens: 40960,
       maxRequests: 4,
       timeoutMs: 30000,
       maxParallel: 1,

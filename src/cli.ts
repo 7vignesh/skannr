@@ -811,6 +811,8 @@ const guardCommand = program
   .option('--second-model <name>', 'optional explicitly chosen second model for deep-mode verification (no fallback)')
   .option('--max-input-tokens-per-call <n>', 'max estimated input tokens per model call', parsePositiveIntFlag)
   .option('--max-total-input-tokens <n>', 'max estimated total input tokens for the review', parsePositiveIntFlag)
+  .option('--max-output-tokens-per-call <n>', 'max output tokens requested per model call', parsePositiveIntFlag)
+  .option('--max-total-output-tokens <n>', 'max total output tokens for the review', parsePositiveIntFlag)
   .option('--max-requests <n>', 'max model requests including retries', parsePositiveIntFlag)
   .option('--timeout-seconds <n>', 'total review timeout in seconds', parsePositiveSecondsFlag)
   .option('--max-parallel <n>', 'max parallel model requests', parsePositiveIntFlag)
@@ -843,6 +845,8 @@ const guardCommand = program
     secondModel?: string;
     maxInputTokensPerCall?: number;
     maxTotalInputTokens?: number;
+    maxOutputTokensPerCall?: number;
+    maxTotalOutputTokens?: number;
     maxRequests?: number;
     timeoutSeconds?: number;
     maxParallel?: number;
@@ -865,6 +869,8 @@ const guardCommand = program
         secondModel: cmdOpts.secondModel,
         maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
         maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
+        maxOutputTokensPerCall: cmdOpts.maxOutputTokensPerCall,
+        maxTotalOutputTokens: cmdOpts.maxTotalOutputTokens,
         maxRequests: cmdOpts.maxRequests,
         timeoutMs: cmdOpts.timeoutSeconds,
         maxParallel: cmdOpts.maxParallel,
@@ -905,6 +911,8 @@ const guardCommand = program
         secondModel: cmdOpts.secondModel,
         maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
         maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
+        maxOutputTokensPerCall: cmdOpts.maxOutputTokensPerCall,
+        maxTotalOutputTokens: cmdOpts.maxTotalOutputTokens,
         maxRequests: cmdOpts.maxRequests,
         timeoutMs: cmdOpts.timeoutSeconds,
         maxParallel: cmdOpts.maxParallel,

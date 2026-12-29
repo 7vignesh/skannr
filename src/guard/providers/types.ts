@@ -50,6 +50,8 @@ export interface ProviderCallRequest {
   root?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Provider-side output token ceiling when the adapter supports it. */
+  maxOutputTokens?: number;
   /**
    * Apply read-only/non-interactive restrictions where the CLI supports them.
    * Legacy Guard calls leave this false to preserve the old provider commands.

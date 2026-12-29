@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "telemetry-stdout",
+  "reviewerId": "rv-425d75a7b816",
   "split": "calibration",
   "series": "telemetry-2026-05",
   "title": "feat(cli): opt-in anonymous usage telemetry (PROMPT 9)",

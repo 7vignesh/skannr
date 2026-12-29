@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "skannr-review-evaluation-gate0-v1",
+  "frozenAt": "2026-12-29",
+  "status": "frozen",
+  "liveModelRunsAuthorized": false,
+  "modes": [
+    {
+      "mode": "scanners-only",
+      "purpose": "Deterministic scanner floor; not a semantic model-quality baseline.",
+      "settings": {
+        "scannerPolicy": "scanners-only"
+      },
+      "budgets": {
+        "maxInputTokensPerCall": 0,
+        "maxTotalInputTokens": 0,
+        "maxOutputTokensPerCall": 0,
+        "maxTotalOutputTokens": 0,
+        "maxRequests": 0,
+        "timeoutMs": 360000,
+        "maxParallel": 1
+      }
+    },
+    {
+      "mode": "rules",
+      "purpose": "Legacy Guard rules-based semantic review under standard budgets.",
+      "settings": {
+        "scannerPolicy": "enabled",
+        "contextPolicy": "none",
+        "verification": "none"
+      },
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      }
+    },
+    {
+      "mode": "correctness",
+      "purpose": "Snapshot-backed correctness review with selective context under standard budgets.",
+      "settings": {
+        "scannerPolicy": "enabled",
+        "contextPolicy": "selective",
+        "verification": "same-model"
+      },
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      }
+    },
+    {
+      "mode": "deep",
+      "purpose": "Opt-in bounded routed passes with snapshot context broker and verification.",
+      "settings": {
+        "scannerPolicy": "enabled",
+        "contextPolicy": "broker-routed",
+        "verification": "same-model"
+      },
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 250000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 98304,
+        "maxRequests": 24,
+        "timeoutMs": 300000,
+        "maxParallel": 2
+      }
+    }
+  ],
+  "scannerPolicy": "Run deterministic scanners identically across semantic arms when available; report the scanners-only floor separately and record scanner availability in every raw record.",
+  "splitPolicy": {
+    "development": "Tuning and protocol debugging only; never used for final claims.",
+    "calibration": "Threshold and budget calibration only; never used for final claims.",
+    "holdout": "Frozen for a single final evaluation after the protocol and labels are human-confirmed."
+  },
+  "blinding": {
+    "reviewerIds": "Reviewer input uses only opaque rv- ids and contains no internal case ids, split, verdict, defect labels, fix commits or regression test names.",
+    "adjudication": "Adjudicators receive opaque reviewer ids and are blinded to reviewer identity and mode."
+  },
+  "adjudication": {
+    "humanConfirmationRequired": true,
+    "agentLabelsAreProvisional": true,
+    "procedure": "adjudication/README.md",
+    "pendingQueue": "adjudication/pending.json"
+  },
+  "metrics": [
+    "coverage",
+    "defect_recall",
+    "severe_defect_recall",
+    "finding_precision",
+    "clean_noise",
+    "attribution",
+    "completeness",
+    "latency",
+    "reported_and_estimated_usage",
+    "budget_exhaustion"
+  ],
+  "statistics": {
+    "pairedBootstrapSeed": 20261228,
+    "pairedBootstrapIterations": 1000,
+    "confidenceLevel": "95%"
+  },
+  "experimentBudget": {
+    "maxCases": 50,
+    "maxRequests": 2200,
+    "maxInputTokens": 22500000,
+    "maxOutputTokens": 9011200
+  },
+  "humanConfirmationRequired": [
+    "Independent human confirmation of every defect and clean label.",
+    "Approval of expanded corpus selection and holdout membership.",
+    "Approval of provider, model, rate card, spending cap and second-model use before any live run.",
+    "Quality and release thresholds before opening the frozen holdout.",
+    "Resolution of whether and when live model runs are authorized."
+  ],
+  "notes": [
+    "This Gate 0 protocol is frozen for offline evaluation, deterministic replay and human adjudication preparation only.",
+    "No live or paid model inference is authorized by this protocol.",
+    "Unconfirmed agent labels must remain humanConfirmed=false until independent sign-off is recorded."
+  ]
+}

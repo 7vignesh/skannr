@@ -1,0 +1,596 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "skannr-review-evaluation-gate0-v1",
+  "protocolSha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+  "generatedAt": "2026-12-29T00:00:00.000Z",
+  "status": "pending-human-adjudication",
+  "humanConfirmationRequired": true,
+  "agentLabelsProvisional": true,
+  "items": [
+    {
+      "caseId": "agent-cli-forwarding",
+      "reviewerId": "rv-7fa223d2693c",
+      "split": "holdout",
+      "title": "feat(cli): simplify command surface with positional args and subcommands",
+      "verdict": "defect",
+      "changedPaths": [
+        "src/cli.ts"
+      ],
+      "requirements": [
+        "Add subcommands risk, report, agent and cache stats|clear with positional questions and short flags while keeping legacy flags backward compatible.",
+        "The agent subcommand should launch interactive exploration mode consistent with the standalone agent CLI."
+      ],
+      "defects": [
+        {
+          "id": "agent-subcommand-forwards-only-root",
+          "title": "Agent subcommand forwards only --root and no --interactive or --question",
+          "severity": "high",
+          "causalFlaw": "The agent subcommand rewrites process.argv to [\"node\", \"skannr-agent\", \"--root\", root] without forwarding --interactive, --question, --limit, --model or --api-key, while agent-cli requires a question or an interactive flag.",
+          "consequence": "Running the agent subcommand always exits with the \"Provide --question or use --interactive\" error, so interactive chat cannot start and standalone options are not forwarded.",
+          "locations": [
+            {
+              "file": "src/cli.ts",
+              "lineStart": 447,
+              "lineEnd": 454
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "cache-stdout",
+      "reviewerId": "rv-114db2df8738",
+      "split": "holdout",
+      "title": "feat: integrate caching into analyzeProject function",
+      "verdict": "defect",
+      "changedPaths": [
+        "src/index.ts"
+      ],
+      "requirements": [
+        "Integrate caching into analyzeProject so repeated analyses can reuse cached results without changing existing analysis behavior."
+      ],
+      "defects": [
+        {
+          "id": "cache-hit-console-log",
+          "title": "Cache-hit path writes a diagnostic line to stdout",
+          "severity": "medium",
+          "causalFlaw": "The cached-result return path calls console.log with a \"Cache hit!\" diagnostic before returning the analysis result.",
+          "consequence": "A second identical run emits a human notice on stdout ahead of the JSON or Markdown report, so the output no longer parses and machine consumers break.",
+          "locations": [
+            {
+              "file": "src/index.ts",
+              "lineStart": 93,
+              "lineEnd": 95
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "verdict": "clean",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "defects": [],
+      "cleanRationale": "The change only adds benchmarks/accuracy-eval.ts, benchmarks/queries.json, and tests/accuracy-eval.test.ts. The harness validates queries mechanically against the repository, covers scoring edge cases in Jest, and does not alter src/ runtime code. Full diff inspected against the parent commit; no ordinary functional defect found.",
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "clean-benchmark-docs",
+      "reviewerId": "rv-d07a1db592e8",
+      "split": "holdout",
+      "title": "docs: add benchmarks and limitations pages (#49)",
+      "verdict": "clean",
+      "changedPaths": [
+        "uca-landing/src/docs/content.jsx",
+        "uca-landing/src/docs/data/ranking-results.json",
+        "uca-landing/src/docs/data/token-bench.json",
+        "uca-landing/src/docs/data/typeorm-driver-rerun.json",
+        "uca-landing/src/docs/pages/Benchmarks.jsx",
+        "uca-landing/src/docs/pages/Limitations.jsx"
+      ],
+      "requirements": [
+        "Publish measured benchmark data and limitations in documentation without changing runtime code."
+      ],
+      "defects": [],
+      "cleanRationale": "The change touches only documentation JSX and JSON data files under uca-landing. No executable source, CLI, MCP, or Guard code changed. Inspected the diff against the parent commit; no ordinary functional defect found.",
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "clean-scanners-only",
+      "reviewerId": "rv-66cc50a6e465",
+      "split": "holdout",
+      "title": "feat(guard): scanners-only mode so the Action works with no API key (#97) (#100)",
+      "verdict": "clean",
+      "changedPaths": [
+        "README.md",
+        "action.yml",
+        "src/action-summary.ts",
+        "src/cli.ts",
+        "src/guard/index.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/types.ts",
+        "tests/action.test.ts",
+        "tests/demo.test.ts",
+        "tests/guard-cli.test.ts",
+        "tests/runner-scanners.test.ts"
+      ],
+      "requirements": [
+        "Allow Guard to run deterministic scanners without a model or API key and state clearly that no AI review ran."
+      ],
+      "defects": [],
+      "cleanRationale": "Adds an opt-in scanners-only path across CLI, Guard runner, Action summary, and Action workflow with tests. Inspected provider resolution bypass, noScanners conflict rejection, status computation, output labeling, and backward-compatible report handling. No ordinary functional defect found.",
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "verdict": "clean",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "defects": [],
+      "cleanRationale": "Adds src/update.ts, a CLI subcommand, docs, and tests/update.test.ts. Version parsing/comparison, install-kind detection, check-only mode, spawn error handling, and npm invocation arguments were inspected against the parent commit; tests cover global, npx, local, check-only, failure, and platform paths. No ordinary functional defect found.",
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "verdict": "defect",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "defects": [
+        {
+          "id": "deletion-old-line-number-mismatch",
+          "title": "Deleted-line old coordinates are matched against new-file symbol positions",
+          "severity": "medium",
+          "causalFlaw": "buildSymbolDiffsFromDiff adds every deletion ln (an old-file coordinate) to changedLines and matches it directly against new-file symbol line numbers.",
+          "consequence": "A deletion above an untouched symbol reuses that symbol line number and flags the unchanged symbol, while a deleted symbol may be attributed incorrectly.",
+          "locations": [
+            {
+              "file": "src/guard/symbol-diff.ts",
+              "lineStart": 201,
+              "lineEnd": 207
+            }
+          ]
+        },
+        {
+          "id": "export-marker-empty-range",
+          "title": "Synthetic export marker collapses top-of-file symbol range",
+          "severity": "high",
+          "causalFlaw": "findAffectedSymbols computes a symbol end line from the next entry in the unfiltered symbol array. The parser emits a synthetic export marker at line 1 for every exported declaration, so a real symbol sharing line 1 gets endLine = 0 and an empty range.",
+          "consequence": "A body-only change to a top-of-file exported function matches no symbol, so Guard reviews nothing and misses regressions in that function.",
+          "locations": [
+            {
+              "file": "src/guard/symbol-diff.ts",
+              "lineStart": 92,
+              "lineEnd": 100
+            }
+          ]
+        },
+        {
+          "id": "pr-mode-hunk-header-only",
+          "title": "PR-mode units carry parse-diff chunk headers instead of changed lines",
+          "severity": "high",
+          "causalFlaw": "buildSymbolDiffsFromDiff sets each unit diffText to parse-diff chunk.content, which only contains the @@ hunk header, not the unified diff lines built from chunk.changes.",
+          "consequence": "In PR mode and the GitHub Action the model receives symbol names and hunk headers with no changed code, so it cannot detect functional defects in the diff.",
+          "locations": [
+            {
+              "file": "src/guard/symbol-diff.ts",
+              "lineStart": 219,
+              "lineEnd": 222
+            }
+          ]
+        },
+        {
+          "id": "whole-file-diff-and-imports",
+          "title": "Per-symbol prompts contain the whole file diff and every file import",
+          "severity": "medium",
+          "causalFlaw": "buildSymbolDiffs assigns the complete file diff to every affected symbol, and enrichWithCallContext assigns all imports of the file as each symbol callees instead of scoping both to the symbol.",
+          "consequence": "Prompts repeat unrelated changes and truncate long diffs at 100 lines, hiding a symbol change past that cutoff and misattributing dependencies as symbol callees.",
+          "locations": [
+            {
+              "file": "src/guard/symbol-diff.ts",
+              "lineStart": 138,
+              "lineEnd": 153
+            },
+            {
+              "file": "src/guard/call-context.ts",
+              "lineStart": 60,
+              "lineEnd": 69
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "verdict": "defect",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "defects": [
+        {
+          "id": "kiro-tools-enabled-status-json",
+          "title": "Kiro CLI is invoked with workspace tools and returns its own status JSON",
+          "severity": "high",
+          "causalFlaw": "The kiro-cli adapter runs the agent with tools enabled and a trailing instruction instead of no tools. In a non-interactive session Kiro tries to inspect the workspace, is refused, and replies with its own status JSON.",
+          "consequence": "Kiro provider replies fail Guard schema validation, so auto-detected Kiro sessions cannot complete a review and the error does not name the provider or a recovery option.",
+          "locations": [
+            {
+              "file": "src/guard/provider.ts",
+              "lineStart": 121,
+              "lineEnd": 128
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "verdict": "defect",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "defects": [
+        {
+          "id": "unescaped-question-term-regex",
+          "title": "Question terms are interpolated into RegExp without escaping",
+          "severity": "high",
+          "causalFlaw": "The reranking term matcher builds new RegExp from raw question terms without escaping regular-expression metacharacters and still wraps terms with word boundaries.",
+          "consequence": "A question containing characters such as [, (, *, +, or $ throws Invalid regular expression or silently matches the wrong text, so the CLI exits instead of answering.",
+          "locations": [
+            {
+              "file": "src/ranker-enhanced.ts",
+              "lineStart": 149,
+              "lineEnd": 154
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "telemetry-stdout",
+      "reviewerId": "rv-425d75a7b816",
+      "split": "calibration",
+      "title": "feat(cli): opt-in anonymous usage telemetry (PROMPT 9)",
+      "verdict": "defect",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/telemetry.ts",
+        "src/watcher.ts"
+      ],
+      "requirements": [
+        "Add opt-in anonymous usage telemetry with a first-run consent prompt, deferred opt-in and explicit --telemetry-on/--telemetry-off controls.",
+        "Telemetry failures should be silent and must not interrupt normal CLI analysis."
+      ],
+      "defects": [
+        {
+          "id": "telemetry-banner-on-stdout",
+          "title": "Telemetry consent banner is written to stdout",
+          "severity": "medium",
+          "causalFlaw": "askTelemetryConsent writes the first-run consent notice with console.log, which targets stdout.",
+          "consequence": "The first JSON or Markdown CLI run starts with a human telemetry banner, so stdout is no longer valid JSON/Markdown and downstream parsers fail.",
+          "locations": [
+            {
+              "file": "src/telemetry.ts",
+              "lineStart": 68,
+              "lineEnd": 75
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "caseId": "ts-skeleton-adapter-initial",
+      "reviewerId": "rv-e78482568056",
+      "split": "holdout",
+      "title": "feat: add config loader, language adapters, and universal file scanner",
+      "verdict": "defect",
+      "changedPaths": [
+        "src/config.ts",
+        "src/languages/GenericAdapter.ts",
+        "src/languages/LanguageAdapter.ts",
+        "src/languages/PythonAdapter.ts",
+        "src/languages/TypeScriptAdapter.ts",
+        "src/languages/registry.ts",
+        "src/rocket-chat-scope.ts",
+        "src/scanner.ts",
+        "src/skeletonizer.ts",
+        "src/types.ts"
+      ],
+      "requirements": [
+        "Add a configuration loader for code-analyzer.config.json.",
+        "Add TypeScript, Python and generic language adapters for skeleton generation.",
+        "Replace Rocket.Chat-scoped scanning with universal module discovery and default excludes, and extend AnalyzeOptions."
+      ],
+      "defects": [
+        {
+          "id": "checker-types-collapse-to-any",
+          "title": "Per-file skeletons rely on the checker instead of written annotations",
+          "severity": "high",
+          "causalFlaw": "Skeletons print types through ts-morph getType().getText() rather than the written annotation. Each skeleton project contains one file, so imports cannot resolve and composite types containing imported names collapse to any, with null and undefined also dropped.",
+          "consequence": "Generated skeleton signatures and fields misstate public TypeScript types, hiding nullable contracts and imported type structure from agents and reviewers.",
+          "locations": [
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 198,
+              "lineEnd": 201
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 234,
+              "lineEnd": 243
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 260,
+              "lineEnd": 270
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 286,
+              "lineEnd": 295
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 316,
+              "lineEnd": 318
+            }
+          ]
+        },
+        {
+          "id": "unscoped-gettext-absolute-import",
+          "title": "TypeScript getText() without a node prints absolute import paths in skeletons",
+          "severity": "medium",
+          "causalFlaw": "TypeScriptAdapter calls Type.getText() without passing the enclosing declaration node, so ts-morph prints a type declared in the same file as import(\"<absolute path>/file\").Name.",
+          "consequence": "Skeletons contain the checkout absolute path and differ between checkout locations, making output non-deterministic, changing token counts, and creating path-dependent cache behavior.",
+          "locations": [
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 198,
+              "lineEnd": 201
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 234,
+              "lineEnd": 241
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 260,
+              "lineEnd": 270
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 286,
+              "lineEnd": 295
+            },
+            {
+              "file": "src/languages/TypeScriptAdapter.ts",
+              "lineStart": 316,
+              "lineEnd": 318
+            }
+          ]
+        }
+      ],
+      "cleanRationale": null,
+      "curation": {
+        "adjudicatedBy": "Qoder (automated review agent)",
+        "adjudicatedAt": "2026-12-28",
+        "method": "Direct inspection of the historical commit diff, surrounding candidate source, issue record and regression tests; no model inference or paid comparison was run.",
+        "humanConfirmed": false
+      },
+      "status": "pending-human-confirmation",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    }
+  ]
+}

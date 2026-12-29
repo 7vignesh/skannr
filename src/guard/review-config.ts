@@ -21,6 +21,8 @@ export const REVIEW_CONFIG_PATH = '.skannr/review.json';
 export const DEFAULT_REVIEW_BUDGETS: ReviewBudgets = {
   maxInputTokensPerCall: 24000,
   maxTotalInputTokens: 100000,
+  maxOutputTokensPerCall: 4096,
+  maxTotalOutputTokens: 40960,
   maxRequests: 10,
   timeoutMs: 180000,
   maxParallel: 2,
@@ -30,6 +32,8 @@ export const DEFAULT_REVIEW_BUDGETS: ReviewBudgets = {
 export const DEEP_REVIEW_BUDGETS: ReviewBudgets = {
   maxInputTokensPerCall: 24000,
   maxTotalInputTokens: 250000,
+  maxOutputTokensPerCall: 4096,
+  maxTotalOutputTokens: 98304,
   maxRequests: 24,
   timeoutMs: 300000,
   maxParallel: 2,
@@ -46,6 +50,8 @@ export interface ReviewOverrides {
   model?: string;
   maxInputTokensPerCall?: number;
   maxTotalInputTokens?: number;
+  maxOutputTokensPerCall?: number;
+  maxTotalOutputTokens?: number;
   maxRequests?: number;
   timeoutMs?: number;
   maxParallel?: number;
@@ -93,6 +99,8 @@ const positiveInt = z.number().int().positive();
 const BudgetSchema = z.object({
   maxInputTokensPerCall: positiveInt.optional(),
   maxTotalInputTokens: positiveInt.optional(),
+  maxOutputTokensPerCall: positiveInt.optional(),
+  maxTotalOutputTokens: positiveInt.optional(),
   maxRequests: positiveInt.optional(),
   timeoutMs: positiveInt.optional(),
   timeoutSeconds: z.number().positive().optional(),
@@ -136,6 +144,11 @@ function normalizeBudgetInput(input: unknown): unknown {
   moveAlias('totalInputTokens', 'maxTotalInputTokens');
   moveAlias('maxTotalTokens', 'maxTotalInputTokens');
   moveAlias('totalEstimatedInputTokens', 'maxTotalInputTokens');
+  moveAlias('outputTokensPerCall', 'maxOutputTokensPerCall');
+  moveAlias('maxOutputTokens', 'maxOutputTokensPerCall');
+  moveAlias('maxOutputTokensPerRequest', 'maxOutputTokensPerCall');
+  moveAlias('totalOutputTokens', 'maxTotalOutputTokens');
+  moveAlias('maxTotalOutputTokensPerReview', 'maxTotalOutputTokens');
   moveAlias('requests', 'maxRequests');
   moveAlias('maxRequestCount', 'maxRequests');
   moveAlias('parallel', 'maxParallel');
@@ -186,6 +199,8 @@ function normalizeReviewConfigInput(input: unknown): unknown {
     'maxInputTokensPerCall', 'inputTokensPerCall', 'maxInputTokensPerRequest',
     'maxInputTokens', 'maxTokensPerCall', 'perCallInputTokens',
     'maxTotalInputTokens', 'totalInputTokens', 'maxTotalTokens', 'totalEstimatedInputTokens',
+    'maxOutputTokensPerCall', 'outputTokensPerCall', 'maxOutputTokens', 'maxOutputTokensPerRequest',
+    'maxTotalOutputTokens', 'totalOutputTokens', 'maxTotalOutputTokensPerReview',
     'maxRequests', 'requests', 'maxRequestCount',
     'timeoutMs', 'timeoutSeconds', 'timeoutSecondsTotal', 'timeout',
     'maxParallel', 'parallel', 'parallelism', 'maxConcurrency', 'concurrency',
@@ -281,6 +296,8 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_REVIEW_MAX_INPUT_TOKENS_PER_CALL',
   'SKANNR_REVIEW_MAX_INPUT_TOKENS',
   'SKANNR_REVIEW_MAX_TOTAL_INPUT_TOKENS',
+  'SKANNR_REVIEW_MAX_OUTPUT_TOKENS_PER_CALL',
+  'SKANNR_REVIEW_MAX_TOTAL_OUTPUT_TOKENS',
   'SKANNR_REVIEW_MAX_REQUESTS',
   'SKANNR_REVIEW_TIMEOUT_MS',
   'SKANNR_REVIEW_TIMEOUT_SECONDS',
@@ -293,6 +310,8 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_GUARD_PRIVACY',
   'SKANNR_GUARD_MAX_INPUT_TOKENS_PER_CALL',
   'SKANNR_GUARD_MAX_TOTAL_INPUT_TOKENS',
+  'SKANNR_GUARD_MAX_OUTPUT_TOKENS_PER_CALL',
+  'SKANNR_GUARD_MAX_TOTAL_OUTPUT_TOKENS',
   'SKANNR_GUARD_MAX_REQUESTS',
   'SKANNR_GUARD_TIMEOUT_MS',
   'SKANNR_GUARD_MAX_PARALLEL',
@@ -312,6 +331,8 @@ export function isReviewModeRequested(
   if (
     overrides.maxInputTokensPerCall !== undefined ||
     overrides.maxTotalInputTokens !== undefined ||
+    overrides.maxOutputTokensPerCall !== undefined ||
+    overrides.maxTotalOutputTokens !== undefined ||
     overrides.maxRequests !== undefined ||
     overrides.timeoutMs !== undefined ||
     overrides.maxParallel !== undefined
@@ -557,6 +578,22 @@ export function resolveReviewConfig(
       fileCfg?.budgets?.maxTotalInputTokens,
       budgetDefaults,
     ),
+    maxOutputTokensPerCall: resolveBudget(
+      'maxOutputTokensPerCall',
+      overrides.maxOutputTokensPerCall,
+      env,
+      ['SKANNR_REVIEW_MAX_OUTPUT_TOKENS_PER_CALL', 'SKANNR_GUARD_MAX_OUTPUT_TOKENS_PER_CALL'],
+      fileCfg?.budgets?.maxOutputTokensPerCall,
+      budgetDefaults,
+    ),
+    maxTotalOutputTokens: resolveBudget(
+      'maxTotalOutputTokens',
+      overrides.maxTotalOutputTokens,
+      env,
+      ['SKANNR_REVIEW_MAX_TOTAL_OUTPUT_TOKENS', 'SKANNR_GUARD_MAX_TOTAL_OUTPUT_TOKENS'],
+      fileCfg?.budgets?.maxTotalOutputTokens,
+      budgetDefaults,
+    ),
     maxRequests: resolveBudget(
       'maxRequests',
       overrides.maxRequests,
@@ -585,6 +622,13 @@ export function resolveReviewConfig(
       budgetDefaults,
     ),
   };
+
+  if (budgets.maxTotalOutputTokens < budgets.maxOutputTokensPerCall) {
+    throw new Error(
+      `Invalid review budgets: maxTotalOutputTokens (${budgets.maxTotalOutputTokens}) ` +
+      `must be >= maxOutputTokensPerCall (${budgets.maxOutputTokensPerCall}).`,
+    );
+  }
 
   let exclude: string[] = [];
   if (overrides.exclude && overrides.exclude.length > 0) {

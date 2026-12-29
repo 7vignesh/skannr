@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "agent-cli-forwarding",
+  "reviewerId": "rv-7fa223d2693c",
   "split": "holdout",
   "series": "agent-cli-2026-07",
   "title": "feat(cli): simplify command surface with positional args and subcommands",

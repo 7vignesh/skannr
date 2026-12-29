@@ -29,6 +29,25 @@
       "osv-scanner if installed (otherwise reported as skipped)"
     ]
   },
+  "evaluation": {
+    "mode": "scanners-only",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "execution": "deterministic-replay",
+    "liveInference": false,
+    "budgets": {
+      "maxInputTokensPerCall": 0,
+      "maxTotalInputTokens": 0,
+      "maxOutputTokensPerCall": 0,
+      "maxTotalOutputTokens": 0,
+      "maxRequests": 0,
+      "timeoutMs": 360000,
+      "maxParallel": 1
+    },
+    "settings": {
+      "scannerPolicy": "scanners-only"
+    }
+  },
   "snapshot": {
     "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
     "baseCommit": "92eee1a54a43daf2ef209e3d26c2f9ff860044b2",
@@ -49,9 +68,9 @@
       "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
     ]
   },
-  "startedAt": "2026-12-28T20:54:51.363Z",
-  "finishedAt": "2026-12-28T20:54:51.452Z",
-  "durationMs": 89,
+  "startedAt": "2026-12-29T17:58:00.881Z",
+  "finishedAt": "2026-12-29T17:58:01.039Z",
+  "durationMs": 158,
   "status": "completed",
   "failure": null,
   "findings": [],
@@ -132,7 +151,7 @@
       }
     ],
     "symbolsReviewed": 0,
-    "durationMs": 32,
+    "durationMs": 103,
     "scanners": {
       "ran": [],
       "skipped": [

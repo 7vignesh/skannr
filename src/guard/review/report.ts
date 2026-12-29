@@ -214,6 +214,7 @@ const UsageSchema = z.object({
   providerUsageComplete: z.boolean(),
   providerInputTokens: z.number().nonnegative().optional(),
   providerOutputTokens: z.number().nonnegative().optional(),
+  estimatedOutputTokens: z.number().nonnegative().optional(),
   source: z.enum(['provider', 'mixed', 'estimated', 'none']),
   note: z.string(),
 }).strict();

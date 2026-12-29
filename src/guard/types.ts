@@ -151,6 +151,8 @@ export interface ReviewResponse {
 export interface ReviewBudgets {
   maxInputTokensPerCall: number;
   maxTotalInputTokens: number;
+  maxOutputTokensPerCall: number;
+  maxTotalOutputTokens: number;
   maxRequests: number;
   timeoutMs: number;
   maxParallel: number;
@@ -167,6 +169,8 @@ export interface ReviewUsageSummary {
   providerUsageComplete: boolean;
   providerInputTokens?: number;
   providerOutputTokens?: number;
+  /** Output tokens estimated from response text when the provider omitted usage. */
+  estimatedOutputTokens?: number;
   source: 'provider' | 'mixed' | 'estimated' | 'none';
   note: string;
 }

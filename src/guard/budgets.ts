@@ -47,14 +47,23 @@ export class ReviewBudgetTracker {
   private providerOutputTotal = 0;
   private hasProviderInput = false;
   private hasProviderOutput = false;
+  private reservedOutputTokens = 0;
+  private pendingOutputReservations: number[] = [];
+  private countedOutputTokens = 0;
+  private estimatedOutputTotal = 0;
+  private hasEstimatedOutput = false;
 
   constructor(budgets: ReviewBudgets, signal?: AbortSignal) {
     this.budgets = budgets;
     this.signal = signal;
   }
 
-  /** Throws before a request (including retries) that would exceed a budget. */
-  beforeCall(info: BudgetCallInfo): void {
+  /**
+   * Throws before a request (including retries) that would exceed a budget.
+   * Reserves an enforceable per-call output ceiling against the total output
+   * budget and returns the limit that must be passed to the provider.
+   */
+  beforeCall(info: BudgetCallInfo): { maxOutputTokens: number } {
     if (this.signal?.aborted) {
       throw new ProviderError('cancelled', info.provider, `Provider call cancelled (${info.provider}).`);
     }
@@ -82,11 +91,35 @@ export class ReviewBudgetTracker {
       );
     }
 
+    const remainingOutput = this.budgets.maxTotalOutputTokens -
+      this.countedOutputTokens -
+      this.reservedOutputTokens;
+    const maxOutputTokens = Math.min(this.budgets.maxOutputTokensPerCall, remainingOutput);
+    if (maxOutputTokens <= 0) {
+      throw new ReviewBudgetError(
+        'maxTotalOutputTokens',
+        `Review budget exceeded: no output token allowance remains ` +
+          `(used ${this.countedOutputTokens}, reserved ${this.reservedOutputTokens}, limit ${this.budgets.maxTotalOutputTokens}).`,
+      );
+    }
+
     this.requestsUsed += 1;
     this.estimatedInputTotal += input;
+    this.reservedOutputTokens += maxOutputTokens;
+    this.pendingOutputReservations.push(maxOutputTokens);
+    return { maxOutputTokens };
   }
 
-  recordUsage(usage: ProviderUsage): void {
+  /** Release a reservation when the provider call fails without returning usage. */
+  releaseCall(): void {
+    const reserved = this.pendingOutputReservations.shift() ?? 0;
+    this.reservedOutputTokens = Math.max(0, this.reservedOutputTokens - reserved);
+  }
+
+  recordUsage(usage: ProviderUsage, outputText?: string): void {
+    const reserved = this.pendingOutputReservations.shift() ?? 0;
+    this.reservedOutputTokens = Math.max(0, this.reservedOutputTokens - reserved);
+    let countedOutput: number | undefined;
     if (usage.available) {
       this.reportingCalls += 1;
       if (typeof usage.inputTokens === 'number' && Number.isFinite(usage.inputTokens)) {
@@ -96,8 +129,38 @@ export class ReviewBudgetTracker {
       if (typeof usage.outputTokens === 'number' && Number.isFinite(usage.outputTokens)) {
         this.hasProviderOutput = true;
         this.providerOutputTotal += usage.outputTokens;
+        countedOutput = usage.outputTokens;
       }
     }
+    if (countedOutput === undefined && outputText !== undefined) {
+      countedOutput = estimateTokens(outputText);
+      if (countedOutput > 0) {
+        this.estimatedOutputTotal += countedOutput;
+        this.hasEstimatedOutput = true;
+      }
+    }
+    if (countedOutput !== undefined) {
+      if (countedOutput > this.budgets.maxOutputTokensPerCall) {
+        throw new ReviewBudgetError(
+          'maxOutputTokensPerCall',
+          `Review budget exceeded: provider returned ${countedOutput} output tokens, ` +
+            `above maxOutputTokensPerCall ${this.budgets.maxOutputTokensPerCall}.`,
+        );
+      }
+      this.countedOutputTokens += countedOutput;
+      if (this.countedOutputTokens > this.budgets.maxTotalOutputTokens) {
+        throw new ReviewBudgetError(
+          'maxTotalOutputTokens',
+          `Review budget exceeded: output tokens ${this.countedOutputTokens} ` +
+            `above maxTotalOutputTokens ${this.budgets.maxTotalOutputTokens}.`,
+        );
+      }
+    }
+  }
+
+  /** Output tokens counted so far (provider-reported when available, otherwise estimated). */
+  outputTokensUsed(): number {
+    return this.countedOutputTokens;
   }
 
   snapshot(): ReviewUsageSummary {
@@ -127,6 +190,7 @@ export class ReviewBudgetTracker {
       providerUsageComplete,
       ...(this.hasProviderInput ? { providerInputTokens: this.providerInputTotal } : {}),
       ...(this.hasProviderOutput ? { providerOutputTokens: this.providerOutputTotal } : {}),
+      ...(this.hasEstimatedOutput ? { estimatedOutputTokens: this.estimatedOutputTotal } : {}),
       source,
       note,
     };

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ts-skeleton-adapter-initial",
+  "reviewerId": "rv-e78482568056",
   "split": "holdout",
   "series": "typescript-adapter-2026-05",
   "title": "feat: add config loader, language adapters, and universal file scanner",

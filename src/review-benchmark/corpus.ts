@@ -29,7 +29,8 @@ export interface LoadedCase {
 }
 
 export interface ReviewerInput {
-  caseId: string;
+  /** Opaque id shown to reviewers; the internal case id is never included. */
+  reviewerId: string;
   requirements: string[];
   /** Paths relative to the fixture base, with exact file bytes. */
   baseFiles: Array<{ path: string; content: Buffer }>;
@@ -160,7 +161,7 @@ export function buildReviewerInput(loaded: LoadedCase, root: string = DEFAULT_RE
     content: fs.readFileSync(path.join(baseDir, rel)),
   }));
   return {
-    caseId: manifest.id,
+    reviewerId: manifest.reviewerId,
     requirements: [...manifest.requirements],
     baseFiles,
     candidatePatch: fs.readFileSync(patchPath),
@@ -270,6 +271,9 @@ export function validateCase(
     problems.push(`${manifest.id}: ${message}`);
   };
 
+  if (manifest.reviewerId.includes(manifest.id) || manifest.reviewerId === manifest.id) {
+    problem('reviewerId must be opaque and must not embed the internal case id');
+  }
   if (manifest.id !== oracle.caseId) {
     problem(`oracle caseId ${oracle.caseId} does not match manifest id`);
   }
@@ -493,9 +497,14 @@ export function validateCorpus(
   }
 
   const ids = new Set<string>();
+  const reviewerIds = new Set<string>();
   for (const loaded of cases) {
     if (ids.has(loaded.manifest.id)) problems.push(`duplicate case id: ${loaded.manifest.id}`);
     ids.add(loaded.manifest.id);
+    if (reviewerIds.has(loaded.manifest.reviewerId)) {
+      problems.push(`duplicate opaque reviewerId: ${loaded.manifest.reviewerId}`);
+    }
+    reviewerIds.add(loaded.manifest.reviewerId);
     problems.push(...validateCase(loaded, root, options));
   }
 
