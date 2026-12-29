@@ -130,3 +130,173 @@ export function verifyViolationsFromSnapshot(
 
   return kept;
 }
+
+/** Exact snapshot evidence reference used by R5.b verification. */
+export interface SnapshotEvidenceRef {
+  path: string;
+  side?: 'old' | 'new';
+  digest: string;
+  lineStart: number;
+  lineEnd: number;
+  excerpt: string;
+}
+
+export interface SnapshotEvidenceOutcome {
+  valid: boolean;
+  side?: 'old' | 'new';
+  path?: string;
+  digest?: string;
+  code?:
+    | 'path_not_changed'
+    | 'path_not_found'
+    | 'digest_mismatch'
+    | 'line_range_invalid'
+    | 'excerpt_mismatch'; 
+  reason: string;
+}
+
+function normalizeSnapshotPath(relPath: string): string {
+  return relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+function normalizedLineCount(text: string): number {
+  return text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
+}
+
+/**
+ * R5.b exact base/head evidence validation. Unlike the legacy tolerant
+ * quote check above, this verifies the immutable snapshot side, exact blob
+ * digest, exact 1-based inclusive line range and verbatim excerpt at that
+ * exact range. The working tree is never consulted.
+ */
+export function verifySnapshotEvidence(
+  snapshot: ReviewSnapshot,
+  ref: SnapshotEvidenceRef,
+): SnapshotEvidenceOutcome {
+  const relPath = normalizeSnapshotPath(ref.path);
+  const entry = snapshot.entryForPath(relPath);
+  if (!entry) {
+    return {
+      valid: false,
+      path: relPath,
+      code: 'path_not_changed',
+      reason: `Snapshot path "${ref.path}" is not a changed file in the captured snapshot.`,
+    };
+  }
+
+  const oldPath = normalizeSnapshotPath(entry.oldPath ?? entry.path);
+  const candidates: Array<{
+    side: 'old' | 'new';
+    path: string;
+    exists: boolean;
+    digest?: string;
+    text: string | null;
+  }> = [];
+  if (entry.new.exists && entry.path === relPath) {
+    candidates.push({
+      side: 'new',
+      path: entry.path,
+      exists: true,
+      digest: entry.new.digest,
+      text: entry.new.text,
+    });
+  }
+  if (entry.old.exists && oldPath === relPath) {
+    candidates.push({
+      side: 'old',
+      path: oldPath,
+      exists: true,
+      digest: entry.old.digest,
+      text: entry.old.text,
+    });
+  }
+  if (candidates.length === 0) {
+    return {
+      valid: false,
+      path: relPath,
+      code: 'path_not_found',
+      reason: `Snapshot path "${ref.path}" does not exist on a changed side of the captured snapshot.`,
+    };
+  }
+
+  const sideScoped = ref.side
+    ? candidates.filter((candidate) => candidate.side === ref.side)
+    : candidates;
+  if (sideScoped.length === 0) {
+    return {
+      valid: false,
+      path: relPath,
+      code: 'path_not_changed',
+      reason: `Snapshot path "${ref.path}" is not available on the claimed ${ref.side} side.`,
+    };
+  }
+
+  const digestMatches = sideScoped.filter((candidate) => candidate.digest === ref.digest);
+  const chosen = digestMatches.find((candidate) => candidate.side === 'new') ?? digestMatches[0];
+  if (!chosen) {
+    const expected = sideScoped
+      .map((candidate) => `${candidate.side}=${candidate.digest ?? 'none'}`)
+      .join(', ');
+    return {
+      valid: false,
+      path: relPath,
+      code: 'digest_mismatch',
+      reason: `Snapshot digest ${ref.digest} does not match captured ${relPath} (${expected}).`,
+    };
+  }
+
+  if (chosen.text === null) {
+    return {
+      valid: false,
+      side: chosen.side,
+      path: chosen.path,
+      digest: chosen.digest,
+      code: 'excerpt_mismatch',
+      reason: `Captured ${chosen.side} side of ${chosen.path} is not readable text.`,
+    };
+  }
+
+  const totalLines = normalizedLineCount(chosen.text);
+  const { lineStart, lineEnd } = ref;
+  if (
+    !Number.isInteger(lineStart)
+    || !Number.isInteger(lineEnd)
+    || lineStart < 1
+    || lineEnd < lineStart
+    || lineEnd > totalLines
+  ) {
+    return {
+      valid: false,
+      side: chosen.side,
+      path: chosen.path,
+      digest: chosen.digest,
+      code: 'line_range_invalid',
+      reason: `Line range ${lineStart}-${lineEnd} is outside captured ${chosen.path} (${chosen.side} side has ${totalLines} line(s)).`,
+    };
+  }
+
+  const lines = chosen.text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+  const rangeText = lines.slice(lineStart - 1, lineEnd).join('\n');
+  const excerpt = ref.excerpt.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  if (excerpt.trim() === '' || rangeText !== excerpt) {
+    return {
+      valid: false,
+      side: chosen.side,
+      path: chosen.path,
+      digest: chosen.digest,
+      code: 'excerpt_mismatch',
+      reason: `Excerpt does not match captured ${chosen.path}:${lineStart}-${lineEnd} verbatim (${chosen.side} side).`,
+    };
+  }
+
+  return {
+    valid: true,
+    side: chosen.side,
+    path: chosen.path,
+    digest: chosen.digest,
+    reason: `Exact ${chosen.side} snapshot evidence validated for ${chosen.path}:${lineStart}-${lineEnd}.`,
+  };
+}
+
+/** Alias clarifying the exact (non-tolerant) contract. */
+export const verifySnapshotEvidenceExact = verifySnapshotEvidence;

@@ -20,6 +20,15 @@ import type {
 import type { ReviewSnapshot } from './review/snapshot';
 import type { IntentExtraction } from './review/intent';
 import {
+  VerificationEnvelopeSchema,
+  buildVerificationSystemPrompt,
+  buildVerificationUserPrompt,
+  parseVerificationItems,
+  type VerificationPromptFinding,
+  type VerificationItem,
+  type VerifierRejectedResult,
+} from './review/verification';
+import {
   getProviderAdapter,
   ProviderError,
 } from './providers';
@@ -91,8 +100,20 @@ export interface CorrectnessLlmDetails {
   calls: LlmReviewCallRecord[];
 }
 
-function requireFreshReadOnly(adapter: ProviderAdapter, config: GuardConfig, capabilities = adapter.capabilities): void {
+export interface VerificationLlmDetails {
+  items: VerificationItem[];
+  rejected: VerifierRejectedResult[];
+  calls: LlmReviewCallRecord[];
+}
+
+function requireFreshReadOnly(
+  adapter: ProviderAdapter,
+  config: GuardConfig,
+  capabilities = adapter.capabilities,
+  purpose: ProviderPurpose = 'review',
+): void {
   const missing: string[] = [];
+  if (purpose === 'verification' && !capabilities.verification) missing.push('verification');
   if (!capabilities.review) missing.push('review');
   if (!capabilities.structuredJson) missing.push('structuredJson');
   if (!capabilities.freshSession) missing.push('freshSession');
@@ -101,7 +122,7 @@ function requireFreshReadOnly(adapter: ProviderAdapter, config: GuardConfig, cap
     throw new ProviderError(
       'missing-capability',
       config.provider,
-      `Provider ${config.provider} cannot run a fresh bounded read-only correctness session: missing ${missing.join(', ')}.`,
+      `Provider ${config.provider} cannot run a fresh bounded read-only ${purpose} session: missing ${missing.join(', ')}.`,
     );
   }
 }
@@ -202,8 +223,15 @@ async function prepareAdapter(
   try {
     adapter = options.adapter ?? getProviderAdapter(config.provider, { runner: options.runner });
     adapter.checkCapability(purpose);
+    if (purpose === 'verification' && !adapter.capabilities.verification) {
+      throw new ProviderError(
+        'missing-capability',
+        config.provider,
+        `Provider ${config.provider} does not support the verification purpose.`,
+      );
+    }
     if (options.requireReadOnlyFreshSession) {
-      requireFreshReadOnly(adapter, config);
+      requireFreshReadOnly(adapter, config, adapter.capabilities, purpose);
     }
 
     if (options.validateCapability) {
@@ -220,7 +248,7 @@ async function prepareAdapter(
         );
       }
       if (options.requireReadOnlyFreshSession) {
-        requireFreshReadOnly(adapter, config, discovery.capabilities ?? adapter.capabilities);
+        requireFreshReadOnly(adapter, config, discovery.capabilities ?? adapter.capabilities, purpose);
       }
     }
   } catch (err) {
@@ -453,5 +481,90 @@ export async function runCorrectnessReviewWithDetails(
   throw new Error(
     `Correctness review response failed schema validation after ${MAX_RETRIES + 1} attempts (provider ${config.provider}): ${lastError}. ` +
       `The provider must return the correctness JSON schema from its prompt.`,
+  );
+}
+
+
+/**
+ * Run the independent semantic verification session over snapshot-validated
+ * findings. The verifier may only return the limited refutation protocol;
+ * runner-owned status/attribution fields are rejected by the parser.
+ */
+export async function runVerificationReviewWithDetails(
+  config: GuardConfig,
+  findings: VerificationPromptFinding[],
+  snapshot: ReviewSnapshot,
+  options: LlmReviewOptions = {},
+): Promise<VerificationLlmDetails> {
+  const adapter = await prepareAdapter(config, { ...options, purpose: 'verification' }, 'verification');
+  requireFreshReadOnly(adapter, config, adapter.capabilities, 'verification');
+
+  const rawSystemPrompt = buildVerificationSystemPrompt();
+  const systemPrompt = options.sanitizePrompt
+    ? options.sanitizePrompt(rawSystemPrompt, 'system')
+    : rawSystemPrompt;
+  const userPromptBase = buildVerificationUserPrompt(findings, snapshot, options.intent);
+
+  let lastError: string | null = null;
+  const calls: LlmReviewCallRecord[] = [];
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (options.signal?.aborted) {
+      throw new ProviderError(
+        'cancelled',
+        config.provider,
+        `Provider call cancelled (${config.provider}).`,
+      );
+    }
+
+    const rawPrompt = attempt === 0
+      ? userPromptBase
+      : `${userPromptBase}\n\n[RETRY: Your last response didn't match the required verification schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;
+    const prompt = options.sanitizePrompt
+      ? options.sanitizePrompt(rawPrompt, 'user')
+      : rawPrompt;
+
+    if (options.beforeCall) {
+      await options.beforeCall({
+        provider: config.provider,
+        attempt,
+        systemPrompt,
+        userPrompt: prompt,
+      });
+    }
+
+    const callResult = await callAdapter(adapter, config, {
+      purpose: 'verification',
+      systemPrompt,
+      userPrompt: prompt,
+      options: { ...options, restricted: options.restricted ?? true },
+    });
+
+    calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
+    options.onUsage?.(callResult.usage);
+
+    try {
+      const jsonStr = extractJson(callResult.text);
+      const parsed = JSON.parse(jsonStr);
+      const envelope = VerificationEnvelopeSchema.safeParse(parsed);
+      if (envelope.success) {
+        const parsedItems = parseVerificationItems(envelope.data.verifications);
+        return {
+          items: parsedItems.items,
+          rejected: parsedItems.rejected,
+          calls,
+        };
+      }
+      lastError = envelope.error.issues
+        .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+        .join('; ');
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  throw new Error(
+    `Verification response failed schema validation after ${MAX_RETRIES + 1} attempts (provider ${config.provider}): ${lastError}. ` +
+      `The provider must return the verification JSON schema from its prompt.`,
   );
 }

@@ -15,6 +15,12 @@ import { SeveritySchema } from '../schema';
 import type { SymbolDiffUnit } from '../types';
 import { renderIntentPrompt, type IntentExtraction } from './intent';
 import type { ContextSpan, ContextUnresolved } from './context-plan';
+import type {
+  EvidenceTier,
+  FindingAttribution,
+  FindingVerification,
+  SemanticVerificationStatus,
+} from './verification';
 import type { ReviewSnapshot, SnapshotFileEntry, SnapshotFileSide } from './snapshot';
 
 export const CORRECTNESS_CATEGORIES = [
@@ -70,7 +76,18 @@ export interface CorrectnessFinding extends CorrectnessCandidate {
   snapshot: CorrectnessCandidate['snapshot'] & { side: 'old' | 'new' };
   source: 'model';
   evidenceStatus: 'snapshot_validated';
-  semanticConfirmation: 'not_performed';
+  /** Runner-owned semantic status; 'not_performed' only before R5.b verification runs. */
+  semanticConfirmation: SemanticVerificationStatus | 'not_performed';
+  /** Runner-owned verification status (mirrors semanticConfirmation after verification). */
+  verificationStatus?: SemanticVerificationStatus;
+  /** Runner-owned attribution relative to the base snapshot. */
+  attribution?: FindingAttribution;
+  /** Highest trustworthy evidence tier. */
+  evidenceTier?: EvidenceTier;
+  /** Structured verification detail. */
+  verification?: FindingVerification;
+  /** Causal cluster identifier assigned after normalization. */
+  clusterId?: string;
 }
 
 export interface RejectedCorrectnessCandidate {
@@ -338,11 +355,17 @@ export function finalizeCorrectnessFindings(
       continue;
     }
 
+    const sameCausalBehavior = (a: CorrectnessCandidate, b: CorrectnessCandidate): boolean =>
+      normalizeText(a.trigger) === normalizeText(b.trigger)
+      && normalizeText(a.expected) === normalizeText(b.expected)
+      && normalizeText(a.actual) === normalizeText(b.actual);
+
     const overlapDuplicate = kept.some((other) => {
       const o = other.candidate;
       if (normalizeRelPath(o.snapshot.path) !== path) return false;
       if (other.side !== item.side) return false;
       if (o.category !== c.category) return false;
+      if (!sameCausalBehavior(o, c)) return false;
       return c.snapshot.lineStart <= o.snapshot.lineEnd && o.snapshot.lineStart <= c.snapshot.lineEnd;
     });
     if (overlapDuplicate) {

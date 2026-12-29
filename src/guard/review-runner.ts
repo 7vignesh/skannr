@@ -12,7 +12,14 @@
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
 import { enrichWithCallContext, enrichWithCallContextFromSnapshot } from './call-context';
-import { buildSystemPrompt, buildUserPrompt, runCorrectnessReviewWithDetails, runLlmReview, runLlmReviewWithDetails } from './provider';
+import {
+  buildSystemPrompt,
+  buildUserPrompt,
+  runCorrectnessReviewWithDetails,
+  runLlmReview,
+  runLlmReviewWithDetails,
+  runVerificationReviewWithDetails,
+} from './provider';
 import { verifyViolations, verifyViolationsFromSnapshot } from './evidence-verifier';
 import { runScanners } from './scanners';
 import {
@@ -62,7 +69,17 @@ import {
   deriveCompleteness,
   deriveModelStatus,
   deriveVerdict,
+  type ReviewReportVerification,
 } from './review/report';
+import {
+  applyVerificationResults,
+  assignCausalClusters,
+  buildVerificationSystemPrompt,
+  buildVerificationUserPrompt,
+  type CausalCluster,
+  type VerifierRejectedResult,
+  type VerificationItem,
+} from './review/verification';
 import type {
   GuardResult,
   ReviewCoverage,
@@ -71,6 +88,143 @@ import type {
   SymbolDiffUnit,
   Violation,
 } from './types';
+
+interface SemanticVerificationRun {
+  result?: { items: VerificationItem[]; rejected: VerifierRejectedResult[] };
+  unavailableReason?: string;
+  attempted: boolean;
+  completed: boolean;
+  requests: number;
+  error?: string;
+}
+
+interface SemanticVerificationBatch {
+  findings: import('./review/correctness').CorrectnessFinding[];
+}
+
+/**
+ * Run bounded independent verification calls. Verification failures are
+ * reported as unverified/unavailable rather than failing the whole review or
+ * reusing the correctness model's conclusions.
+ */
+async function runSemanticVerificationBatches(input: {
+  options: RunOptions;
+  cfg: ResolvedReviewConfig;
+  tracker: ReviewBudgetTracker;
+  findings: import('./review/correctness').CorrectnessFinding[];
+  snapshot: ReviewSnapshot;
+  intent?: IntentExtraction;
+}): Promise<SemanticVerificationRun> {
+  const { options, cfg, tracker, findings, snapshot, intent } = input;
+  const beforeRequests = tracker.snapshot().requests;
+  const systemPrompt = buildVerificationSystemPrompt();
+  const batches: SemanticVerificationBatch[] = [];
+  let current: SemanticVerificationBatch['findings'] = [];
+
+  const fits = (list: SemanticVerificationBatch['findings']): boolean =>
+    estimateCallInputTokens(systemPrompt, buildVerificationUserPrompt(list, snapshot, intent))
+      <= cfg.budgets.maxInputTokensPerCall;
+
+  for (const finding of findings) {
+    if (!fits([finding])) {
+      continue;
+    }
+    if (current.length > 0 && !fits([...current, finding])) {
+      batches.push({ findings: current });
+      current = [finding];
+    } else {
+      current.push(finding);
+    }
+  }
+  if (current.length > 0) batches.push({ findings: current });
+
+  const items: VerificationItem[] = [];
+  const rejected: VerifierRejectedResult[] = [];
+  let error: string | undefined;
+  let attempted = false;
+  const env = options.env ?? process.env;
+  const secrets = [
+    cfg.config.apiKey,
+    env.SKANNR_REVIEW_API_KEY,
+    env.SKANNR_GUARD_API_KEY,
+    env.OPENAI_API_KEY,
+    env.GEMINI_API_KEY,
+  ];
+
+  for (const batch of batches) {
+    if (options.signal?.aborted) {
+      throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
+    }
+    attempted = true;
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = (): void => controller.abort();
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, cfg.budgets.timeoutMs);
+    timer.unref?.();
+
+    try {
+      const response = await runVerificationReviewWithDetails(cfg.config, batch.findings, snapshot, {
+        purpose: 'verification',
+        restricted: true,
+        validateCapability: true,
+        requireReadOnlyFreshSession: true,
+        root: options.root,
+        signal: controller.signal,
+        timeoutMs: cfg.budgets.timeoutMs,
+        ...(intent ? { intent } : {}),
+        ...(options.adapter ? { adapter: options.adapter } : {}),
+        ...(options.runner ? { runner: options.runner } : {}),
+        sanitizePrompt: (text) => redactCredentials(text, secrets),
+        beforeCall: (info) => tracker.beforeCall(info),
+        onUsage: (usage) => tracker.recordUsage(usage),
+      });
+      items.push(...response.items);
+      rejected.push(...response.rejected);
+    } catch (err) {
+      if (err instanceof ProviderError && err.code === 'cancelled' && options.signal?.aborted) {
+        throw err;
+      }
+      const reason = timedOut
+        ? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`
+        : err instanceof Error
+          ? err.message.split('\n')[0]
+          : String(err);
+      error = error ?? reason;
+    } finally {
+      clearTimeout(timer);
+      if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  const afterRequests = tracker.snapshot().requests;
+  const requests = Math.max(0, afterRequests - beforeRequests);
+  const hasResults = items.length > 0 || rejected.length > 0;
+  const completed = !error && batches.length > 0;
+  if (!hasResults && error) {
+    return {
+      unavailableReason: error,
+      attempted,
+      completed: false,
+      requests,
+      error,
+    };
+  }
+  return {
+    ...(hasResults ? { result: { items, rejected } } : {}),
+    ...(error ? { unavailableReason: error } : {}),
+    attempted,
+    completed,
+    requests,
+    ...(error ? { error } : {}),
+  };
+}
 
 /** Maximum symbols to include in a single LLM call (legacy behavior). */
 const BATCH_SIZE = 15;
@@ -562,6 +716,69 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     const rejectedCandidates = [...batchOutcome.rejected, ...validation.rejected]
       .sort((a, b) => a.index - b.index || a.stage.localeCompare(b.stage) || a.code.localeCompare(b.code));
     const finalized = finalizeCorrectnessFindings(validation.accepted);
+    let verifiedFindings = finalized.findings;
+    let clusters: CausalCluster[] | undefined;
+    let verificationReport: ReviewReportVerification = {
+      evidence: 'snapshot_validated',
+      semantic: 'not_performed',
+      note: 'No correctness findings required independent semantic verification.',
+    };
+    if (verifiedFindings.length > 0) {
+      let run: SemanticVerificationRun;
+      if (modelError) {
+        run = {
+          attempted: false,
+          completed: false,
+          requests: 0,
+          unavailableReason: `model review incomplete: ${modelError}`,
+        };
+      } else {
+        run = await runSemanticVerificationBatches({
+          options,
+          cfg: reviewCfg!,
+          tracker,
+          findings: verifiedFindings,
+          snapshot: snapshot!,
+          ...(intent ? { intent } : {}),
+        });
+      }
+      const applied = applyVerificationResults({
+        findings: verifiedFindings,
+        snapshot: snapshot!,
+        ...(intent ? { intent } : {}),
+        ...(run.result ? { result: run.result } : {}),
+        ...(run.unavailableReason && !run.result ? { unavailableReason: run.unavailableReason } : {}),
+      });
+      const clustered = assignCausalClusters(applied.findings);
+      verifiedFindings = clustered.findings;
+      clusters = clustered.clusters;
+      const summary = applied.summary;
+      if (run.unavailableReason && run.result) {
+        summary.limitations.push(`Some verification batches were unavailable: ${run.unavailableReason}`);
+      }
+      const semanticState: ReviewReportVerification['semantic'] = run.unavailableReason
+        ? (run.result ? 'partial' : 'unavailable')
+        : run.completed
+          ? 'performed'
+          : 'unavailable';
+      const countText = Object.entries(summary.counts)
+        .map(([status, count]) => `${status}=${count}`)
+        .join(', ');
+      verificationReport = {
+        evidence: 'snapshot_validated',
+        semantic: semanticState,
+        note: `Exact snapshot evidence validated; independent semantic verification ${semanticState} (${countText}). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.`,
+        verifier: {
+          attempted: run.attempted,
+          completed: run.completed,
+          ...(run.unavailableReason ? { unavailableReason: run.unavailableReason } : {}),
+          requests: run.requests,
+          counts: summary.counts,
+          rejectedResults: summary.rejectedResults,
+          limitations: summary.limitations,
+        },
+      };
+    }
     const coverage = coverageFor(delivered, incompleteReasons);
     const reviewedUnits = coverage?.counts.reviewedUnits ?? delivered.size;
     const hadReviewableUnits = units.length > 0;
@@ -573,10 +790,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     });
     const verdict = deriveVerdict({
       scannerFindings: scannerViolations,
-      findingsCount: finalized.findings.length,
+      findingsCount: verifiedFindings.length,
       rejectedCandidates: rejectedCandidates.length,
       completeness: completeness.completeness,
       ...(modelError ? { modelError } : {}),
+      verifiedFindings,
     });
     const usage = tracker.snapshot();
     const model = deriveModelStatus({
@@ -601,7 +819,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       completenessReason: completeness.reason,
       verdict: verdict.verdict,
       verdictReason: verdict.reason,
-      findings: finalized.findings,
+      findings: verifiedFindings,
       rejectedCandidates,
       deduplicatedCandidates: finalized.deduplicated,
       ...(scan?.report ? { scannerReport: scan.report } : {}),
@@ -612,6 +830,8 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
       ...(contextPlan ? { retrieval: toRetrievalMetadata(contextPlan, promptUsage) } : {}),
       ...(intent ? { intent } : {}),
+      verification: verificationReport,
+      ...(clusters ? { clusters } : {}),
     });
 
     return {
