@@ -30,7 +30,7 @@ import {
 } from './review-config';
 import type { ReviewOverrides, ResolvedReviewConfig } from './review-config';
 import { createSourceFilter } from './source-filter';
-import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens } from './budgets';
+import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens, estimateTokens } from './budgets';
 import { ProviderError, redactCredentials } from './providers';
 import type { ProcessRunner, ProviderAdapter } from './providers';
 import {
@@ -57,8 +57,20 @@ import {
   selectContextForUnits,
   toRetrievalMetadata,
   type ContextPlanResult,
+  type ContextSpan,
   type RetrievalPromptUsage,
 } from './review/context-plan';
+import { ContextBroker, type ContextBrokerInventory } from './review/context-broker';
+import {
+  DEEP_REVIEW_VERSION,
+  buildDeepPassSystemPrompt,
+  routeDeepPasses,
+  type DeepPassKind,
+  type DeepPassReport,
+  type DeepPassStatus,
+  type DeepReportMetadata,
+  type DeepTerminationReason,
+} from './review/deep';
 import {
   extractIntentContracts,
   findDefaultIntentFile,
@@ -262,8 +274,8 @@ const CONCURRENCY = 3;
 export interface RunOptions {
   /** Project root directory. */
   root: string;
-  /** Review mode: legacy rules (default) or advisory functional correctness. */
-  mode?: 'rules' | 'correctness';
+  /** Review mode: legacy rules (default), advisory correctness, or opt-in deep. */
+  mode?: 'rules' | 'correctness' | 'deep';
   /** Explicitly request the staged-index snapshot (conflicts with base/pr-mode). */
   staged?: boolean;
   /** If provided, review this diff instead of staged files. */
@@ -299,6 +311,8 @@ export interface RunOptions {
   intentFile?: string;
   /** Supplied issue/requirement text (untrusted evidence, never reviewer policy). */
   intentText?: string;
+  /** Explicitly chosen second model for deep-mode verification (no fallback). */
+  secondModel?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests; defaults to process.env. */
   env?: NodeJS.ProcessEnv;
@@ -327,6 +341,7 @@ function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
     exclude: options.exclude,
     intentFile: options.intentFile,
     intentText: options.intentText,
+    secondModel: options.secondModel,
   };
 }
 
@@ -431,16 +446,21 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
   const env = options.env ?? process.env;
   const overrides = reviewOverridesFrom(options);
   const correctnessMode = options.mode === 'correctness';
-  if (options.mode !== undefined && options.mode !== 'rules' && options.mode !== 'correctness') {
-    throw new Error(`Unsupported --mode "${options.mode}". Supported: rules, correctness.`);
+  const deepMode = options.mode === 'deep';
+  if (options.mode !== undefined && options.mode !== 'rules' && options.mode !== 'correctness' && options.mode !== 'deep') {
+    throw new Error(`Unsupported --mode "${options.mode}". Supported: rules, correctness, deep.`);
   }
   if (correctnessMode && scannersOnly) {
     throw new Error('Incompatible flags: --mode correctness conflicts with --scanners-only (scanners-only never calls a model).');
   }
+  if (deepMode && scannersOnly) {
+    throw new Error('Incompatible flags: --mode deep conflicts with --scanners-only (scanners-only never calls a model).');
+  }
   if (options.staged && baseRef !== undefined) {
     throw new Error('Incompatible flags: --staged conflicts with --base/--pr-mode.');
   }
-  const reviewMode = correctnessMode || isReviewModeRequested(root, overrides, env);
+  const reviewMode = correctnessMode || deepMode || isReviewModeRequested(root, overrides, env);
+  const snapshotRequired = correctnessMode || deepMode;
 
   if (scannersOnly && noScanners) {
     throw new Error('--scanners-only and --no-scanners together: nothing would run.');
@@ -453,18 +473,20 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       snapshot = captureRangeSnapshot(root, baseRef);
     } catch (err) {
       // Preserve the legacy path for explicit diff strings whose base ref is not local.
-      if (!diffContent || correctnessMode) throw err;
+      if (!diffContent || snapshotRequired) throw err;
     }
   } else if (!diffContent) {
     try {
       snapshot = captureStagedSnapshot(root);
     } catch (err) {
-      if (correctnessMode) throw err;
+      if (snapshotRequired) throw err;
       snapshot = undefined;
     }
   }
-  if (correctnessMode && !snapshot) {
-    throw new Error('Correctness mode requires an immutable git snapshot (staged index or committed range).');
+  if (snapshotRequired && !snapshot) {
+    throw new Error(correctnessMode
+      ? 'Correctness mode requires an immutable git snapshot (staged index or committed range).'
+      : 'Deep mode requires an immutable git snapshot (staged index or committed range).');
   }
 
   // 1. Load rules
@@ -478,7 +500,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     if (scannersOnly) {
       scannersOffline = resolveReviewPrivacy(root, overrides, env) === 'offline';
     } else {
-      reviewCfg = resolveReviewConfig(root, overrides, env);
+      reviewCfg = resolveReviewConfig(root, overrides, env, deepMode ? { preset: 'deep' } : undefined);
       scannersOffline = reviewCfg.privacy === 'offline';
     }
   }
@@ -589,7 +611,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
 
   if (units.length === 0) {
     const coverage = coverageFor(new Set());
-    if (correctnessMode) {
+    if (correctnessMode || deepMode) {
       const hadReviewableUnits = false;
       const reviewedUnits = 0;
       const completeness = deriveCompleteness({ coverage, hadReviewableUnits, reviewedUnits });
@@ -608,6 +630,66 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         units: [],
         ...(sourceFilter ? { includeFile: (rel: string) => !sourceFilter.isExcluded(rel) } : {}),
       });
+      let emptyDeep: DeepReportMetadata | undefined;
+      if (deepMode) {
+        const routing = routeDeepPasses({ units: [], snapshot: snapshot! });
+        const passReports: DeepPassReport[] = routing.passes.map((entry) => ({
+          kind: entry.kind,
+          status: entry.active ? 'not_run' : 'skipped',
+          reason: entry.active ? 'no reviewable units' : entry.reason,
+          batchesPlanned: 0,
+          batchesCompleted: 0,
+          requests: 0,
+          estimatedInputTokens: 0,
+          unitsPlanned: 0,
+          unitsReviewed: 0,
+          candidates: 0,
+          rejected: 0,
+        }));
+        emptyDeep = {
+          version: DEEP_REVIEW_VERSION,
+          mode: 'deep',
+          changeKind: routing.changeKind,
+          routing: {
+            active: routing.active,
+            skipped: routing.skipped,
+            passes: routing.passes,
+          },
+          passes: passReports,
+          coverage: {
+            unitsPlanned: 0,
+            unitsReviewed: 0,
+            passesPlanned: routing.passes.length,
+            passesActive: routing.active.length,
+            passesCompleted: 0,
+            passesSkipped: passReports.filter((p) => p.status === 'skipped').length,
+            batchesPlanned: 0,
+            batchesCompleted: 0,
+          },
+          termination: {
+            reason: routing.changeKind === 'documentation_only' ? 'documentation_only' : 'no_active_passes',
+            detail: routing.changeKind === 'documentation_only'
+              ? 'Documentation-only change: all model review passes were skipped.'
+              : 'No reviewable model units were present; no deep passes were run.',
+          },
+          ...(reviewCfg!.secondModel
+            ? {
+                secondModel: {
+                  model: reviewCfg!.secondModel,
+                  purpose: 'semantic_verification' as const,
+                  used: false,
+                  fallback: 'none' as const,
+                },
+              }
+            : {}),
+          limitations: [
+            'Deep mode runs bounded heuristic-routed passes; deterministic tests demonstrate pipeline behavior, not model-quality improvement.',
+            ...(routing.changeKind === 'documentation_only'
+              ? ['Documentation-only change: model review passes were skipped by risk-based routing.']
+              : []),
+          ],
+        };
+      }
       const report = buildReviewReport({
         snapshot: snapshot!,
         coverage,
@@ -627,6 +709,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         model,
         review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
         ...(emptyIntent ? { intent: emptyIntent } : {}),
+        ...(emptyDeep ? { deep: emptyDeep } : {}),
       });
       return {
         response: {
@@ -687,6 +770,463 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     : snapshot
       ? enrichWithCallContextFromSnapshot(reviewUnits, snapshot, contextOptions)
       : enrichWithCallContext(reviewUnits, root, contextOptions);
+
+  if (deepMode) {
+    let contextPlan: ContextPlanResult | undefined;
+    if (!diffOnly) {
+      contextPlan = planReviewContext(snapshot!, unitsToSend, {
+        ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+      });
+    }
+    const intent = extractConfiguredIntent({
+      root,
+      cfg: reviewCfg!,
+      snapshot: snapshot!,
+      units: unitsToSend,
+      ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
+      ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+    });
+    const routing = routeDeepPasses({
+      units: unitsToSend,
+      snapshot: snapshot!,
+      ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+    });
+
+    const external = options.signal;
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = (): void => controller.abort();
+    if (external) {
+      if (external.aborted) controller.abort();
+      else external.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const deadline = started + reviewCfg!.budgets.timeoutMs;
+    const remainingMs = (): number => Math.max(1, deadline - Date.now());
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, Math.max(1, deadline - Date.now()));
+    timer.unref?.();
+
+    let brokerInventory: ContextBrokerInventory | undefined;
+    let brokerSpans: ContextSpan[] = [];
+    const deepPassReports: DeepPassReport[] = [];
+    const allCandidates: IndexedCorrectnessCandidate[] = [];
+    const allRejected: RejectedCorrectnessCandidate[] = [];
+    const delivered = new Set<string>();
+    let globalIndexOffset = 0;
+    let stopReason: DeepTerminationReason | undefined;
+    let modelError: string | undefined;
+    let terminationDetail: string | undefined;
+    let secondModelUsed = false;
+
+    const emptyPassReport = (
+      kind: DeepPassKind,
+      status: DeepPassStatus,
+      reason: string,
+      error?: string,
+    ): DeepPassReport => ({
+      kind,
+      status,
+      reason,
+      batchesPlanned: 0,
+      batchesCompleted: 0,
+      requests: 0,
+      estimatedInputTokens: 0,
+      unitsPlanned: 0,
+      unitsReviewed: 0,
+      candidates: 0,
+      rejected: 0,
+      ...(error ? { error } : {}),
+    });
+
+    try {
+      if (routing.changeKind !== 'documentation_only' && !diffOnly && unitsToSend.length > 0) {
+        brokerInventory = runDeepContextBroker({
+          snapshot: snapshot!,
+          units: unitsToSend,
+          cfg: reviewCfg!,
+          ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+          signal: external,
+        });
+        brokerSpans = brokerInventoryToContextSpans(brokerInventory);
+      }
+
+      for (const entry of routing.passes) {
+        if (!entry.active) {
+          deepPassReports.push(emptyPassReport(entry.kind, 'skipped', entry.reason));
+          continue;
+        }
+        if (stopReason) {
+          deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run after ${stopReason}`));
+          continue;
+        }
+        if (unitsToSend.length === 0) {
+          deepPassReports.push(emptyPassReport(entry.kind, 'skipped', 'no reviewable units'));
+          continue;
+        }
+        if (external?.aborted || timedOut || Date.now() >= deadline) {
+          stopReason = external?.aborted ? 'aborted' : 'time_budget';
+          terminationDetail = stopReason === 'time_budget'
+            ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
+            : `Provider call cancelled (${reviewCfg!.provider}).`;
+          deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
+          continue;
+        }
+        const systemPrompt = buildDeepPassSystemPrompt(entry.kind);
+        let batches: CorrectnessBatchPlan[];
+        try {
+          batches = batchCorrectnessUnitsByBudget(
+            unitsToSend,
+            snapshot!,
+            reviewCfg!.budgets.maxInputTokensPerCall,
+            contextPlan,
+            intent,
+            { systemPrompt, extraSpans: brokerSpans },
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
+          const status: DeepPassStatus = err instanceof ReviewBudgetError ? 'budget_exhausted' : 'failed';
+          stopReason = err instanceof ReviewBudgetError ? 'token_budget' : 'model_error';
+          modelError = modelError ?? message;
+          terminationDetail = terminationDetail ?? message;
+          deepPassReports.push({
+            kind: entry.kind,
+            status,
+            reason: message,
+            error: message,
+            batchesPlanned: 0,
+            batchesCompleted: 0,
+            requests: 0,
+            estimatedInputTokens: 0,
+            unitsPlanned: unitsToSend.length,
+            unitsReviewed: 0,
+            candidates: 0,
+            rejected: 0,
+          });
+          continue;
+        }
+        const outcome = await runDeepPassBatches({
+          options,
+          cfg: reviewCfg!,
+          tracker,
+          systemPrompt,
+          batches,
+          snapshot: snapshot!,
+          ...(intent ? { intent } : {}),
+          controller,
+          deadline,
+          isTimedOut: () => timedOut,
+        });
+        for (const id of outcome.delivered) delivered.add(id);
+        const outcomeMax = Math.max(
+          -1,
+          ...outcome.candidates.map((c) => c.index),
+          ...outcome.rejected.map((r) => r.index),
+        );
+        allCandidates.push(...outcome.candidates.map((c) => ({ ...c, index: c.index + globalIndexOffset })));
+        allRejected.push(...outcome.rejected.map((r) => ({ ...r, index: r.index + globalIndexOffset })));
+        globalIndexOffset += outcomeMax + 1;
+        deepPassReports.push({
+          kind: entry.kind,
+          status: outcome.status,
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+          batchesPlanned: outcome.batchesPlanned,
+          batchesCompleted: outcome.batchesCompleted,
+          requests: outcome.requests,
+          estimatedInputTokens: outcome.estimatedInputTokens,
+          unitsPlanned: outcome.unitsPlanned,
+          unitsReviewed: outcome.unitsReviewed,
+          candidates: outcome.candidates.length,
+          rejected: outcome.rejected.length,
+          ...(outcome.error ? { error: outcome.error } : {}),
+        });
+        if (outcome.status !== 'completed') {
+          stopReason = stopReason ?? outcome.terminationReason ?? 'model_error';
+          modelError = modelError ?? outcome.error ?? outcome.reason ?? `Deep pass ${entry.kind} ${outcome.status}`;
+          terminationDetail = terminationDetail ?? modelError;
+        }
+      }
+
+      if (modelError) {
+        for (const unit of reviewUnits) {
+          if (unit.coverageId && !delivered.has(unit.coverageId)) {
+            incompleteReasons.set(unit.coverageId, `deep review did not complete: ${modelError}`);
+          }
+        }
+        for (const unit of units.slice(reviewUnits.length)) {
+          if (unit.coverageId && !incompleteReasons.has(unit.coverageId)) {
+            incompleteReasons.set(unit.coverageId, 'review did not complete');
+          }
+        }
+      } else if (routing.changeKind === 'documentation_only') {
+        for (const unit of reviewUnits) {
+          if (unit.coverageId) {
+            incompleteReasons.set(unit.coverageId, 'documentation-only change: model passes skipped');
+          }
+        }
+        for (const unit of units.slice(reviewUnits.length)) {
+          if (unit.coverageId && !incompleteReasons.has(unit.coverageId)) {
+            incompleteReasons.set(unit.coverageId, 'review did not complete');
+          }
+        }
+      } else if (stopReason) {
+        for (const unit of reviewUnits) {
+          if (unit.coverageId && !delivered.has(unit.coverageId)) {
+            incompleteReasons.set(unit.coverageId, `deep review did not complete: ${stopReason}`);
+          }
+        }
+        for (const unit of units.slice(reviewUnits.length)) {
+          if (unit.coverageId && !incompleteReasons.has(unit.coverageId)) {
+            incompleteReasons.set(unit.coverageId, 'review did not complete');
+          }
+        }
+      }
+
+      const reviewablePaths = new Set<string>();
+      for (const unit of reviewUnits) {
+        reviewablePaths.add(unit.file);
+        if (unit.oldPath) reviewablePaths.add(unit.oldPath);
+        if (unit.newPath) reviewablePaths.add(unit.newPath);
+      }
+      const validation = validateCorrectnessCandidates(snapshot!, allCandidates, { reviewablePaths });
+      const rejectedCandidates = [...allRejected, ...validation.rejected]
+        .sort((a, b) => a.index - b.index || a.stage.localeCompare(b.stage) || a.code.localeCompare(b.code));
+      const finalized = finalizeCorrectnessFindings(validation.accepted);
+      let verifiedFindings = finalized.findings;
+      let clusters: CausalCluster[] | undefined;
+      let verificationReport: ReviewReportVerification = {
+        evidence: 'snapshot_validated',
+        semantic: 'not_performed',
+        note: 'No correctness findings required independent semantic verification.',
+      };
+      if (verifiedFindings.length > 0) {
+        let run: SemanticVerificationRun;
+        if (
+          stopReason === 'time_budget'
+          || stopReason === 'request_budget'
+          || stopReason === 'token_budget'
+          || stopReason === 'aborted'
+          || external?.aborted
+        ) {
+          const reason = stopReason === 'time_budget'
+            ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
+            : stopReason === 'aborted'
+              ? `Provider call cancelled (${reviewCfg!.provider}).`
+              : terminationDetail ?? `Deep review stopped before verification (${stopReason}).`;
+          run = {
+            attempted: false,
+            completed: false,
+            requests: 0,
+            unavailableReason: reason,
+          };
+        } else {
+          const verificationCfg = reviewCfg!.secondModel
+            ? { ...reviewCfg!, config: { ...reviewCfg!.config, model: reviewCfg!.secondModel } }
+            : reviewCfg!;
+          run = await runSemanticVerificationBatches({
+            options,
+            cfg: verificationCfg,
+            tracker,
+            findings: verifiedFindings,
+            snapshot: snapshot!,
+            timeoutMs: remainingMs(),
+            ...(intent ? { intent } : {}),
+          });
+        }
+        secondModelUsed = Boolean(reviewCfg!.secondModel && run.attempted);
+        const applied = applyVerificationResults({
+          findings: verifiedFindings,
+          snapshot: snapshot!,
+          ...(intent ? { intent } : {}),
+          ...(run.result ? { result: run.result } : {}),
+          ...(run.unavailableReason && !run.result ? { unavailableReason: run.unavailableReason } : {}),
+        });
+        const clustered = assignCausalClusters(applied.findings);
+        verifiedFindings = clustered.findings;
+        clusters = clustered.clusters;
+        const summary = applied.summary;
+        if (run.unavailableReason && run.result) {
+          summary.limitations.push(`Some verification batches were unavailable: ${run.unavailableReason}`);
+        }
+        if (run.skippedForBudget) {
+          summary.limitations.push(
+            `${run.skippedForBudget} finding(s) were not sent to verification because a single-finding verification prompt exceeds maxInputTokensPerCall.`,
+          );
+        }
+        const semanticState: ReviewReportVerification['semantic'] = run.unavailableReason
+          ? (run.result ? 'partial' : 'unavailable')
+          : run.completed
+            ? 'performed'
+            : 'unavailable';
+        const countText = Object.entries(summary.counts)
+          .map(([status, count]) => `${status}=${count}`)
+          .join(', ');
+        verificationReport = {
+          evidence: 'snapshot_validated',
+          semantic: semanticState,
+          note: `Exact snapshot evidence validated; independent semantic verification ${semanticState} (${countText}). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.`,
+          verifier: {
+            attempted: run.attempted,
+            completed: run.completed,
+            ...(run.unavailableReason ? { unavailableReason: run.unavailableReason } : {}),
+            requests: run.requests,
+            counts: summary.counts,
+            rejectedResults: summary.rejectedResults,
+            limitations: summary.limitations,
+          },
+        };
+      }
+
+      const activeCount = routing.active.length;
+      const completedPasses = deepPassReports.filter((p) => p.status === 'completed').length;
+      const skippedPasses = deepPassReports.filter((p) => p.status === 'skipped').length;
+      const termination = routing.changeKind === 'documentation_only'
+        ? {
+            reason: 'documentation_only' as const,
+            detail: 'Documentation-only change: all model review passes were skipped.',
+          }
+        : activeCount === 0
+          ? {
+              reason: 'no_active_passes' as const,
+              detail: 'No active deep passes matched this change.',
+            }
+          : stopReason
+            ? {
+                reason: stopReason,
+                detail: terminationDetail ?? `Deep review stopped: ${stopReason}.`,
+              }
+            : {
+                reason: 'complete' as const,
+                detail: `Completed ${completedPasses}/${activeCount} active pass(es).`,
+              };
+      const limitations: string[] = [
+        'Deep mode runs bounded heuristic-routed passes; deterministic tests demonstrate pipeline behavior, not model-quality improvement.',
+      ];
+      if (routing.changeKind === 'documentation_only') {
+        limitations.push('Documentation-only change: model review passes were skipped by risk-based routing.');
+      }
+      if (activeCount > 0 && completedPasses < activeCount) {
+        limitations.push(
+          `Pass coverage is partial (${completedPasses}/${activeCount} active passes completed); completed findings are preserved and unverified work is reported conservatively.`,
+        );
+      }
+      if (reviewCfg!.secondModel) {
+        limitations.push(
+          `Independent semantic verification uses explicitly configured second model "${reviewCfg!.secondModel}" with no fallback model substitution.`,
+        );
+      }
+      const deepMetadata: DeepReportMetadata = {
+        version: DEEP_REVIEW_VERSION,
+        mode: 'deep',
+        changeKind: routing.changeKind,
+        routing: {
+          active: routing.active,
+          skipped: routing.skipped,
+          passes: routing.passes,
+        },
+        passes: deepPassReports,
+        coverage: {
+          unitsPlanned: unitsToSend.length,
+          unitsReviewed: delivered.size,
+          passesPlanned: routing.passes.length,
+          passesActive: activeCount,
+          passesCompleted: completedPasses,
+          passesSkipped: skippedPasses,
+          batchesPlanned: deepPassReports.reduce((sum, p) => sum + p.batchesPlanned, 0),
+          batchesCompleted: deepPassReports.reduce((sum, p) => sum + p.batchesCompleted, 0),
+        },
+        termination,
+        ...(reviewCfg!.secondModel
+          ? {
+              secondModel: {
+                model: reviewCfg!.secondModel,
+                purpose: 'semantic_verification' as const,
+                used: secondModelUsed,
+                fallback: 'none' as const,
+              },
+            }
+          : {}),
+        limitations,
+      };
+
+      const coverage = coverageFor(delivered, incompleteReasons);
+      const reviewedUnits = coverage?.counts.reviewedUnits ?? delivered.size;
+      const hadReviewableUnits = units.length > 0;
+      const completeness = deriveCompleteness({
+        coverage,
+        hadReviewableUnits,
+        reviewedUnits,
+        ...(modelError ? { modelError } : {}),
+      });
+      const verdict = deriveVerdict({
+        scannerFindings: scannerViolations,
+        findingsCount: verifiedFindings.length,
+        rejectedCandidates: rejectedCandidates.length,
+        completeness: completeness.completeness,
+        ...(modelError ? { modelError } : {}),
+        verifiedFindings,
+      });
+      const usage = tracker.snapshot();
+      const model = deriveModelStatus({
+        hadReviewableUnits,
+        reviewedUnits,
+        ...(modelError ? { modelError } : {}),
+      });
+      const promptUsage: RetrievalPromptUsage | undefined = contextPlan
+        ? {
+            batches: deepPassReports.reduce((sum, p) => sum + p.batchesPlanned, 0),
+            spansDelivered: 0,
+            tokensDelivered: 0,
+            maxTokensPerBatch: 0,
+          }
+        : undefined;
+      const report = buildReviewReport({
+        snapshot: snapshot!,
+        coverage,
+        hunkDispositions: coverage?.hunks ?? [],
+        excludedFiles: coverage?.excluded ?? [],
+        completeness: completeness.completeness,
+        completenessReason: completeness.reason,
+        verdict: verdict.verdict,
+        verdictReason: verdict.reason,
+        findings: verifiedFindings,
+        rejectedCandidates,
+        deduplicatedCandidates: finalized.deduplicated,
+        ...(scan?.report ? { scannerReport: scan.report } : {}),
+        scannerFindings: scannerViolations,
+        usage,
+        durationMs: Date.now() - started,
+        model,
+        review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+        ...(contextPlan ? { retrieval: toRetrievalMetadata(contextPlan, promptUsage) } : {}),
+        ...(intent ? { intent } : {}),
+        verification: verificationReport,
+        ...(clusters ? { clusters } : {}),
+        deep: deepMetadata,
+        ...(brokerInventory ? { contextBroker: brokerInventory } : {}),
+      });
+
+      return {
+        response: {
+          violations: scannerViolations,
+          status: verdict.verdict === 'changes_required' ? 'fail' : 'pass',
+          summary: verdict.reason,
+        },
+        rulesUsed: rules,
+        symbolsReviewed: coverage && !coverage.complete ? coverage.counts.reviewedUnits : units.length,
+        durationMs: Date.now() - started,
+        scanners: scan?.report,
+        reviewMode: 'llm',
+        review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+        ...(coverage ? { coverage } : {}),
+        report,
+      };
+    } finally {
+      clearTimeout(timer);
+      if (external) external.removeEventListener('abort', onExternalAbort);
+    }
+  }
 
   if (correctnessMode) {
     let contextPlan: ContextPlanResult | undefined;
@@ -1119,21 +1659,37 @@ interface CorrectnessBatchPlan {
   contextSpans: number;
 }
 
+interface CorrectnessBatchOptions {
+  systemPrompt?: string;
+  extraSpans?: ContextSpan[];
+}
+
 function selectBatchContext(
   plan: ContextPlanResult,
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
   intent?: IntentExtraction,
+  options: CorrectnessBatchOptions = {},
 ): { context?: CorrectnessContextPrompt; tokens: number; spans: number } {
-  const systemPrompt = buildCorrectnessSystemPrompt();
+  const systemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
   const basePrompt = buildCorrectnessUserPrompt(units, snapshot, undefined, intent);
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
   const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
-  if (selection.spans.length === 0 && selection.unresolved.length === 0) return { tokens: 0, spans: 0 };
+  const extraSpans = options.extraSpans ?? [];
+  if (selection.spans.length === 0 && selection.unresolved.length === 0 && extraSpans.length === 0) {
+    return { tokens: 0, spans: 0 };
+  }
   const unresolved = selection.unresolved;
-  let spans = [...selection.spans];
+  const seenSpans = new Set<string>();
+  let spans: ContextSpan[] = [];
+  for (const span of [...extraSpans, ...selection.spans]) {
+    const key = `${span.kind}|${span.side}|${span.path}|${span.lineStart}|${span.lineEnd}|${span.provenance}`;
+    if (seenSpans.has(key)) continue;
+    seenSpans.add(key);
+    spans.push(span);
+  }
   const buildPrompt = (): string =>
     buildCorrectnessUserPrompt(units, snapshot, {
       spans,
@@ -1164,8 +1720,9 @@ function batchCorrectnessUnitsByBudget(
   maxInputTokensPerCall: number,
   contextPlan?: ContextPlanResult,
   intent?: IntentExtraction,
+  options: CorrectnessBatchOptions = {},
 ): CorrectnessBatchPlan[] {
-  const systemPrompt = buildCorrectnessSystemPrompt();
+  const systemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
   const fits = (list: SymbolDiffUnit[]): boolean =>
@@ -1192,7 +1749,7 @@ function batchCorrectnessUnitsByBudget(
     if (!contextPlan) {
       return { units: batchUnits, contextTokens: 0, contextSpans: 0 };
     }
-    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall, intent);
+    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall, intent, options);
     return {
       units: batchUnits,
       ...(selected.context ? { context: selected.context } : {}),
@@ -1335,6 +1892,376 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
     rejected,
     ...(error ? { error } : {}),
   };
+}
+
+interface DeepPassRunOutcome {
+  status: DeepPassStatus;
+  reason?: string;
+  error?: string;
+  batchesPlanned: number;
+  batchesCompleted: number;
+  requests: number;
+  estimatedInputTokens: number;
+  unitsPlanned: number;
+  unitsReviewed: number;
+  candidates: IndexedCorrectnessCandidate[];
+  rejected: RejectedCorrectnessCandidate[];
+  delivered: Set<string>;
+  terminationReason?: DeepTerminationReason;
+}
+
+async function runDeepPassBatches(input: {
+  options: RunOptions;
+  cfg: ResolvedReviewConfig;
+  tracker: ReviewBudgetTracker;
+  systemPrompt: string;
+  batches: CorrectnessBatchPlan[];
+  snapshot: ReviewSnapshot;
+  intent?: IntentExtraction;
+  controller: AbortController;
+  deadline: number;
+  isTimedOut: () => boolean;
+}): Promise<DeepPassRunOutcome> {
+  const { options, cfg, tracker, systemPrompt, batches, snapshot, intent, controller, deadline, isTimedOut } = input;
+  const external = options.signal;
+  const before = tracker.snapshot();
+  const candidates: IndexedCorrectnessCandidate[] = [];
+  const rejected: RejectedCorrectnessCandidate[] = [];
+  const delivered = new Set<string>();
+  const unitsPlanned = new Set<string>();
+  for (const batch of batches) {
+    for (const unit of batch.units) {
+      if (unit.coverageId) unitsPlanned.add(unit.coverageId);
+    }
+  }
+  let indexOffset = 0;
+  let batchesCompleted = 0;
+  let error: string | undefined;
+  let reason: string | undefined;
+  let terminationReason: DeepTerminationReason | undefined;
+  const env = options.env ?? process.env;
+  const secrets = [
+    cfg.config.apiKey,
+    env.SKANNR_REVIEW_API_KEY,
+    env.SKANNR_GUARD_API_KEY,
+    env.OPENAI_API_KEY,
+    env.GEMINI_API_KEY,
+  ];
+
+  try {
+    if (external?.aborted) {
+      error = `Provider call cancelled (${cfg.provider}).`;
+      reason = error;
+      terminationReason = 'aborted';
+    } else {
+      const concurrency = Math.max(1, cfg.budgets.maxParallel);
+      for (let i = 0; i < batches.length; i += concurrency) {
+        if (external?.aborted) {
+          error = `Provider call cancelled (${cfg.provider}).`;
+          reason = error;
+          terminationReason = 'aborted';
+          break;
+        }
+        if (isTimedOut() || Date.now() >= deadline) {
+          error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+          reason = error;
+          terminationReason = 'time_budget';
+          break;
+        }
+        const remaining = Math.max(1, deadline - Date.now());
+        const chunk = batches.slice(i, i + concurrency);
+        const settled = await Promise.allSettled(
+          chunk.map(async (batch) => {
+            const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
+              restricted: true,
+              validateCapability: true,
+              requireReadOnlyFreshSession: true,
+              root: options.root,
+              signal: controller.signal,
+              timeoutMs: remaining,
+              systemPrompt,
+              ...(options.adapter ? { adapter: options.adapter } : {}),
+              ...(options.runner ? { runner: options.runner } : {}),
+              ...(batch.context ? { correctnessContext: batch.context } : {}),
+              ...(intent ? { intent } : {}),
+              sanitizePrompt: (text) => redactCredentials(text, secrets),
+              beforeCall: (info) => tracker.beforeCall(info),
+              onUsage: (usage) => tracker.recordUsage(usage),
+            });
+            return { batch, result };
+          }),
+        );
+        let chunkFailed = false;
+        for (const outcome of settled) {
+          if (outcome.status === 'fulfilled') {
+            const { batch, result } = outcome.value;
+            for (const unit of batch.units) {
+              if (unit.coverageId) delivered.add(unit.coverageId);
+            }
+            batchesCompleted += 1;
+            const maxIndex = Math.max(
+              -1,
+              ...result.candidates.map((c) => c.index),
+              ...result.rejected.map((r) => r.index),
+            );
+            candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
+            rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
+            indexOffset += maxIndex + 1;
+          } else {
+            chunkFailed = true;
+            if (!error) {
+              const err = outcome.reason;
+              const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
+              if (err instanceof ReviewBudgetError) {
+                error = message;
+                reason = message;
+                terminationReason = err.limit === 'maxRequests' ? 'request_budget' : 'token_budget';
+              } else if (external?.aborted) {
+                error = `Provider call cancelled (${cfg.provider}).`;
+                reason = error;
+                terminationReason = 'aborted';
+              } else if (
+                isTimedOut()
+                || Date.now() >= deadline
+                || (err instanceof ProviderError && err.code === 'cancelled' && controller.signal.aborted)
+              ) {
+                error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+                reason = error;
+                terminationReason = 'time_budget';
+              } else {
+                error = message;
+                reason = message;
+                terminationReason = 'model_error';
+              }
+            }
+          }
+        }
+        if (chunkFailed) break;
+        if (isTimedOut() || Date.now() >= deadline) {
+          error = error ?? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+          reason = reason ?? error;
+          terminationReason = terminationReason ?? 'time_budget';
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    error = error ?? message;
+    reason = reason ?? error;
+    if (!terminationReason) {
+      if (err instanceof ReviewBudgetError) {
+        terminationReason = err.limit === 'maxRequests' ? 'request_budget' : 'token_budget';
+      } else if (isTimedOut() || Date.now() >= deadline) {
+        terminationReason = 'time_budget';
+      } else if (external?.aborted) {
+        terminationReason = 'aborted';
+      } else {
+        terminationReason = 'model_error';
+      }
+    }
+  }
+
+  const after = tracker.snapshot();
+  let status: DeepPassStatus;
+  if (batches.length === 0) {
+    status = 'skipped';
+    reason = reason ?? 'no batches';
+  } else if (terminationReason === 'time_budget') {
+    status = 'timed_out';
+  } else if (terminationReason === 'request_budget' || terminationReason === 'token_budget') {
+    status = 'budget_exhausted';
+  } else if (error) {
+    status = batchesCompleted > 0 && terminationReason !== 'aborted' ? 'partial' : 'failed';
+  } else {
+    status = 'completed';
+  }
+  return {
+    status,
+    ...(reason ? { reason } : {}),
+    ...(error ? { error } : {}),
+    batchesPlanned: batches.length,
+    batchesCompleted,
+    requests: Math.max(0, after.requests - before.requests),
+    estimatedInputTokens: Math.max(0, after.estimatedInputTokens - before.estimatedInputTokens),
+    unitsPlanned: unitsPlanned.size,
+    unitsReviewed: delivered.size,
+    candidates,
+    rejected,
+    delivered,
+    ...(terminationReason ? { terminationReason } : {}),
+  };
+}
+
+function runDeepContextBroker(input: {
+  snapshot: ReviewSnapshot;
+  units: SymbolDiffUnit[];
+  cfg: ResolvedReviewConfig;
+  includeFile?: (relFile: string) => boolean;
+  signal?: AbortSignal;
+}): ContextBrokerInventory {
+  const maxRequests = Math.max(1, Math.min(24, input.cfg.budgets.maxRequests));
+  const broker = new ContextBroker(input.snapshot, {
+    maxRequests,
+    maxHops: 2,
+    maxBytes: 256 * 1024,
+    timeoutMs: 2000,
+    ...(input.includeFile ? { includeFile: input.includeFile } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  const calls: Array<{ request: unknown; hop: number }> = [];
+  for (const unit of input.units.slice(0, 4)) {
+    const deleted = unit.changeType === 'deleted' && !input.snapshot.hasFile(unit.newPath ?? unit.file, 'new');
+    const side: 'old' | 'new' = deleted ? 'old' : 'new';
+    const filePath = side === 'old' ? (unit.oldPath ?? unit.file) : (unit.newPath ?? unit.file);
+    const hasSymbol = Boolean(unit.symbol && unit.symbol !== '<file>');
+    if (hasSymbol) {
+      calls.push({ request: { kind: 'symbol', path: filePath, symbol: unit.symbol, side }, hop: 0 });
+      calls.push({ request: { kind: 'references', path: filePath, symbol: unit.symbol, side }, hop: 1 });
+    }
+    calls.push({ request: { kind: 'counterpart', path: filePath, side }, hop: 0 });
+    calls.push({
+      request: {
+        kind: 'related_tests',
+        path: filePath,
+        side,
+        ...(hasSymbol ? { symbol: unit.symbol } : {}),
+      },
+      hop: 1,
+    });
+  }
+  broker.requestBatch(calls);
+  return broker.inventory();
+}
+
+function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): ContextSpan[] {
+  const spans: ContextSpan[] = [];
+  const seen = new Set<string>();
+  let totalTokens = 0;
+  const add = (params: {
+    kind: ContextSpan['kind'];
+    side: 'old' | 'new';
+    path: string;
+    digest: string;
+    lineStart: number;
+    lineEnd: number;
+    excerpt: string;
+    symbol?: string;
+    provenance: ContextSpan['provenance'];
+    priority: number;
+    reason: string;
+  }): void => {
+    if (spans.length >= 16 || totalTokens >= 6000) return;
+    const excerpt = params.excerpt.split('\n').slice(0, 60).join('\n');
+    if (!excerpt.trim()) return;
+    const key = `${params.kind}|${params.side}|${params.path}|${params.lineStart}|${params.lineEnd}|${params.provenance}`;
+    if (seen.has(key)) return;
+    const estimatedTokens = estimateTokens(
+      `${params.kind} ${params.side} ${params.path}:${params.lineStart}-${params.lineEnd} ${params.provenance}\n${excerpt}`,
+    );
+    if (totalTokens + estimatedTokens > 6000) return;
+    seen.add(key);
+    totalTokens += estimatedTokens;
+    spans.push({
+      id: `broker:${params.kind}:${params.side}:${params.path}:${params.lineStart}-${params.lineEnd}:${params.provenance}`,
+      groupId: 'context-broker',
+      unitKeys: [],
+      kind: params.kind,
+      side: params.side,
+      path: params.path,
+      digest: params.digest,
+      lineStart: params.lineStart,
+      lineEnd: params.lineEnd,
+      excerpt,
+      ...(params.symbol ? { symbol: params.symbol } : {}),
+      provenance: params.provenance,
+      priority: params.priority,
+      reason: params.reason,
+      estimatedTokens,
+    });
+  };
+  const isTestPath = (relPath: string): boolean =>
+    /(^|\/)(__tests__|tests?|spec)\//i.test(relPath) || /\.(test|spec)\.[cm]?[jt]sx?$/i.test(relPath);
+  for (const result of inventory.results) {
+    if (result.status !== 'resolved') continue;
+    if (result.span) {
+      add({
+        kind: 'changed_implementation',
+        side: result.span.side,
+        path: result.span.path,
+        digest: result.span.digest,
+        lineStart: result.span.lineStart,
+        lineEnd: result.span.lineEnd,
+        excerpt: result.span.excerpt,
+        ...(result.span.symbol ? { symbol: result.span.symbol } : {}),
+        provenance: 'snapshot',
+        priority: 0,
+        reason: 'context broker range result',
+      });
+    }
+    for (const def of result.definitions ?? []) {
+      for (const decl of def.declarations) {
+        add({
+          kind: 'definition',
+          side: decl.side,
+          path: decl.path,
+          digest: decl.digest,
+          lineStart: decl.lineStart,
+          lineEnd: decl.lineEnd,
+          excerpt: decl.excerpt,
+          symbol: def.symbol,
+          provenance: 'resolved',
+          priority: 2,
+          reason: `context broker symbol definition for ${def.qualifiedName}`,
+        });
+      }
+    }
+    for (const ref of result.references ?? []) {
+      add({
+        kind: isTestPath(ref.path) ? 'test' : 'call_site',
+        side: ref.side,
+        path: ref.path,
+        digest: ref.digest,
+        lineStart: ref.lineStart,
+        lineEnd: ref.lineEnd,
+        excerpt: ref.excerpt,
+        ...(ref.symbol ? { symbol: ref.symbol } : {}),
+        provenance: ref.provenance,
+        priority: isTestPath(ref.path) ? 4 : 3,
+        reason: `context broker reference to ${ref.targetId}`,
+      });
+    }
+    if (result.counterpart && result.counterpart.exists && result.counterpart.digest) {
+      add({
+        kind: 'changed_implementation',
+        side: result.counterpart.side,
+        path: result.counterpart.path,
+        digest: result.counterpart.digest,
+        lineStart: result.counterpart.lineStart,
+        lineEnd: result.counterpart.lineEnd,
+        excerpt: result.counterpart.excerpt,
+        provenance: 'snapshot',
+        priority: 0,
+        reason: `context broker ${result.counterpart.fromSide}->${result.counterpart.side} counterpart`,
+      });
+    }
+    for (const test of result.tests ?? []) {
+      add({
+        kind: 'test',
+        side: test.side,
+        path: test.path,
+        digest: test.digest,
+        lineStart: test.lineStart,
+        lineEnd: test.lineEnd,
+        excerpt: test.excerpt,
+        ...(test.symbol ? { symbol: test.symbol } : {}),
+        provenance: test.provenance,
+        priority: 4,
+        reason: `context broker related test: ${test.reason}`,
+      });
+    }
+  }
+  return spans;
 }
 
 /** Split units into batches of the given size. */

@@ -9,6 +9,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   DEFAULT_REVIEW_BUDGETS,
+  DEEP_REVIEW_BUDGETS,
   ReviewConfigFileSchema,
   classifyProviderTransport,
   isReviewModeRequested,
@@ -81,6 +82,13 @@ describe('review config schema (.skannr/review.json)', () => {
       },
       exclude: ['generated/**'],
     });
+  });
+
+  it('accepts an optional non-empty second model and rejects an empty one', () => {
+    expect(readReviewConfigFile(temp({ provider: 'ollama', secondModel: 'reviewer-2' }))?.secondModel)
+      .toBe('reviewer-2');
+    expect(() => readReviewConfigFile(temp({ provider: 'ollama', secondModel: '' })))
+      .toThrow(/Invalid review config/);
   });
 
   it('normalizes the documented local privacy alias to offline', () => {
@@ -174,6 +182,7 @@ describe('isReviewModeRequested', () => {
       expect(isReviewModeRequested(empty, { privacy: 'offline' }, {})).toBe(true);
       expect(isReviewModeRequested(empty, { maxRequests: 2 }, {})).toBe(true);
       expect(isReviewModeRequested(empty, { exclude: ['x'] }, {})).toBe(true);
+      expect(isReviewModeRequested(empty, { secondModel: 'reviewer-2' }, {})).toBe(true);
       expect(isReviewModeRequested(empty, {}, { SKANNR_REVIEW_PROVIDER: 'ollama' })).toBe(true);
       expect(isReviewModeRequested(empty, {}, { SKANNR_GUARD_PRIVACY: 'offline' })).toBe(true);
     } finally {
@@ -205,6 +214,47 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(cfg.transport).toBe('local');
     expect(cfg.remoteSourceTransfer).toBe(false);
     expect(cfg.privacyDisclosure).toMatch(/does not leave this machine/i);
+  });
+
+  it('uses the deep starting budgets for the deep preset while honoring precedence', () => {
+    expect(DEEP_REVIEW_BUDGETS).toEqual({
+      maxInputTokensPerCall: 24000,
+      maxTotalInputTokens: 250000,
+      maxRequests: 24,
+      timeoutMs: 300000,
+      maxParallel: 2,
+    });
+    const root = temp({
+      provider: 'ollama',
+      budgets: { maxRequests: 3 },
+      secondModel: 'file-verifier',
+    });
+    const deep = resolveReviewConfig(root, {}, {}, { preset: 'deep' });
+    expect(deep.budgets).toEqual({ ...DEEP_REVIEW_BUDGETS, maxRequests: 3 });
+    expect(deep.secondModel).toBe('file-verifier');
+
+    const standard = resolveReviewConfig(root, {}, {});
+    expect(standard.budgets).toEqual({ ...DEFAULT_REVIEW_BUDGETS, maxRequests: 3 });
+    expect(standard.secondModel).toBe('file-verifier');
+
+    const fromEnv = resolveReviewConfig(root, {}, { SKANNR_REVIEW_SECOND_MODEL: 'env-verifier' }, { preset: 'deep' });
+    expect(fromEnv.secondModel).toBe('env-verifier');
+
+    const fromFlags = resolveReviewConfig(
+      root,
+      { secondModel: 'flag-verifier', maxRequests: 2, maxTotalInputTokens: 12345 },
+      { SKANNR_REVIEW_SECOND_MODEL: 'env-verifier' },
+      { preset: 'deep' },
+    );
+    expect(fromFlags.secondModel).toBe('flag-verifier');
+    expect(fromFlags.budgets).toEqual({
+      ...DEEP_REVIEW_BUDGETS,
+      maxRequests: 2,
+      maxTotalInputTokens: 12345,
+    });
+
+    const noSecond = resolveReviewConfig(temp({ provider: 'ollama' }), {}, {});
+    expect(noSecond.secondModel).toBeUndefined();
   });
 
   it('resolves flags > environment > review file > legacy file > defaults', () => {

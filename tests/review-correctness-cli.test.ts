@@ -4,7 +4,7 @@
  * no live model/provider is used.
  */
 
-import { spawnSync } from 'child_process';
+import { spawnSync, execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -72,6 +72,8 @@ describe('skannr guard correctness CLI (R3.b-2)', () => {
     expect(r.stdout).toContain('--mode');
     expect(r.stdout).toContain('--staged');
     expect(r.stdout).toContain('--report');
+    expect(r.stdout).toContain('--second-model');
+    expect(r.stdout).toMatch(/deep/i);
   });
 
   it('keeps correctness-only report options out of unrelated commands', () => {
@@ -87,6 +89,8 @@ describe('skannr guard correctness CLI (R3.b-2)', () => {
     const cases: Array<[string[], RegExp]> = [
       [['guard', '--mode', 'correctness', '--fix', '--no-scanners'], /--fix\/--dry-run are not supported/],
       [['guard', '--mode', 'correctness', '--scanners-only'], /Incompatible flags: --mode correctness conflicts with --scanners-only/],
+      [['guard', '--mode', 'deep', '--scanners-only'], /Incompatible flags: --mode deep conflicts with --scanners-only/],
+      [['guard', '--mode', 'deep', '--fix', '--no-scanners'], /--fix\/--dry-run are not supported/],
       [['guard', '--staged', '--base', 'main', '--mode', 'correctness'], /--staged conflicts with --base\/--pr-mode/],
       [['guard', '--report'], /--report requires --mode correctness/],
       [['guard', '--mode', 'nonsense'], /Unsupported --mode/],
@@ -147,6 +151,49 @@ describe('skannr guard correctness CLI (R3.b-2)', () => {
     expect(legacyJson.reviewMode).toBe('scanners-only');
     expect(legacyJson).not.toHaveProperty('report');
     expect(legacyJson).not.toHaveProperty('schemaVersion');
+  });
+
+  it('routes deep mode deterministically, requires a snapshot and emits deep report metadata', () => {
+    // A non-git directory cannot capture the required immutable snapshot.
+    writeReviewConfig(dir, { provider: 'ollama', privacy: 'offline' });
+    const noSnapshot = runCli(['guard', '--root', dir, '--mode', 'deep', '--no-scanners', '--report'], dir);
+    expect(noSnapshot.status).toBe(2);
+    expect(noSnapshot.stderr).toMatch(/not a git repository|Deep mode requires an immutable git snapshot/i);
+
+    // Documentation-only change skips every model pass, so no provider call is made.
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+      cwd: repo,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    git('init');
+    git('config', 'user.email', 't@t.local');
+    git('config', 'user.name', 't');
+    fs.writeFileSync(path.join(repo, 'README.md'), '# Docs\n\nOld.\n');
+    git('add', '-A');
+    git('commit', '-m', 'base');
+    fs.writeFileSync(path.join(repo, 'README.md'), '# Docs\n\nNew.\n');
+    git('add', '-A');
+    writeReviewConfig(repo, { provider: 'ollama', privacy: 'offline', model: 'fake' });
+
+    const r = runCli(['guard', '--root', repo, '--mode', 'deep', '--staged', '--no-scanners', '--report'], repo);
+    expect(r.status).toBe(0);
+    const report = JSON.parse(r.stdout);
+    expect(report.schemaVersion).toBe(1);
+    expect(report.completeness).toBe('complete');
+    expect(report.verdict).toBe('pass');
+    expect(report.requests).toBe(0);
+    expect(report.deep).toMatchObject({
+      version: 'r6-deep-v1',
+      mode: 'deep',
+      changeKind: 'documentation_only',
+      termination: { reason: 'documentation_only' },
+    });
+    expect(report.deep.passes).toHaveLength(6);
+    expect(report.deep.passes.every((p: { status: string }) => p.status === 'skipped')).toBe(true);
+    expect(report).not.toHaveProperty('contextBroker');
   });
 
   it('requires a snapshot for correctness mode instead of reviewing a raw diff string', () => {

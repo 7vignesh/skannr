@@ -59,6 +59,8 @@ export interface LlmReviewOptions {
   validateCapability?: boolean;
   /** Correctness mode requires fresh, read-only, structured sessions. */
   requireReadOnlyFreshSession?: boolean;
+  /** Optional pass-specific system prompt override (deep mode passes). */
+  systemPrompt?: string;
   /** Injected process runner for deterministic tests. */
   runner?: ProcessRunner;
   /** Injected adapter for fake-adapter tests. */
@@ -417,7 +419,7 @@ export async function runCorrectnessReviewWithDetails(
   const adapter = await prepareAdapter(config, options, 'review');
   requireFreshReadOnly(adapter, config);
 
-  const rawSystemPrompt = buildCorrectnessSystemPrompt();
+  const rawSystemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
   const systemPrompt = options.sanitizePrompt
     ? options.sanitizePrompt(rawSystemPrompt, 'system')
     : rawSystemPrompt;
