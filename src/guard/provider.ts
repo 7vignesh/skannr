@@ -113,8 +113,11 @@ function requireFreshReadOnly(
   purpose: ProviderPurpose = 'review',
 ): void {
   const missing: string[] = [];
-  if (purpose === 'verification' && !capabilities.verification) missing.push('verification');
-  if (!capabilities.review) missing.push('review');
+  if (purpose === 'verification') {
+    if (!capabilities.verification) missing.push('verification');
+  } else if (!capabilities.review) {
+    missing.push('review');
+  }
   if (!capabilities.structuredJson) missing.push('structuredJson');
   if (!capabilities.freshSession) missing.push('freshSession');
   if (!capabilities.readOnly) missing.push('readOnly');

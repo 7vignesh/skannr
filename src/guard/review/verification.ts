@@ -649,7 +649,11 @@ export function applyVerificationResults(input: ApplyVerificationInput): {
             attribution = 'pre_existing';
             rationale = `The cited behavior already exists on the base/old snapshot. ${item.rationale}`;
           } else {
-            const deterministicIntroduced = isNewSideFinding(snapshot, finding) || candidateExact.valid;
+            // Only a brand-new file deterministically implies the behavior was
+            // introduced by this change. For modified files, attribution must
+            // come from the verifier's previous-behavior assessment; otherwise
+            // it stays unknown and the finding cannot become confirmed/blocking.
+            const deterministicIntroduced = isNewSideFinding(snapshot, finding);
             let resolvedAttribution: FindingAttribution = 'unknown';
             if (item.previousBehavior === 'worsened' || item.previousBehavior === 'introduced') {
               resolvedAttribution = item.previousBehavior;
@@ -749,7 +753,14 @@ export interface CausalCluster {
 }
 
 function causalKey(finding: CorrectnessFinding): string {
+  // Include snapshot evidence identity so identical wording in unrelated files
+  // or locations is never merged into one causal cluster.
   return [
+    normalizeText(finding.snapshot.path),
+    finding.snapshot.side,
+    finding.snapshot.digest,
+    finding.snapshot.lineStart,
+    finding.snapshot.lineEnd,
     normalizeText(finding.category),
     normalizeText(finding.trigger),
     normalizeText(finding.expected),

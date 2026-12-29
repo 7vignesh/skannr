@@ -95,6 +95,7 @@ interface SemanticVerificationRun {
   attempted: boolean;
   completed: boolean;
   requests: number;
+  skippedForBudget?: number;
   error?: string;
 }
 
@@ -114,12 +115,15 @@ async function runSemanticVerificationBatches(input: {
   findings: import('./review/correctness').CorrectnessFinding[];
   snapshot: ReviewSnapshot;
   intent?: IntentExtraction;
+  /** Remaining time from the shared review timeout budget. */
+  timeoutMs?: number;
 }): Promise<SemanticVerificationRun> {
   const { options, cfg, tracker, findings, snapshot, intent } = input;
   const beforeRequests = tracker.snapshot().requests;
   const systemPrompt = buildVerificationSystemPrompt();
   const batches: SemanticVerificationBatch[] = [];
   let current: SemanticVerificationBatch['findings'] = [];
+  let skippedForBudget = 0;
 
   const fits = (list: SemanticVerificationBatch['findings']): boolean =>
     estimateCallInputTokens(systemPrompt, buildVerificationUserPrompt(list, snapshot, intent))
@@ -127,6 +131,7 @@ async function runSemanticVerificationBatches(input: {
 
   for (const finding of findings) {
     if (!fits([finding])) {
+      skippedForBudget += 1;
       continue;
     }
     if (current.length > 0 && !fits([...current, finding])) {
@@ -137,6 +142,18 @@ async function runSemanticVerificationBatches(input: {
     }
   }
   if (current.length > 0) batches.push({ findings: current });
+
+  if (batches.length === 0) {
+    return {
+      unavailableReason:
+        `Independent verifier skipped all ${findings.length} finding(s): each verification prompt exceeds ` +
+        `maxInputTokensPerCall (${cfg.budgets.maxInputTokensPerCall}).`,
+      attempted: false,
+      completed: false,
+      requests: 0,
+      ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
+    };
+  }
 
   const items: VerificationItem[] = [];
   const rejected: VerifierRejectedResult[] = [];
@@ -151,56 +168,65 @@ async function runSemanticVerificationBatches(input: {
     env.GEMINI_API_KEY,
   ];
 
-  for (const batch of batches) {
-    if (options.signal?.aborted) {
-      throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
-    }
-    attempted = true;
-    const controller = new AbortController();
-    let timedOut = false;
-    const onExternalAbort = (): void => controller.abort();
-    if (options.signal) {
-      if (options.signal.aborted) controller.abort();
-      else options.signal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, cfg.budgets.timeoutMs);
-    timer.unref?.();
+  const external = options.signal;
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = (): void => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const effectiveTimeoutMs = Math.max(1, input.timeoutMs ?? cfg.budgets.timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, effectiveTimeoutMs);
+  timer.unref?.();
 
-    try {
-      const response = await runVerificationReviewWithDetails(cfg.config, batch.findings, snapshot, {
-        purpose: 'verification',
-        restricted: true,
-        validateCapability: true,
-        requireReadOnlyFreshSession: true,
-        root: options.root,
-        signal: controller.signal,
-        timeoutMs: cfg.budgets.timeoutMs,
-        ...(intent ? { intent } : {}),
-        ...(options.adapter ? { adapter: options.adapter } : {}),
-        ...(options.runner ? { runner: options.runner } : {}),
-        sanitizePrompt: (text) => redactCredentials(text, secrets),
-        beforeCall: (info) => tracker.beforeCall(info),
-        onUsage: (usage) => tracker.recordUsage(usage),
-      });
-      items.push(...response.items);
-      rejected.push(...response.rejected);
-    } catch (err) {
-      if (err instanceof ProviderError && err.code === 'cancelled' && options.signal?.aborted) {
-        throw err;
+  try {
+    for (const batch of batches) {
+      if (external?.aborted) {
+        throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
-      const reason = timedOut
-        ? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`
-        : err instanceof Error
-          ? err.message.split('\n')[0]
-          : String(err);
-      error = error ?? reason;
-    } finally {
-      clearTimeout(timer);
-      if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+      if (timedOut) {
+        error = error ?? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`;
+        break;
+      }
+      attempted = true;
+      try {
+        const response = await runVerificationReviewWithDetails(cfg.config, batch.findings, snapshot, {
+          purpose: 'verification',
+          restricted: true,
+          validateCapability: true,
+          requireReadOnlyFreshSession: true,
+          root: options.root,
+          signal: controller.signal,
+          timeoutMs: effectiveTimeoutMs,
+          ...(intent ? { intent } : {}),
+          ...(options.adapter ? { adapter: options.adapter } : {}),
+          ...(options.runner ? { runner: options.runner } : {}),
+          sanitizePrompt: (text) => redactCredentials(text, secrets),
+          beforeCall: (info) => tracker.beforeCall(info),
+          onUsage: (usage) => tracker.recordUsage(usage),
+        });
+        items.push(...response.items);
+        rejected.push(...response.rejected);
+      } catch (err) {
+        if (err instanceof ProviderError && err.code === 'cancelled' && external?.aborted) {
+          throw err;
+        }
+        const reason = timedOut
+          ? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`
+          : err instanceof Error
+            ? err.message.split('\n')[0]
+            : String(err);
+        error = error ?? reason;
+        if (timedOut || err instanceof ReviewBudgetError) break;
+      }
     }
+  } finally {
+    clearTimeout(timer);
+    if (external) external.removeEventListener('abort', onExternalAbort);
   }
 
   const afterRequests = tracker.snapshot().requests;
@@ -213,6 +239,7 @@ async function runSemanticVerificationBatches(input: {
       attempted,
       completed: false,
       requests,
+      ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
       error,
     };
   }
@@ -222,6 +249,7 @@ async function runSemanticVerificationBatches(input: {
     attempted,
     completed,
     requests,
+    ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
     ...(error ? { error } : {}),
   };
 }
@@ -739,6 +767,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           tracker,
           findings: verifiedFindings,
           snapshot: snapshot!,
+          timeoutMs: Math.max(1, started + reviewCfg!.budgets.timeoutMs - Date.now()),
           ...(intent ? { intent } : {}),
         });
       }
@@ -755,6 +784,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       const summary = applied.summary;
       if (run.unavailableReason && run.result) {
         summary.limitations.push(`Some verification batches were unavailable: ${run.unavailableReason}`);
+      }
+      if (run.skippedForBudget) {
+        summary.limitations.push(
+          `${run.skippedForBudget} finding(s) were not sent to verification because a single-finding verification prompt exceeds maxInputTokensPerCall.`,
+        );
       }
       const semanticState: ReviewReportVerification['semantic'] = run.unavailableReason
         ? (run.result ? 'partial' : 'unavailable')
