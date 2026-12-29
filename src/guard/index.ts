@@ -46,6 +46,8 @@ export interface GuardCliOptions {
   timeoutMs?: number;
   maxParallel?: number;
   exclude?: string[];
+  intentFile?: string;
+  intentText?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests. */
   env?: NodeJS.ProcessEnv;
@@ -96,6 +98,8 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
     exclude: options.exclude,
+    intentFile: options.intentFile,
+    intentText: options.intentText,
   };
   const reviewMode = correctnessMode || isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
   if (reviewMode && (fix || dryRun)) {

@@ -18,6 +18,7 @@ import type {
   RejectedCorrectnessCandidate,
 } from './review/correctness';
 import type { ReviewSnapshot } from './review/snapshot';
+import type { IntentExtraction } from './review/intent';
 import {
   getProviderAdapter,
   ProviderError,
@@ -70,6 +71,8 @@ export interface LlmReviewOptions {
   fullDiff?: boolean;
   /** R4.b retrieved snapshot context selected for this correctness batch. */
   correctnessContext?: CorrectnessContextPrompt;
+  /** R5.a provenance-backed intent/contracts for this correctness batch. */
+  intent?: IntentExtraction;
 }
 
 export interface LlmReviewCallRecord {
@@ -387,7 +390,7 @@ export async function runCorrectnessReviewWithDetails(
   const systemPrompt = options.sanitizePrompt
     ? options.sanitizePrompt(rawSystemPrompt, 'system')
     : rawSystemPrompt;
-  const userPromptBase = buildCorrectnessUserPrompt(units, snapshot, options.correctnessContext);
+  const userPromptBase = buildCorrectnessUserPrompt(units, snapshot, options.correctnessContext, options.intent);
 
   let lastError: string | null = null;
   const calls: LlmReviewCallRecord[] = [];

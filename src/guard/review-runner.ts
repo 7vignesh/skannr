@@ -53,6 +53,11 @@ import {
   type RetrievalPromptUsage,
 } from './review/context-plan';
 import {
+  extractIntentContracts,
+  findDefaultIntentFile,
+  type IntentExtraction,
+} from './review/intent';
+import {
   buildReviewReport,
   deriveCompleteness,
   deriveModelStatus,
@@ -108,6 +113,10 @@ export interface RunOptions {
   timeoutMs?: number;
   maxParallel?: number;
   exclude?: string[];
+  /** Explicit local intent/acceptance file (relative to root). */
+  intentFile?: string;
+  /** Supplied issue/requirement text (untrusted evidence, never reviewer policy). */
+  intentText?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests; defaults to process.env. */
   env?: NodeJS.ProcessEnv;
@@ -134,6 +143,8 @@ function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
     exclude: options.exclude,
+    intentFile: options.intentFile,
+    intentText: options.intentText,
   };
 }
 
@@ -188,6 +199,34 @@ function batchUnitsByBudget(
   }
   if (current.length > 0) batches.push(current);
   return batches;
+}
+
+interface ExtractConfiguredIntentInput {
+  root: string;
+  cfg: ResolvedReviewConfig;
+  snapshot: ReviewSnapshot;
+  units: SymbolDiffUnit[];
+  contextSpans?: Parameters<typeof extractIntentContracts>[0]['contextSpans'];
+  includeFile?: (rel: string) => boolean;
+}
+
+/**
+ * Extract intent contracts only when an explicit local intent file or supplied
+ * issue text is configured/available. Without an explicit source, R3/R4 prompt
+ * and budget behavior remains unchanged.
+ */
+function extractConfiguredIntent(input: ExtractConfiguredIntentInput): IntentExtraction | undefined {
+  const configuredFile = input.cfg.intentFile ?? findDefaultIntentFile(input.root);
+  if (!configuredFile && !input.cfg.intentText) return undefined;
+  return extractIntentContracts({
+    root: input.root,
+    snapshot: input.snapshot,
+    ...(configuredFile ? { intentFile: configuredFile } : {}),
+    ...(input.cfg.intentText ? { intentText: input.cfg.intentText } : {}),
+    units: input.units,
+    ...(input.contextSpans ? { contextSpans: input.contextSpans } : {}),
+    ...(input.includeFile ? { includeFile: input.includeFile } : {}),
+  });
 }
 
 /**
@@ -380,6 +419,13 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       });
       const usage = tracker.snapshot();
       const model = deriveModelStatus({ hadReviewableUnits, reviewedUnits });
+      const emptyIntent = extractConfiguredIntent({
+        root,
+        cfg: reviewCfg!,
+        snapshot: snapshot!,
+        units: [],
+        ...(sourceFilter ? { includeFile: (rel: string) => !sourceFilter.isExcluded(rel) } : {}),
+      });
       const report = buildReviewReport({
         snapshot: snapshot!,
         coverage,
@@ -398,6 +444,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         durationMs: Date.now() - started,
         model,
         review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+        ...(emptyIntent ? { intent: emptyIntent } : {}),
       });
       return {
         response: {
@@ -466,11 +513,20 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
       });
     }
+    const intent = extractConfiguredIntent({
+      root,
+      cfg: reviewCfg!,
+      snapshot: snapshot!,
+      units: unitsToSend,
+      ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
+      ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+    });
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
       snapshot!,
       reviewCfg!.budgets.maxInputTokensPerCall,
       contextPlan,
+      intent,
     );
     const delivered = new Set<string>();
     const batchOutcome = await runCorrectnessBatches({
@@ -480,6 +536,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      ...(intent ? { intent } : {}),
     });
     const modelError = batchOutcome.error;
     if (modelError) {
@@ -554,6 +611,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       model,
       review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
       ...(contextPlan ? { retrieval: toRetrievalMetadata(contextPlan, promptUsage) } : {}),
+      ...(intent ? { intent } : {}),
     });
 
     return {
@@ -812,9 +870,10 @@ function selectBatchContext(
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
+  intent?: IntentExtraction,
 ): { context?: CorrectnessContextPrompt; tokens: number; spans: number } {
   const systemPrompt = buildCorrectnessSystemPrompt();
-  const basePrompt = buildCorrectnessUserPrompt(units, snapshot);
+  const basePrompt = buildCorrectnessUserPrompt(units, snapshot, undefined, intent);
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
   const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
@@ -825,7 +884,7 @@ function selectBatchContext(
     buildCorrectnessUserPrompt(units, snapshot, {
       spans,
       ...(unresolved.length > 0 ? { unresolved } : {}),
-    });
+    }, intent);
   let prompt = buildPrompt();
   let estimate = estimateCallInputTokens(systemPrompt, prompt);
   while (estimate > maxInputTokensPerCall && spans.length > 0) {
@@ -850,16 +909,17 @@ function batchCorrectnessUnitsByBudget(
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
   contextPlan?: ContextPlanResult,
+  intent?: IntentExtraction,
 ): CorrectnessBatchPlan[] {
   const systemPrompt = buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
   const fits = (list: SymbolDiffUnit[]): boolean =>
-    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot)) <= maxInputTokensPerCall;
+    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= maxInputTokensPerCall;
 
   for (const unit of units) {
     if (!fits([unit])) {
-      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot));
+      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot, undefined, intent));
       throw new ReviewBudgetError(
         'maxInputTokensPerCall',
         `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
@@ -878,7 +938,7 @@ function batchCorrectnessUnitsByBudget(
     if (!contextPlan) {
       return { units: batchUnits, contextTokens: 0, contextSpans: 0 };
     }
-    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall);
+    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall, intent);
     return {
       units: batchUnits,
       ...(selected.context ? { context: selected.context } : {}),
@@ -895,6 +955,7 @@ interface CorrectnessBatchContext {
   batches: CorrectnessBatchPlan[];
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
+  intent?: IntentExtraction;
 }
 
 interface CorrectnessBatchOutcome {
@@ -904,7 +965,7 @@ interface CorrectnessBatchOutcome {
 }
 
 async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<CorrectnessBatchOutcome> {
-  const { options, cfg, tracker, batches, snapshot, delivered } = ctx;
+  const { options, cfg, tracker, batches, snapshot, delivered, intent } = ctx;
   const external = options.signal;
   const controller = new AbortController();
   let timedOut = false;
@@ -952,6 +1013,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
             ...(batch.context ? { correctnessContext: batch.context } : {}),
+            ...(intent ? { intent } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
             onUsage: (usage) => tracker.recordUsage(usage),

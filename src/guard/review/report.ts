@@ -27,6 +27,7 @@ import {
   type RejectedCorrectnessCandidate,
 } from './correctness';
 import type { ContextRetrievalMetadata } from './context-plan';
+import { IntentExtractionSchema, type IntentExtraction } from './intent';
 import type { ReviewSnapshot } from './snapshot';
 
 export const REVIEW_REPORT_SCHEMA_VERSION = 1 as const;
@@ -89,6 +90,8 @@ export interface ReviewReportV1 {
   review?: ReviewMetadata;
   /** R4.b snapshot-only retrieved context spans, labels and budget usage (optional). */
   retrieval?: ContextRetrievalMetadata;
+  /** R5.a provenance-backed intent/behavioural contracts when intent sources were supplied. */
+  intent?: IntentExtraction;
 }
 
 export const ReviewVerdictSchema = z.enum(['pass', 'changes_required', 'needs_review']);
@@ -228,6 +231,7 @@ export const ReviewReportV1Schema = z.object({
   }).strict(),
   review: z.unknown().optional(),
   retrieval: RetrievalMetadataSchema.optional(),
+  intent: IntentExtractionSchema.optional(),
 }).strict();
 
 export const VERIFICATION_NOTE =
@@ -430,6 +434,7 @@ export interface BuildReviewReportInput {
   model: ReviewReportModel;
   review?: ReviewMetadata;
   retrieval?: ContextRetrievalMetadata;
+  intent?: IntentExtraction;
 }
 
 export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1 {
@@ -465,6 +470,7 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
     model: input.model,
     ...(input.review ? { review: input.review } : {}),
     ...(input.retrieval ? { retrieval: input.retrieval } : {}),
+    ...(input.intent ? { intent: input.intent } : {}),
   };
   void input.coverage;
   return report;
