@@ -26,6 +26,15 @@ export const DEFAULT_REVIEW_BUDGETS: ReviewBudgets = {
   maxParallel: 2,
 };
 
+/** Starting bounded budget for opt-in `--mode deep` (#127); overridable like standard budgets. */
+export const DEEP_REVIEW_BUDGETS: ReviewBudgets = {
+  maxInputTokensPerCall: 24000,
+  maxTotalInputTokens: 250000,
+  maxRequests: 24,
+  timeoutMs: 300000,
+  maxParallel: 2,
+};
+
 export type ReviewProfileName = 'standard';
 export type PrivacyMode = 'standard' | 'offline';
 
@@ -45,6 +54,8 @@ export interface ReviewOverrides {
   intentFile?: string;
   /** Supplied issue/requirement text (untrusted evidence, never policy). */
   intentText?: string;
+  /** Optional explicitly chosen second model for deep-mode independent verification (no fallback). */
+  secondModel?: string;
 }
 
 export interface ResolvedReviewConfig {
@@ -59,6 +70,7 @@ export interface ResolvedReviewConfig {
   exclude: string[];
   intentFile?: string;
   intentText?: string;
+  secondModel?: string;
 }
 
 export interface ReviewConfigFile {
@@ -72,6 +84,7 @@ export interface ReviewConfigFile {
   exclude?: string[];
   intentFile?: string;
   intentText?: string;
+  secondModel?: string;
 }
 
 const providerEnum = z.enum(PROVIDER_NAMES as [ProviderName, ...ProviderName[]]);
@@ -99,6 +112,7 @@ const RawReviewConfigSchema = z.object({
   exclude: z.array(z.string().min(1)).optional(),
   intentFile: z.string().min(1).optional(),
   intentText: z.string().min(1).optional(),
+  secondModel: z.string().min(1).optional(),
 }).strict();
 
 /** Normalize documented aliases before schema validation. */
@@ -274,6 +288,7 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_REVIEW_EXCLUDE',
   'SKANNR_REVIEW_INTENT_FILE',
   'SKANNR_REVIEW_INTENT_TEXT',
+  'SKANNR_REVIEW_SECOND_MODEL',
   'SKANNR_GUARD_PROFILE',
   'SKANNR_GUARD_PRIVACY',
   'SKANNR_GUARD_MAX_INPUT_TOKENS_PER_CALL',
@@ -305,6 +320,7 @@ export function isReviewModeRequested(
   }
   if (overrides.exclude && overrides.exclude.length > 0) return true;
   if (overrides.intentFile !== undefined || overrides.intentText !== undefined) return true;
+  if (overrides.secondModel !== undefined) return true;
   return REVIEW_TRIGGER_ENV_KEYS.some((key) => {
     const value = env[key];
     return typeof value === 'string' && value.trim() !== '';
@@ -352,6 +368,7 @@ function resolveBudget(
   env: NodeJS.ProcessEnv,
   envKeys: string[],
   fileValue: number | undefined,
+  defaults: ReviewBudgets,
 ): number {
   const flagValue = validateBudgetOverride(name, override);
   if (flagValue !== undefined) return flagValue;
@@ -361,7 +378,7 @@ function resolveBudget(
     : parsePositiveIntEnv(env, envKeys, name);
   if (parsedEnv !== undefined) return parsedEnv;
   if (fileValue !== undefined) return fileValue;
-  return DEFAULT_REVIEW_BUDGETS[name];
+  return defaults[name];
 }
 
 /** Classify how source leaves the machine for a provider. */
@@ -450,8 +467,10 @@ export function resolveReviewConfig(
   root: string,
   overrides: ReviewOverrides = {},
   env: NodeJS.ProcessEnv = process.env,
+  options: { preset?: 'standard' | 'deep' } = {},
 ): ResolvedReviewConfig {
   const fileCfg = readReviewConfigFile(root);
+  const budgetDefaults = options.preset === 'deep' ? DEEP_REVIEW_BUDGETS : DEFAULT_REVIEW_BUDGETS;
   const legacyFile = readLegacyGuardFile(root);
 
   const profileRaw = firstNonEmpty([
@@ -528,6 +547,7 @@ export function resolveReviewConfig(
       env,
       ['SKANNR_REVIEW_MAX_INPUT_TOKENS_PER_CALL', 'SKANNR_GUARD_MAX_INPUT_TOKENS_PER_CALL', 'SKANNR_REVIEW_MAX_INPUT_TOKENS'],
       fileCfg?.budgets?.maxInputTokensPerCall,
+      budgetDefaults,
     ),
     maxTotalInputTokens: resolveBudget(
       'maxTotalInputTokens',
@@ -535,6 +555,7 @@ export function resolveReviewConfig(
       env,
       ['SKANNR_REVIEW_MAX_TOTAL_INPUT_TOKENS', 'SKANNR_GUARD_MAX_TOTAL_INPUT_TOKENS'],
       fileCfg?.budgets?.maxTotalInputTokens,
+      budgetDefaults,
     ),
     maxRequests: resolveBudget(
       'maxRequests',
@@ -542,6 +563,7 @@ export function resolveReviewConfig(
       env,
       ['SKANNR_REVIEW_MAX_REQUESTS', 'SKANNR_GUARD_MAX_REQUESTS'],
       fileCfg?.budgets?.maxRequests,
+      budgetDefaults,
     ),
     timeoutMs: resolveBudget(
       'timeoutMs',
@@ -552,6 +574,7 @@ export function resolveReviewConfig(
         'SKANNR_REVIEW_TIMEOUT_SECONDS', 'SKANNR_GUARD_TIMEOUT_SECONDS',
       ],
       fileCfg?.budgets?.timeoutMs,
+      budgetDefaults,
     ),
     maxParallel: resolveBudget(
       'maxParallel',
@@ -559,6 +582,7 @@ export function resolveReviewConfig(
       env,
       ['SKANNR_REVIEW_MAX_PARALLEL', 'SKANNR_GUARD_MAX_PARALLEL'],
       fileCfg?.budgets?.maxParallel,
+      budgetDefaults,
     ),
   };
 
@@ -580,6 +604,11 @@ export function resolveReviewConfig(
     overrides.intentText,
     env.SKANNR_REVIEW_INTENT_TEXT,
     fileCfg?.intentText,
+  ]);
+  const secondModel = firstNonEmpty([
+    overrides.secondModel,
+    env.SKANNR_REVIEW_SECOND_MODEL,
+    fileCfg?.secondModel,
   ]);
 
   const transport = classifyProviderTransport(provider, baseUrl);
@@ -612,5 +641,6 @@ export function resolveReviewConfig(
     exclude,
     ...(intentFile ? { intentFile } : {}),
     ...(intentText ? { intentText } : {}),
+    ...(secondModel ? { secondModel } : {}),
   };
 }

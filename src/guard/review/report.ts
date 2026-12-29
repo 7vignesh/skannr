@@ -27,6 +27,9 @@ import {
   type RejectedCorrectnessCandidate,
 } from './correctness';
 import type { ContextRetrievalMetadata } from './context-plan';
+import type { ContextBrokerInventory } from './context-broker';
+import { ContextBrokerInventorySchema } from './context-broker';
+import { DeepReportMetadataSchema, type DeepReportMetadata } from './deep';
 import { IntentExtractionSchema, type IntentExtraction } from './intent';
 import {
   EVIDENCE_TIERS,
@@ -116,6 +119,10 @@ export interface ReviewReportV1 {
   intent?: IntentExtraction;
   /** R5.b causal clusters grouping normalized findings while preserving distinct issues. */
   clusters?: CausalCluster[];
+  /** R6.b deep-mode pass routing, execution coverage and termination metadata. */
+  deep?: DeepReportMetadata;
+  /** R6.a snapshot-only context broker request/result inventory (deep mode). */
+  contextBroker?: ContextBrokerInventory;
 }
 
 export const ReviewVerdictSchema = z.enum(['pass', 'changes_required', 'needs_review']);
@@ -309,6 +316,8 @@ export const ReviewReportV1Schema = z.object({
   retrieval: RetrievalMetadataSchema.optional(),
   intent: IntentExtractionSchema.optional(),
   clusters: z.array(CausalClusterSchema).optional(),
+  deep: DeepReportMetadataSchema.optional(),
+  contextBroker: ContextBrokerInventorySchema.optional(),
 }).strict();
 
 export const VERIFICATION_NOTE =
@@ -545,6 +554,8 @@ export interface BuildReviewReportInput {
   intent?: IntentExtraction;
   verification?: ReviewReportVerification;
   clusters?: CausalCluster[];
+  deep?: DeepReportMetadata;
+  contextBroker?: ContextBrokerInventory;
 }
 
 export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1 {
@@ -582,6 +593,8 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
     ...(input.retrieval ? { retrieval: input.retrieval } : {}),
     ...(input.intent ? { intent: input.intent } : {}),
     ...(input.clusters ? { clusters: input.clusters } : {}),
+    ...(input.deep ? { deep: input.deep } : {}),
+    ...(input.contextBroker ? { contextBroker: input.contextBroker } : {}),
   };
   void input.coverage;
   return report;

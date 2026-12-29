@@ -395,3 +395,45 @@ claims; no live or paid inference was run.
   unit signatures/diffs, so text-only or unresolved relations may not group.
 - `diffOnly` keeps the prior R3 prompt and skips R4 context; retrieval metadata
   records only what was selected/delivered, not semantic confirmation.
+
+
+## R6.a snapshot-scoped read-only context broker (pipeline tests only)
+
+R6.a (`#128`) adds a typed, snapshot-only context broker for ranges, symbols,
+references, old/new counterparts and related tests. Its deterministic evidence
+lives in `tests/review-context-broker.test.ts`: mocked multi-step retrieval from
+captured manifest blobs (never the working tree), explicit rejection of unsafe,
+out-of-scope, missing and invalid-range requests, strict request schema
+rejection (no shell/arbitrary command kind), bounded hops/requests/bytes/time
+with retained completed results and an exact unresolved/termination inventory,
+and repeated-request detection without double-charging.
+
+Limitations: the broker is a retrieval/validation primitive, not a semantic
+reviewer; TS/JS symbol resolution uses the bounded R4 index and other languages
+fall back to explicitly labeled heuristic snapshot test scans. Its byte/time
+limits cover broker reads only, and deterministic fixtures do not measure model
+quality or claim any live-inference improvement.
+
+## R6.b opt-in deep review passes (pipeline tests only)
+
+R6.b (`#127`) adds opt-in `--mode deep` bounded passes over the same immutable
+snapshot. Its deterministic evidence lives in `tests/review-deep.test.ts`:
+documentation-only changes skip every model pass; routing activates
+`functional_correctness` and `test_adequacy` for code and specialized passes
+only on deterministic changed-line/path/signature signals; active passes send
+pass-specific prompts and receive R6.a context broker spans; mock candidates are
+validated against the snapshot and recorded in `ReviewReportV1.deep`; request
+budget exhaustion and timeout preserve completed findings, mark remaining passes
+`not_run`, and report actual per-pass/coverage counts; an explicit second model
+is used only for semantic verification with no hidden fallback; and a
+deterministic single-pass-vs-adaptive comparison at matched budgets shows the
+routed boundary pass is retained while irrelevant passes make no call. The
+current starting deep budget is 24 requests / 250,000 estimated input tokens /
+300 seconds, overridable like the standard review budgets.
+
+Limitations: pass routing is deterministic and heuristic (changed lines, paths
+and signatures), not a learned classifier; deterministic tests use fake
+adapters keyed on pass prompts and therefore demonstrate pipeline/contract
+behavior only. They do not measure or claim real model-quality improvement,
+and no live or paid inference is authorized or performed.
+

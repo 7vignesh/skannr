@@ -16,11 +16,11 @@ import type { GuardResult, Violation } from './types';
 
 export interface GuardCliOptions {
   root: string;
-  /** Review mode: legacy rules (default) or advisory correctness. */
+  /** Review mode: legacy rules (default), advisory correctness, or opt-in deep. */
   mode?: string;
   /** Explicitly review the staged index snapshot. */
   staged?: boolean;
-  /** Emit the versioned correctness report JSON (requires --mode correctness). */
+  /** Emit the versioned correctness/deep report JSON (requires --mode correctness or --mode deep). */
   report?: boolean;
   fix?: boolean;
   dryRun?: boolean;
@@ -48,6 +48,7 @@ export interface GuardCliOptions {
   exclude?: string[];
   intentFile?: string;
   intentText?: string;
+  secondModel?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests. */
   env?: NodeJS.ProcessEnv;
@@ -75,12 +76,13 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     report = false,
   } = options;
   const absoluteRoot = path.resolve(root);
-  if (mode !== undefined && mode !== 'rules' && mode !== 'correctness') {
-    throw new Error(`Unsupported --mode "${mode}". Supported: rules, correctness.`);
+  if (mode !== undefined && mode !== 'rules' && mode !== 'correctness' && mode !== 'deep') {
+    throw new Error(`Unsupported --mode "${mode}". Supported: rules, correctness, deep.`);
   }
   const correctnessMode = mode === 'correctness';
-  if (report && !correctnessMode) {
-    throw new Error('--report requires --mode correctness.');
+  const deepMode = mode === 'deep';
+  if (report && !correctnessMode && !deepMode) {
+    throw new Error('--report requires --mode correctness or --mode deep.');
   }
   if (staged && (base !== undefined || prMode)) {
     throw new Error('Incompatible flags: --staged conflicts with --base/--pr-mode.');
@@ -100,8 +102,9 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     exclude: options.exclude,
     intentFile: options.intentFile,
     intentText: options.intentText,
+    secondModel: options.secondModel,
   };
-  const reviewMode = correctnessMode || isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
+  const reviewMode = correctnessMode || deepMode || isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
   if (reviewMode && (fix || dryRun)) {
     throw new Error(
       '--fix/--dry-run are not supported with the review profile or privacy mode: new modes are read-only and never modify files.',
@@ -147,7 +150,7 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     diffOnly,
     noScanners,
     scannersOnly,
-    ...(mode ? { mode: mode as 'rules' | 'correctness' } : {}),
+    ...(mode ? { mode: mode as 'rules' | 'correctness' | 'deep' } : {}),
     ...(staged ? { staged: true } : {}),
     ...(options.adapter ? { adapter: options.adapter } : {}),
     ...(options.runner ? { runner: options.runner } : {}),
@@ -191,6 +194,34 @@ export function formatReviewReportText(report: ReviewReportV1): string {
   lines.push(`  Model: ${report.model.status}${report.model.error ? ` (${report.model.error})` : ''}`);
   lines.push(`  Duration: ${report.durationMs}ms | Requests: ${report.requests} | Token source: ${report.usage.source}`);
   lines.push(`  Verification: evidence=${report.verification.evidence}; semantic=${report.verification.semantic}`);
+  if (report.deep) {
+    const d = report.deep;
+    lines.push(
+      `  Deep: change=${d.changeKind} passes=${d.coverage.passesCompleted}/${d.coverage.passesActive} active ` +
+      `(${d.coverage.passesSkipped} skipped), batches=${d.coverage.batchesCompleted}/${d.coverage.batchesPlanned}, ` +
+      `units=${d.coverage.unitsReviewed}/${d.coverage.unitsPlanned}, termination=${d.termination.reason}`,
+    );
+    lines.push(`  Deep detail: ${d.termination.detail}`);
+    for (const pass of d.passes) {
+      lines.push(
+        `    pass ${pass.kind}: ${pass.status} (requests=${pass.requests}, batches=${pass.batchesCompleted}/${pass.batchesPlanned}, ` +
+        `units=${pass.unitsReviewed}/${pass.unitsPlanned}, candidates=${pass.candidates}, rejected=${pass.rejected})` +
+        `${pass.reason ? ` — ${pass.reason}` : ''}`,
+      );
+    }
+    if (d.secondModel) {
+      lines.push(
+        `  Second model: ${d.secondModel.model} for ${d.secondModel.purpose} (used=${d.secondModel.used}, fallback=${d.secondModel.fallback})`,
+      );
+    }
+  }
+  if (report.contextBroker) {
+    const b = report.contextBroker;
+    lines.push(
+      `  Context broker: ${b.usage.requests} request(s), ${b.usage.bytes} byte(s), ` +
+      `${b.unresolved.length} unresolved, ${b.repeatedRequests.length} repeated, termination=${b.termination.reason}`,
+    );
+  }
   if (report.verification.verifier) {
     const v = report.verification.verifier;
     lines.push(
@@ -358,5 +389,6 @@ export {
   resolveReviewPrivacy,
   isReviewModeRequested,
   DEFAULT_REVIEW_BUDGETS,
+  DEEP_REVIEW_BUDGETS,
 } from './review-config';
 export type { GuardResult, Violation, ReviewMetadata, ReviewReportV1 } from './types';

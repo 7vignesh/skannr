@@ -794,20 +794,21 @@ const guardCommand = program
   .option('--root <path>', 'project root directory', process.cwd())
   .option('--fix', 'apply auto-fixes for fixable violations')
   .option('--dry-run', 'show what --fix would change without writing')
-  .option('--mode <mode>', 'review mode: rules (default) | correctness (advisory, snapshot-backed)')
+  .option('--mode <mode>', 'review mode: rules (default) | correctness (advisory, snapshot-backed) | deep (opt-in bounded passes)')
   .option('--staged', 'review the staged index snapshot (conflicts with --base/--pr-mode)')
   .option('--pr-mode', 'review full PR diff vs base branch')
   .option('--base <ref>', 'base ref for the PR diff (implies --pr-mode, default: origin/main)')
   .option('--diff-only', 'skip cross-file context (faster, cheaper)')
   .option('--no-scanners', 'skip gitleaks, semgrep and osv-scanner')
   .option('--scanners-only', 'run only the scanners: no model call, no API key (not an AI review)')
-  .option('--json', 'output as JSON (ReviewReportV1 in correctness mode)')
-  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness)')
+  .option('--json', 'output as JSON (ReviewReportV1 in correctness/deep mode)')
+  .option('--report', 'emit the versioned ReviewReportV1 JSON (requires --mode correctness or --mode deep)')
   .option('--profile <name>', 'opt-in review profile (supported: standard)')
   .option('--privacy <mode>', 'privacy mode: standard | offline (local is an alias)')
   .option('--offline', 'shorthand for --privacy offline; no remote provider, no remote scanners')
   .option('--provider <name>', 'review provider (must be explicit in the review profile)')
   .option('--model <name>', 'model name for the review provider')
+  .option('--second-model <name>', 'optional explicitly chosen second model for deep-mode verification (no fallback)')
   .option('--max-input-tokens-per-call <n>', 'max estimated input tokens per model call', parsePositiveIntFlag)
   .option('--max-total-input-tokens <n>', 'max estimated total input tokens for the review', parsePositiveIntFlag)
   .option('--max-requests <n>', 'max model requests including retries', parsePositiveIntFlag)
@@ -839,6 +840,7 @@ const guardCommand = program
     offline?: boolean;
     provider?: string;
     model?: string;
+    secondModel?: string;
     maxInputTokensPerCall?: number;
     maxTotalInputTokens?: number;
     maxRequests?: number;
@@ -852,12 +854,15 @@ const guardCommand = program
     try {
       const { runGuard, formatGuardText, formatGuardJson } = await import('./guard/index');
       const { isReviewModeRequested } = await import('./guard/index');
-      const reviewMode = cmdOpts.mode === 'correctness' || isReviewModeRequested(path.resolve(cmdOpts.root), {
+      const reviewMode = cmdOpts.mode === 'correctness'
+        || cmdOpts.mode === 'deep'
+        || isReviewModeRequested(path.resolve(cmdOpts.root), {
         profile: cmdOpts.profile,
         privacy: cmdOpts.privacy,
         offline: cmdOpts.offline,
         provider: cmdOpts.provider,
         model: cmdOpts.model,
+        secondModel: cmdOpts.secondModel,
         maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
         maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
         maxRequests: cmdOpts.maxRequests,
@@ -897,6 +902,7 @@ const guardCommand = program
         offline: cmdOpts.offline,
         provider: cmdOpts.provider,
         model: cmdOpts.model,
+        secondModel: cmdOpts.secondModel,
         maxInputTokensPerCall: cmdOpts.maxInputTokensPerCall,
         maxTotalInputTokens: cmdOpts.maxTotalInputTokens,
         maxRequests: cmdOpts.maxRequests,
