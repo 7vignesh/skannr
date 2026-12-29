@@ -127,6 +127,8 @@ describe('project-aware symbol references (R4.a #125)', () => {
     expect(aliasRef.snapshot.excerpt).toContain('calc(1)');
     const aliasDigest = crypto.createHash('sha256').update(snapshot.readBytes('src/alias.ts', 'new')!).digest('hex');
     expect(aliasRef.snapshot.digest).toBe(aliasDigest);
+    expect(aliasRef.targetId).toBe(computeDef.id);
+    expect(aliasRef.id.startsWith(`${computeDef.id}:`)).toBe(true);
 
     expect(result.references.some((ref) => ref.file === 'src/relative.ts' && ref.kind === 'call_site')).toBe(true);
     expect(result.references.some((ref) => ref.file === 'src/reexport.ts' && ref.kind === 'export')).toBe(true);
@@ -178,6 +180,37 @@ describe('project-aware symbol references (R4.a #125)', () => {
     const newDef = newSide.definitions.find((def) => def.symbol === 'parse')!;
     expect(oldDef.declarations[0].excerpt).toContain('{ count: number }');
     expect(newDef.declarations[0].excerpt).toContain('ok: boolean');
+  });
+
+  it('uses the canonical definition ID for re-exported/aliased target references', () => {
+    const repo = track(makeRepo(
+      {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { baseUrl: '.', moduleResolution: 'node', module: 'commonjs', target: 'es2022' },
+        }),
+        'src/math.ts': 'export function compute(x: number): number {\n  return x;\n}\n',
+        'src/reexport.ts': "export { compute as calc } from './math';\n",
+        'src/use.ts': "import { calc } from './reexport';\nexport function run() { return calc(2); }\n",
+      },
+      { 'src/math.ts': 'export function compute(x: number): number {\n  return x + 1;\n}\n' },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const result = resolveSymbolReferences(snapshot, [{ file: 'src/reexport.ts', symbol: 'calc' }], {
+      priorityFiles: ['src/reexport.ts', 'src/math.ts'],
+    });
+    const canonicalId = makeStableSymbolId(snapshot, 'new', 'src/math.ts', 'compute');
+    expect(result.definitions).toHaveLength(1);
+    expect(result.definitions[0].id).toBe(canonicalId);
+    expect(result.definitions[0].file).toBe('src/math.ts');
+    const resolution = result.targetResolutions.find((item) => item.file === 'src/reexport.ts' && item.symbol === 'calc')!;
+    expect(resolution.resolved).toBe(true);
+    expect(resolution.definitionIds).toEqual([canonicalId]);
+    const refs = result.references.filter((ref) => ref.provenance === 'resolved');
+    expect(refs.some((ref) => ref.file === 'src/use.ts' && ref.kind === 'call_site')).toBe(true);
+    for (const ref of refs) {
+      expect(ref.targetId).toBe(canonicalId);
+      expect(ref.id.startsWith(`${canonicalId}:`)).toBe(true);
+    }
   });
 
   it('reports dynamic imports and unresolved symbols, and labels heuristic fallback references', () => {
@@ -279,6 +312,66 @@ describe('project-aware symbol references (R4.a #125)', () => {
     expect(second.cache.hit).toBe(true);
     expect(second.indexedFiles).toBe(first.indexedFiles);
     expect(second.indexedBytes).toBe(first.indexedBytes);
+  });
+
+  it('digests inherited tsconfig base configs and invalidates the config digest on base changes', () => {
+    const repo = track(makeRepo(
+      {
+        'tsconfig.base.json': JSON.stringify({
+          compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] }, moduleResolution: 'node', module: 'commonjs', target: 'es2022' },
+        }),
+        'tsconfig.json': JSON.stringify({ extends: './tsconfig.base.json' }),
+        'src/a.ts': 'export function f() { return 1; }\n',
+        'src/dep.ts': "import { f } from '@/a';\nexport const x = f();\n",
+      },
+      { 'src/a.ts': 'export function f() { return 2; }\n' },
+    ));
+    const snapshot1 = captureStagedSnapshot(repo);
+    const first = resolveSymbolReferences(snapshot1, [{ file: 'src/a.ts', symbol: 'f' }], { priorityFiles: ['src/a.ts'] });
+    expect(first.cache.hit).toBe(false);
+    expect(first.references.some((ref) => ref.file === 'src/dep.ts' && ref.kind === 'call_site')).toBe(true);
+
+    // Change only the extended base config; root tsconfig.json bytes stay identical.
+    fs.writeFileSync(
+      path.join(repo, 'tsconfig.base.json'),
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: '.',
+          paths: { '@/*': ['src/*'], '~/*': ['src/*'] },
+          moduleResolution: 'node',
+          module: 'commonjs',
+          target: 'es2022',
+        },
+      }),
+    );
+    git(repo, 'add', 'tsconfig.base.json');
+    const snapshot2 = captureStagedSnapshot(repo);
+    const second = resolveSymbolReferences(snapshot2, [{ file: 'src/a.ts', symbol: 'f' }], { priorityFiles: ['src/a.ts'] });
+    expect(second.cache.hit).toBe(false);
+    expect(second.cache.key).not.toBe(first.cache.key);
+    expect(second.cache.configDigest).not.toBe(first.cache.configDigest);
+  });
+
+  it('labels files skipped beyond the reporting window as budget-skipped, not unindexed', () => {
+    const baseFiles: Record<string, string> = {
+      'src/a.ts': 'export function f() { return 1; }\n',
+    };
+    for (let i = 0; i < 110; i++) {
+      const n = String(i).padStart(3, '0');
+      baseFiles[`src/m${n}.ts`] = `export const m${n} = ${i};\n`;
+    }
+    baseFiles['src/z.ts'] = 'export function tail() { return 9; }\n';
+    const repo = track(makeRepo(baseFiles, { 'src/a.ts': 'export function f() { return 2; }\n' }));
+    const snapshot = captureStagedSnapshot(repo);
+    const result = resolveSymbolReferences(snapshot, [{ file: 'src/z.ts', symbol: 'tail' }], {
+      priorityFiles: ['src/a.ts'],
+      maxFiles: 1,
+    });
+    expect(result.skippedCount).toBeGreaterThan(100);
+    expect(result.skippedFiles).not.toContain('src/z.ts');
+    const unresolved = result.unresolved.find((item) => item.target.file === 'src/z.ts')!;
+    expect(unresolved).toBeDefined();
+    expect(unresolved.reason).toBe('budget');
   });
 
   it('bounds reference output and reports a budget truncation explicitly', () => {

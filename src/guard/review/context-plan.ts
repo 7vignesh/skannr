@@ -37,7 +37,8 @@ const MAX_DROPPED_REPORT = 50;
 const MAX_UNRESOLVED = 200;
 const MAX_TEST_MATCH_LINES = 3;
 const DEFAULT_MAX_GRAPH_FILES = 400;
-const DEFAULT_MAX_SPANS = 60;
+const MAX_SPANS_PER_GROUP = 60;
+const MAX_TOTAL_SPANS = 600;
 
 const SOURCE_EXTENSIONS = new Set([
   '.ts',
@@ -408,11 +409,28 @@ function contractSignatureEnd(
   lineEnd: number,
 ): number {
   const maxEnd = Math.min(lineEnd, lineStart + MAX_CONTRACT_SIGNATURE_LINES - 1);
+  let parenDepth = 0;
   for (let line = lineStart; line <= maxEnd; line++) {
     const text = lines[line - 1] ?? '';
-    if (/[;{]/.test(text) || /=>/.test(text)) return line;
+    for (const char of text) {
+      if (char === '(') parenDepth += 1;
+      else if (char === ')') parenDepth = Math.max(0, parenDepth - 1);
+    }
+    if (parenDepth === 0 && (/[;{]/.test(text) || /=>/.test(text))) return line;
   }
   return maxEnd;
+}
+
+function changedHunkRanges(
+  lineRange: [number, number],
+  hunks: Array<{ start: number; end: number }>,
+): Array<{ start: number; end: number }> {
+  return hunks
+    .map((hunk) => ({
+      start: Math.max(lineRange[0], hunk.start),
+      end: Math.min(lineRange[1], hunk.end),
+    }))
+    .filter((range) => range.start <= range.end);
 }
 
 function virtualGraphRoot(): string {
@@ -728,17 +746,41 @@ export function planReviewContext(
     const hunkRanges = parseHunkRanges(unit.diffText);
     if (info.oldPath) {
       if (unit.oldLineRange) {
-        addSpan({
-          ownerUnitKey: key,
-          kind: 'changed_implementation',
-          side: 'old',
-          path: info.oldPath,
-          lineStart: unit.oldLineRange[0],
-          lineEnd: unit.oldLineRange[1],
-          symbol,
-          provenance: 'snapshot',
-          reason: `changed ${unit.changeType} implementation on old snapshot side`,
-        });
+        const lineRange: [number, number] = [unit.oldLineRange[0], unit.oldLineRange[1]];
+        const sideHunks = changedHunkRanges(
+          lineRange,
+          hunkRanges
+            .filter((range) => range.oldCount > 0)
+            .map((range) => ({ start: range.oldStart, end: range.oldStart + range.oldCount - 1 })),
+        );
+        if (lineRange[1] - lineRange[0] + 1 > MAX_SPAN_LINES && sideHunks.length > 0) {
+          for (const range of sideHunks) {
+            addSpan({
+              ownerUnitKey: key,
+              kind: 'changed_implementation',
+              side: 'old',
+              path: info.oldPath,
+              lineStart: range.start,
+              lineEnd: range.end,
+              symbol,
+              provenance: 'snapshot',
+              reason: `changed hunk within long ${unit.changeType} implementation on old snapshot side`,
+              maxLines: 80,
+            });
+          }
+        } else {
+          addSpan({
+            ownerUnitKey: key,
+            kind: 'changed_implementation',
+            side: 'old',
+            path: info.oldPath,
+            lineStart: lineRange[0],
+            lineEnd: lineRange[1],
+            symbol,
+            provenance: 'snapshot',
+            reason: `changed ${unit.changeType} implementation on old snapshot side`,
+          });
+        }
       } else if (hunkRanges.length > 0) {
         for (const range of hunkRanges) {
           if (range.oldCount <= 0) continue;
@@ -768,17 +810,41 @@ export function planReviewContext(
     }
     if (info.newPath) {
       if (unit.newLineRange) {
-        addSpan({
-          ownerUnitKey: key,
-          kind: 'changed_implementation',
-          side: 'new',
-          path: info.newPath,
-          lineStart: unit.newLineRange[0],
-          lineEnd: unit.newLineRange[1],
-          symbol,
-          provenance: 'snapshot',
-          reason: `changed ${unit.changeType} implementation on new snapshot side`,
-        });
+        const lineRange: [number, number] = [unit.newLineRange[0], unit.newLineRange[1]];
+        const sideHunks = changedHunkRanges(
+          lineRange,
+          hunkRanges
+            .filter((range) => range.newCount > 0)
+            .map((range) => ({ start: range.newStart, end: range.newStart + range.newCount - 1 })),
+        );
+        if (lineRange[1] - lineRange[0] + 1 > MAX_SPAN_LINES && sideHunks.length > 0) {
+          for (const range of sideHunks) {
+            addSpan({
+              ownerUnitKey: key,
+              kind: 'changed_implementation',
+              side: 'new',
+              path: info.newPath,
+              lineStart: range.start,
+              lineEnd: range.end,
+              symbol,
+              provenance: 'snapshot',
+              reason: `changed hunk within long ${unit.changeType} implementation on new snapshot side`,
+              maxLines: 80,
+            });
+          }
+        } else {
+          addSpan({
+            ownerUnitKey: key,
+            kind: 'changed_implementation',
+            side: 'new',
+            path: info.newPath,
+            lineStart: lineRange[0],
+            lineEnd: lineRange[1],
+            symbol,
+            provenance: 'snapshot',
+            reason: `changed ${unit.changeType} implementation on new snapshot side`,
+          });
+        }
       } else if (hunkRanges.length > 0) {
         for (const range of hunkRanges) {
           if (range.newCount <= 0) continue;
@@ -1167,6 +1233,7 @@ export function planReviewContext(
   }
 
   // Finalize spans with stable group IDs and deterministic dedup/IDs.
+  const groupsCount = Math.max(1, clusters.size);
   const finalizedSpanMap = new Map<string, ContextSpan>();
   for (const draft of spanDrafts) {
     const groupId = unitGroupMap.get(draft.ownerUnitKeys[0]) ?? `unit:${draft.ownerUnitKeys[0]}`;
@@ -1208,15 +1275,25 @@ export function planReviewContext(
   }
 
   const allSpans = Array.from(finalizedSpanMap.values()).sort(compareSpans);
-  const maxSpans = Math.max(1, options.maxSpans ?? DEFAULT_MAX_SPANS);
+  const maxSpans = Math.max(
+    1,
+    options.maxSpans ?? Math.min(MAX_TOTAL_SPANS, Math.max(MAX_SPANS_PER_GROUP, groupsCount * 8)),
+  );
   const kept: ContextSpan[] = [];
+  const spansPerGroup = new Map<string, number>();
   let usedTokens = 0;
   let changedTokens = 0;
   let droppedTokens = 0;
   const dropped: DroppedContextSpan[] = [];
   for (const span of allSpans) {
-    if (kept.length < maxSpans && usedTokens + span.estimatedTokens <= maxTokens) {
+    const groupCount = spansPerGroup.get(span.groupId) ?? 0;
+    if (
+      kept.length < maxSpans
+      && groupCount < MAX_SPANS_PER_GROUP
+      && usedTokens + span.estimatedTokens <= maxTokens
+    ) {
       kept.push(span);
+      spansPerGroup.set(span.groupId, groupCount + 1);
       usedTokens += span.estimatedTokens;
       if (span.priority === 0) changedTokens += span.estimatedTokens;
     } else {
@@ -1241,7 +1318,7 @@ export function planReviewContext(
       kind: 'budget',
       target: { file: '' },
       reason: 'budget',
-      detail: `Context budget maxTokens=${maxTokens}, maxSpans=${maxSpans} retained ${kept.length} span(s) and dropped ${droppedCount} span(s).`,
+      detail: `Context budget maxTokens=${maxTokens}, maxSpans=${maxSpans}, maxSpansPerGroup=${MAX_SPANS_PER_GROUP} retained ${kept.length} span(s) and dropped ${droppedCount} span(s).`,
     });
   }
 

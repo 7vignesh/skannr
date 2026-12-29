@@ -184,6 +184,7 @@ interface CachedSymbolIndex {
   indexedFiles: number;
   indexedBytes: number;
   skippedFiles: string[];
+  skippedAll: Set<string>;
   skippedCount: number;
   truncated: boolean;
 }
@@ -193,6 +194,11 @@ interface LoadedConfig {
   configPath?: string;
   configDigest: string;
   error?: string;
+}
+
+interface ConfigSource {
+  path: string;
+  raw: string;
 }
 
 const indexCache = new Map<string, CachedSymbolIndex>();
@@ -275,7 +281,7 @@ function readConfigObject(
   side: 'old' | 'new',
   relPath: string,
   seen: Set<string>,
-): { config: Record<string, unknown>; raw: string } | undefined {
+): { config: Record<string, unknown>; raw: string; chain: ConfigSource[] } | undefined {
   const clean = normalizeRel(relPath);
   if (seen.has(clean)) return undefined;
   seen.add(clean);
@@ -287,6 +293,7 @@ function readConfigObject(
   }
   const current = parsed.config as Record<string, unknown>;
   let merged: Record<string, unknown> = { ...current };
+  let chain: ConfigSource[] = [{ path: clean, raw }];
   const baseExtends = current.extends;
   if (typeof baseExtends === 'string' && (baseExtends.startsWith('.') || baseExtends.startsWith('/'))) {
     const dir = path.posix.dirname(clean);
@@ -303,9 +310,10 @@ function readConfigObject(
         ...current,
         compilerOptions: { ...baseOptions, ...ownOptions },
       };
+      chain = [{ path: clean, raw }, ...base.chain];
     }
   }
-  return { config: merged, raw };
+  return { config: merged, raw, chain };
 }
 
 function loadSnapshotConfig(snapshot: ReviewSnapshot, side: 'old' | 'new'): LoadedConfig {
@@ -323,16 +331,18 @@ function loadSnapshotConfig(snapshot: ReviewSnapshot, side: 'old' | 'new'): Load
     return { options: defaults, configDigest: sha256('<no-tsconfig>') };
   }
   const raw = snapshot.readFile(configPath, side) ?? '';
-  const configDigest = sha256(raw);
   const loaded = readConfigObject(snapshot, side, configPath, new Set());
   if (!loaded) {
     return {
       options: defaults,
       configPath,
-      configDigest,
+      configDigest: sha256(raw),
       error: `Could not parse ${configPath} from the captured snapshot.`,
     };
   }
+  // The effective config includes inherited configs; digest the full chain so
+  // cache identity and configDigest change when an extended base config changes.
+  const configDigest = sha256(JSON.stringify(loaded.chain.map((item) => [item.path, item.raw])));
   const rawCompilerOptions = (loaded.config.compilerOptions ?? {}) as Record<string, unknown>;
   const converted = ts.convertCompilerOptionsFromJson(rawCompilerOptions, VIRTUAL_ROOT);
   const options: ts.CompilerOptions = {
@@ -443,6 +453,7 @@ function buildIndex(snapshot: ReviewSnapshot, side: 'old' | 'new', options: Symb
   const sourceFiles = new Map<string, SourceFile>();
   const fileMeta = new Map<string, FileMeta>();
   const skippedFiles: string[] = [];
+  const skippedAll = new Set<string>();
   let skippedCount = 0;
   let indexedBytes = 0;
   let truncated = false;
@@ -452,6 +463,7 @@ function buildIndex(snapshot: ReviewSnapshot, side: 'old' | 'new', options: Symb
       truncated = true;
       skippedCount += 1;
       if (skippedFiles.length < MAX_SKIPPED_REPORT) skippedFiles.push(entry.path);
+      skippedAll.add(entry.path);
       continue;
     }
     const bytes = snapshot.readBytes(entry.path, side);
@@ -460,6 +472,7 @@ function buildIndex(snapshot: ReviewSnapshot, side: 'old' | 'new', options: Symb
       truncated = true;
       skippedCount += 1;
       if (skippedFiles.length < MAX_SKIPPED_REPORT) skippedFiles.push(entry.path);
+      skippedAll.add(entry.path);
       continue;
     }
     const text = snapshot.readFile(entry.path, side);
@@ -473,6 +486,7 @@ function buildIndex(snapshot: ReviewSnapshot, side: 'old' | 'new', options: Symb
       truncated = true;
       skippedCount += 1;
       if (skippedFiles.length < MAX_SKIPPED_REPORT) skippedFiles.push(entry.path);
+      skippedAll.add(entry.path);
       void err;
     }
   }
@@ -495,6 +509,7 @@ function buildIndex(snapshot: ReviewSnapshot, side: 'old' | 'new', options: Symb
     indexedFiles: sourceFiles.size,
     indexedBytes,
     skippedFiles,
+    skippedAll,
     skippedCount,
     truncated,
   };
@@ -741,7 +756,7 @@ function resolveOneTarget(
   }
   const sourceFile = index.sourceFiles.get(file);
   if (!sourceFile) {
-    const skipped = index.skippedFiles.includes(file);
+    const skipped = index.skippedAll.has(file);
     unresolved.push({
       target: { file: target.file, symbol: target.symbol },
       reason: skipped ? 'budget' : 'unindexed',
@@ -776,6 +791,7 @@ function resolveOneTarget(
   }
 
   const declarationKeys = new Set<string>();
+  const declarationIds = new Map<string, string>();
   const seenRefs = new Set<string>();
   const definitionMap = new Map<string, SymbolDefinition>();
 
@@ -787,6 +803,8 @@ function resolveOneTarget(
     const simple = declaredName(declaration) ?? target.symbol.slice(target.symbol.lastIndexOf('.') + 1);
     const qualified = qualifiedNameOf(declaration, simple);
     const actualId = makeStableSymbolId(snapshot, side, sourceRel, qualified);
+    declarationIds.set(nodePositionKey(declaration), actualId);
+    if (nameNode) declarationIds.set(nodePositionKey(nameNode), actualId);
     const span = referenceSpan(declaration, snapshot, side, index.fileMeta);
     let def = definitionMap.get(actualId);
     if (!def) {
@@ -806,8 +824,12 @@ function resolveOneTarget(
     }
   }
   definitions.push(...definitionMap.values());
+  const canonicalTargetId = definitionMap.size === 1
+    ? Array.from(definitionMap.keys())[0]
+    : targetId;
 
   for (const declaration of declarations) {
+    const declarationTargetId = declarationIds.get(nodePositionKey(declaration)) ?? canonicalTargetId;
     let nodes: Node[] = [];
     try {
       const findable = declaration as unknown as { findReferencesAsNodes?: () => Node[] };
@@ -827,8 +849,8 @@ function resolveOneTarget(
       const kind = classifyReference(node);
       const caller = callerSymbolOf(node);
       references.push({
-        id: `${targetId}:${kind}:${sourceRel}:${span.lineStart}:${span.lineEnd}:${span.excerpt.slice(0, 40)}`,
-        targetId,
+        id: `${declarationTargetId}:${kind}:${sourceRel}:${span.lineStart}:${span.lineEnd}:${span.excerpt.slice(0, 40)}`,
+        targetId: declarationTargetId,
         target: { file: target.file, symbol: target.symbol },
         side,
         file: sourceRel,
@@ -855,7 +877,7 @@ function resolveOneTarget(
   }
 
   if (references.length === 0) {
-    const heuristic = heuristicFallbackForTarget(index, snapshot, target, targetId, maxRemaining);
+    const heuristic = heuristicFallbackForTarget(index, snapshot, target, canonicalTargetId, maxRemaining);
     references.push(...heuristic);
     if (heuristic.length > 0) {
       unresolved.push({

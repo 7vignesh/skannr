@@ -403,6 +403,103 @@ describe('selective snapshot code context (R4.b #124)', () => {
     expect(largePlan.spans.every((span) => span.lineEnd - span.lineStart + 1 <= 120)).toBe(true);
   });
 
+  it('applies per-group span caps fairly so later changed groups are not starved', () => {
+    const base: Record<string, string> = {
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { target: 'es2022', module: 'commonjs', moduleResolution: 'node' },
+      }),
+    };
+    const staged: Record<string, string> = {};
+    for (let i = 0; i < 35; i++) {
+      const n = String(i).padStart(2, '0');
+      base[`src/m${n}.ts`] = `export function run${n}(v: number): number {\n  return v + ${i};\n}\n`;
+      staged[`src/m${n}.ts`] = `export function run${n}(v: number): number {\n  return v + ${i + 1};\n}\n`;
+    }
+    const repo = track(makeRepo(base, staged));
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot);
+    expect(inventory.units.length).toBe(35);
+
+    const plan = planReviewContext(snapshot, inventory.units, { maxTokens: 20000 });
+    expect(plan.groups.length).toBe(35);
+    expect(plan.budget.usedTokens).toBeLessThanOrEqual(20000);
+    expect(plan.spans.length).toBeGreaterThan(60);
+    for (const group of plan.groups) {
+      const spans = plan.spans.filter((span) => span.groupId === group.id);
+      expect(spans.some((span) => span.kind === 'changed_implementation' && span.side === 'old')).toBe(true);
+      expect(spans.some((span) => span.kind === 'changed_implementation' && span.side === 'new')).toBe(true);
+    }
+    const lastUnit = inventory.units[inventory.units.length - 1];
+    const selection = selectContextForUnits(plan, [lastUnit], 20000);
+    expect(selection.spans.some((span) => span.kind === 'changed_implementation')).toBe(true);
+  });
+
+  it('centers long changed-symbol spans on changed hunks instead of truncating from symbol start', () => {
+    const body = Array.from({ length: 200 }, (_, i) => `  total += ${i % 7};`);
+    const oldBig = [
+      'export function big(v: number): number {',
+      '  let total = v;',
+      ...body,
+      '  return total;',
+      '}',
+      '',
+    ].join('\n');
+    const newBig = oldBig.replace('  return total;', '  return total + 1;');
+    const repo = track(makeRepo(
+      {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { target: 'es2022', module: 'commonjs', moduleResolution: 'node' },
+        }),
+        'src/big.ts': oldBig,
+      },
+      { 'src/big.ts': newBig },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot);
+    const bigUnit = inventory.units.find((unit) => unit.symbol === 'big')!;
+    expect(bigUnit).toBeDefined();
+    expect((bigUnit.oldLineRange?.[1] ?? 0) - (bigUnit.oldLineRange?.[0] ?? 0) + 1).toBeGreaterThan(120);
+
+    const plan = planReviewContext(snapshot, inventory.units, { maxTokens: 20000 });
+    const changed = plan.spans.filter((span) => span.kind === 'changed_implementation' && span.path === 'src/big.ts');
+    const oldChanged = changed.filter((span) => span.side === 'old');
+    const newChanged = changed.filter((span) => span.side === 'new');
+    expect(oldChanged.some((span) => span.excerpt.includes('return total;'))).toBe(true);
+    expect(newChanged.some((span) => span.excerpt.includes('return total + 1;'))).toBe(true);
+    expect(oldChanged.some((span) => span.lineStart > 120)).toBe(true);
+    expect(changed.every((span) => span.lineEnd - span.lineStart + 1 <= 120)).toBe(true);
+  });
+
+  it('keeps multi-line parameter public contract signatures intact', () => {
+    const baseFunc = [
+      'export function combine(',
+      '  { alpha, beta }: {',
+      '    alpha: number;',
+      '  },',
+      '): number {',
+      '  return alpha + beta;',
+      '}',
+      '',
+    ].join('\n');
+    const stagedFunc = baseFunc.replace('  return alpha + beta;', '  return alpha + beta + 1;');
+    const repo = track(makeRepo(
+      {
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: { target: 'es2022', module: 'commonjs', moduleResolution: 'node' },
+        }),
+        'src/combine.ts': baseFunc,
+      },
+      { 'src/combine.ts': stagedFunc },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const inventory = buildReviewInventory(snapshot);
+    const plan = planReviewContext(snapshot, inventory.units, { maxTokens: 20000 });
+    const contracts = plan.spans.filter((span) => span.kind === 'public_contract' && span.path === 'src/combine.ts');
+    expect(contracts.some((span) => span.side === 'old' && span.excerpt.includes('): number {'))).toBe(true);
+    expect(contracts.some((span) => span.side === 'new' && span.excerpt.includes('): number {'))).toBe(true);
+    expect(contracts.every((span) => !span.excerpt.includes('return alpha'))).toBe(true);
+  });
+
   it('T25 measures context size and paired recall/precision against R3 deterministically', () => {
     const repo = track(makeRepo(CONTEXT_FIXTURE_BASE, CONTEXT_FIXTURE_STAGED));
     const snapshot = captureStagedSnapshot(repo);

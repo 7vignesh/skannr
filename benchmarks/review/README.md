@@ -350,14 +350,17 @@ evidence lives in Jest:
   re-exports, overloads, methods and relative imports; stable per-snapshot
   symbol IDs; actual source spans/digests; dynamic/unresolved/heuristic labels;
   bounded indexing with changed-file priority; bounded reference output; cache
-  identity tied to snapshot/config/dependency digests and invalidation on
-  dependency or compiler-config change; old/new downstream caller spans when a
-  return contract changes (T06).
+  identity tied to snapshot/config/dependency digests (including inherited
+  tsconfig chains) and invalidation on dependency or compiler-config change;
+  canonical definition IDs for re-exported/aliased targets; budget-skipped
+  labels past the skipped-file reporting window; old/new downstream caller
+  spans when a return contract changes (T06).
 - `tests/review-context-plan.test.ts` — selective retrieval of old/new
   implementation, definitions, public contracts, call sites, tests,
   config/schema dependencies and contract grouping (T05; T06); changed-code
   budget priority, bounded index/graph and explicit budget/heuristic labels
-  (T23); deterministic paired context-size and recall/precision measurement
+  (T23); fair per-group span caps and changed-hunk-centered spans for long
+  changed symbols; deterministic paired context-size and recall/precision measurement
   against R3 (T25); bounded planning/cache reuse on a larger snapshot; and
   correctness prompt/report `retrieval` metadata integration with `diffOnly`
   preserving R3 behavior.
@@ -382,8 +385,10 @@ claims; no live or paid inference was run.
   heuristic fallbacks (symbol-name/word matching over the snapshot file graph)
   and can miss dynamic or computed references.
 - Indexing, file-graph size, references, spans, unresolved entries and token
-  budget are bounded; changed-code spans have priority, so lower-priority
-  config/schema/test context can be dropped with an explicit budget record.
+  budget are bounded; spans are capped per group and globally, and long changed
+  symbols retrieve bounded changed-hunk spans instead of only a symbol prefix.
+  Changed-code spans have priority, so lower-priority config/schema/test context
+  can be dropped with an explicit budget record.
 - Non-TypeScript ecosystems use only the snapshot file graph and heuristic
   labels; there is no semantic resolution for them yet.
 - Contract grouping is based on resolved definitions and symbols mentioned in
