@@ -46,6 +46,8 @@ export interface GuardCliOptions {
   timeoutMs?: number;
   maxParallel?: number;
   exclude?: string[];
+  intentFile?: string;
+  intentText?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests. */
   env?: NodeJS.ProcessEnv;
@@ -96,6 +98,8 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
     exclude: options.exclude,
+    intentFile: options.intentFile,
+    intentText: options.intentText,
   };
   const reviewMode = correctnessMode || isReviewModeRequested(absoluteRoot, reviewOverrides, options.env ?? process.env);
   if (reviewMode && (fix || dryRun)) {
@@ -187,6 +191,13 @@ export function formatReviewReportText(report: ReviewReportV1): string {
   lines.push(`  Model: ${report.model.status}${report.model.error ? ` (${report.model.error})` : ''}`);
   lines.push(`  Duration: ${report.durationMs}ms | Requests: ${report.requests} | Token source: ${report.usage.source}`);
   lines.push(`  Verification: evidence=${report.verification.evidence}; semantic=${report.verification.semantic}`);
+  if (report.verification.verifier) {
+    const v = report.verification.verifier;
+    lines.push(
+      `  Verifier: attempted=${v.attempted} completed=${v.completed} requests=${v.requests}` +
+      `${v.unavailableReason ? ` unavailable=${v.unavailableReason}` : ''} rejected=${v.rejectedResults.length}`,
+    );
+  }
   lines.push(`  ${report.verification.note}`);
   if (report.review) {
     lines.push(`  Profile: ${report.review.profile} | Privacy: ${report.review.privacy} | Provider: ${report.review.provider} (${report.review.transport})`);
@@ -198,16 +209,29 @@ export function formatReviewReportText(report: ReviewReportV1): string {
   lines.push('');
 
   if (report.findings.length > 0) {
-    lines.push('  Correctness findings (evidence-validated, not semantically confirmed):');
+    lines.push('  Correctness findings:');
     for (const f of report.findings) {
-      lines.push(`    ${f.severity.toUpperCase()} ${f.snapshot.path}:${f.snapshot.lineStart}-${f.snapshot.lineEnd} [${f.category}] ${f.id}`);
+      const status = f.verificationStatus ?? f.semanticConfirmation;
+      const attribution = f.attribution ? ` | attribution=${f.attribution}` : '';
+      const tier = f.evidenceTier ? ` | tier=${f.evidenceTier}` : '';
+      lines.push(`    ${f.severity.toUpperCase()} ${f.snapshot.path}:${f.snapshot.lineStart}-${f.snapshot.lineEnd} [${f.category}] ${f.id} — semantic=${status}${attribution}${tier}`);
       lines.push(`      ${f.title}`);
       lines.push(`      Trigger: ${f.trigger}`);
       lines.push(`      Expected: ${f.expected}`);
       lines.push(`      Actual: ${f.actual}`);
       lines.push(`      Impact: ${f.impact}`);
+      if (f.verification?.rationale) {
+        lines.push(`      Verification: ${f.verification.rationale}`);
+      }
       lines.push('');
     }
+  }
+  if (report.clusters && report.clusters.length > 0) {
+    lines.push('  Causal clusters:');
+    for (const cluster of report.clusters) {
+      lines.push(`    ${cluster.id}: findings [${cluster.findingIds.join(', ')}] (${cluster.trigger})`);
+    }
+    lines.push('');
   }
   if (report.rejectedCandidates.length > 0) {
     lines.push('  Rejected candidates:');

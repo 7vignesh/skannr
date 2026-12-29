@@ -27,6 +27,16 @@ import {
   type RejectedCorrectnessCandidate,
 } from './correctness';
 import type { ContextRetrievalMetadata } from './context-plan';
+import { IntentExtractionSchema, type IntentExtraction } from './intent';
+import {
+  EVIDENCE_TIERS,
+  FINDING_ATTRIBUTIONS,
+  SEMANTIC_VERIFICATION_STATUSES,
+  isBlockingRegression,
+  type CausalCluster,
+  type SemanticVerificationStatus,
+  type VerifierRejectedResult,
+} from './verification';
 import type { ReviewSnapshot } from './snapshot';
 
 export const REVIEW_REPORT_SCHEMA_VERSION = 1 as const;
@@ -52,10 +62,23 @@ export interface ReviewReportModel {
   error?: string;
 }
 
+export type ReviewReportSemanticState = 'not_performed' | 'performed' | 'partial' | 'unavailable';
+
+export interface ReviewReportSemanticVerifier {
+  attempted: boolean;
+  completed: boolean;
+  unavailableReason?: string;
+  requests: number;
+  counts: Record<SemanticVerificationStatus, number>;
+  rejectedResults: VerifierRejectedResult[];
+  limitations: string[];
+}
+
 export interface ReviewReportVerification {
   evidence: 'snapshot_validated' | 'not_applicable';
-  semantic: 'not_performed';
+  semantic: ReviewReportSemanticState;
   note: string;
+  verifier?: ReviewReportSemanticVerifier;
 }
 
 export interface ReviewReportScannerResults {
@@ -89,6 +112,10 @@ export interface ReviewReportV1 {
   review?: ReviewMetadata;
   /** R4.b snapshot-only retrieved context spans, labels and budget usage (optional). */
   retrieval?: ContextRetrievalMetadata;
+  /** R5.a provenance-backed intent/behavioural contracts when intent sources were supplied. */
+  intent?: IntentExtraction;
+  /** R5.b causal clusters grouping normalized findings while preserving distinct issues. */
+  clusters?: CausalCluster[];
 }
 
 export const ReviewVerdictSchema = z.enum(['pass', 'changes_required', 'needs_review']);
@@ -106,7 +133,21 @@ const CorrectnessFindingSchema = CorrectnessCandidateSchema.extend({
   }).strict(),
   source: z.literal('model'),
   evidenceStatus: z.literal('snapshot_validated'),
-  semanticConfirmation: z.literal('not_performed'),
+  semanticConfirmation: z.enum([...SEMANTIC_VERIFICATION_STATUSES, 'not_performed']),
+  verificationStatus: z.enum(SEMANTIC_VERIFICATION_STATUSES).optional(),
+  attribution: z.enum(FINDING_ATTRIBUTIONS).optional(),
+  evidenceTier: z.enum(EVIDENCE_TIERS).optional(),
+  verification: z.object({
+    status: z.enum(SEMANTIC_VERIFICATION_STATUSES),
+    attribution: z.enum(FINDING_ATTRIBUTIONS),
+    evidenceTier: z.enum(EVIDENCE_TIERS),
+    evidenceTiers: z.array(z.enum(EVIDENCE_TIERS)),
+    rationale: z.string().min(1),
+    verifier: z.enum(['independent', 'unavailable']),
+    evidenceValid: z.boolean(),
+    limitations: z.array(z.string()),
+  }).strict().optional(),
+  clusterId: z.string().min(1).optional(),
 }).strict();
 
 const RejectedCandidateSchema = z.object({
@@ -170,6 +211,23 @@ const UsageSchema = z.object({
   note: z.string(),
 }).strict();
 
+const CausalClusterSchema = z.object({
+  id: z.string().min(1),
+  causalBehavior: z.string().min(1),
+  trigger: z.string().min(1),
+  category: z.string().min(1),
+  findingIds: z.array(z.string().min(1)),
+  evidence: z.array(z.object({
+    path: z.string().min(1),
+    side: z.enum(['old', 'new']),
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    lineStart: z.number().int().positive(),
+    lineEnd: z.number().int().positive(),
+    excerpt: z.string().min(1),
+  }).strict()),
+  statuses: z.array(z.enum(SEMANTIC_VERIFICATION_STATUSES)),
+}).strict();
+
 const RetrievalMetadataSchema = z.object({
   version: z.literal('r4-context-plan-v1'),
   groups: z.array(z.unknown()),
@@ -216,8 +274,29 @@ export const ReviewReportV1Schema = z.object({
   }).strict(),
   verification: z.object({
     evidence: z.enum(['snapshot_validated', 'not_applicable']),
-    semantic: z.literal('not_performed'),
+    semantic: z.enum(['not_performed', 'performed', 'partial', 'unavailable']),
     note: z.string().min(1),
+    verifier: z.object({
+      attempted: z.boolean(),
+      completed: z.boolean(),
+      unavailableReason: z.string().optional(),
+      requests: z.number().int().nonnegative(),
+      counts: z.object({
+        confirmed: z.number().int().nonnegative(),
+        probable: z.number().int().nonnegative(),
+        rejected: z.number().int().nonnegative(),
+        pre_existing: z.number().int().nonnegative(),
+        needs_clarification: z.number().int().nonnegative(),
+        unverified: z.number().int().nonnegative(),
+      }).strict(),
+      rejectedResults: z.array(z.object({
+        index: z.number().int().nonnegative(),
+        findingId: z.string().optional(),
+        code: z.enum(['invalid_schema', 'forged_status', 'fabricated_evidence', 'duplicate']),
+        reason: z.string().min(1),
+      }).strict()),
+      limitations: z.array(z.string()),
+    }).strict().optional(),
   }).strict(),
   usage: UsageSchema,
   requests: z.number().int().nonnegative(),
@@ -228,6 +307,8 @@ export const ReviewReportV1Schema = z.object({
   }).strict(),
   review: z.unknown().optional(),
   retrieval: RetrievalMetadataSchema.optional(),
+  intent: IntentExtractionSchema.optional(),
+  clusters: z.array(CausalClusterSchema).optional(),
 }).strict();
 
 export const VERIFICATION_NOTE =
@@ -346,6 +427,10 @@ export interface DeriveVerdictInput {
   rejectedCandidates: number;
   completeness: ReviewCompleteness;
   modelError?: string;
+  /** R5.b verified findings; when present, rejected/pre-existing findings do not require action. */
+  verifiedFindings?: CorrectnessFinding[];
+  /** Optional precomputed count of blocking confirmed regressions. */
+  blockingRegressions?: number;
 }
 
 export function deriveVerdict(input: DeriveVerdictInput): {
@@ -360,6 +445,16 @@ export function deriveVerdict(input: DeriveVerdictInput): {
     };
   }
 
+  const verified = input.verifiedFindings;
+  const blockingCount = input.blockingRegressions
+    ?? (verified ? verified.filter(isBlockingRegression).length : 0);
+  if (blockingCount > 0) {
+    return {
+      verdict: 'changes_required',
+      reason: `Confirmed consequential regression(s): ${blockingCount} high/critical introduced/worsened finding(s) with exact snapshot evidence.`,
+    };
+  }
+
   const uncertain: string[] = [];
   if (input.completeness !== 'complete') {
     uncertain.push(`completeness is ${input.completeness}`);
@@ -370,7 +465,24 @@ export function deriveVerdict(input: DeriveVerdictInput): {
   if (input.rejectedCandidates > 0) {
     uncertain.push(`${input.rejectedCandidates} candidate(s) were rejected`);
   }
-  if (input.findingsCount > 0) {
+  if (verified) {
+    const actionable = verified.filter((finding) => {
+      const status = finding.verification?.status ?? finding.verificationStatus ?? finding.semanticConfirmation;
+      return status !== 'rejected' && status !== 'pre_existing';
+    });
+    if (actionable.length > 0) {
+      const counts = new Map<string, number>();
+      for (const finding of actionable) {
+        const status = finding.verification?.status ?? finding.verificationStatus ?? finding.semanticConfirmation;
+        counts.set(status, (counts.get(status) ?? 0) + 1);
+      }
+      const detail = Array.from(counts.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([status, count]) => `${count} ${status}`)
+        .join(', ');
+      uncertain.push(`${actionable.length} correctness finding(s) require review (${detail})`);
+    }
+  } else if (input.findingsCount > 0) {
     uncertain.push(`${input.findingsCount} correctness finding(s) are evidence-validated but not semantically confirmed`);
   }
 
@@ -430,6 +542,9 @@ export interface BuildReviewReportInput {
   model: ReviewReportModel;
   review?: ReviewMetadata;
   retrieval?: ContextRetrievalMetadata;
+  intent?: IntentExtraction;
+  verification?: ReviewReportVerification;
+  clusters?: CausalCluster[];
 }
 
 export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1 {
@@ -454,7 +569,7 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
       report: input.scannerReport ?? { ran: [], skipped: [] },
       findings: input.scannerFindings,
     },
-    verification: {
+    verification: input.verification ?? {
       evidence: input.snapshot ? 'snapshot_validated' : 'not_applicable',
       semantic: 'not_performed',
       note: VERIFICATION_NOTE,
@@ -465,6 +580,8 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
     model: input.model,
     ...(input.review ? { review: input.review } : {}),
     ...(input.retrieval ? { retrieval: input.retrieval } : {}),
+    ...(input.intent ? { intent: input.intent } : {}),
+    ...(input.clusters ? { clusters: input.clusters } : {}),
   };
   void input.coverage;
   return report;

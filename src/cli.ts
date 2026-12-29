@@ -813,6 +813,8 @@ const guardCommand = program
   .option('--max-requests <n>', 'max model requests including retries', parsePositiveIntFlag)
   .option('--timeout-seconds <n>', 'total review timeout in seconds', parsePositiveSecondsFlag)
   .option('--max-parallel <n>', 'max parallel model requests', parsePositiveIntFlag)
+  .option('--intent-file <path>', 'explicit local intent/acceptance file (relative to project root)')
+  .option('--intent-text <text>', 'supplied issue/requirement text (untrusted evidence, never reviewer policy)')
   .option(
     '--exclude <pattern>',
     'repeatable path pattern excluded from model input',
@@ -843,6 +845,8 @@ const guardCommand = program
     timeoutSeconds?: number;
     maxParallel?: number;
     exclude?: string[];
+    intentFile?: string;
+    intentText?: string;
   }) => {
     let cleanup = (): void => {};
     try {
@@ -860,6 +864,8 @@ const guardCommand = program
         timeoutMs: cmdOpts.timeoutSeconds,
         maxParallel: cmdOpts.maxParallel,
         exclude: cmdOpts.exclude && cmdOpts.exclude.length > 0 ? cmdOpts.exclude : undefined,
+        intentFile: cmdOpts.intentFile,
+        intentText: cmdOpts.intentText,
       }, process.env);
       // Only intercept signals in review mode. Legacy Guard keeps its default
       // SIGINT/SIGTERM behavior (the review profile enforces cancellation).
@@ -897,6 +903,8 @@ const guardCommand = program
         timeoutMs: cmdOpts.timeoutSeconds,
         maxParallel: cmdOpts.maxParallel,
         exclude: cmdOpts.exclude && cmdOpts.exclude.length > 0 ? cmdOpts.exclude : undefined,
+        intentFile: cmdOpts.intentFile,
+        intentText: cmdOpts.intentText,
         ...(controller ? { signal: controller.signal } : {}),
       });
 
@@ -985,6 +993,8 @@ guardCommand
         if (review.exclude && review.exclude.length > 0) {
           console.log(`    Exclude: ${review.exclude.join(', ')}`);
         }
+        if (review.intentFile) console.log(`    Intent file: ${review.intentFile}`);
+        if (review.intentText) console.log('    Intent text: supplied (untrusted evidence, never reviewer policy)');
       }
       console.log(`\n  Rules (${rules.length}):`);
       for (const r of rules) {

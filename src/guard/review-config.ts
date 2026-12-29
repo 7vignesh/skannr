@@ -41,6 +41,10 @@ export interface ReviewOverrides {
   timeoutMs?: number;
   maxParallel?: number;
   exclude?: string[];
+  /** Explicit local intent/acceptance file (relative to root). */
+  intentFile?: string;
+  /** Supplied issue/requirement text (untrusted evidence, never policy). */
+  intentText?: string;
 }
 
 export interface ResolvedReviewConfig {
@@ -53,6 +57,8 @@ export interface ResolvedReviewConfig {
   privacyDisclosure: string;
   budgets: ReviewBudgets;
   exclude: string[];
+  intentFile?: string;
+  intentText?: string;
 }
 
 export interface ReviewConfigFile {
@@ -64,6 +70,8 @@ export interface ReviewConfigFile {
   baseUrl?: string;
   budgets?: Partial<ReviewBudgets>;
   exclude?: string[];
+  intentFile?: string;
+  intentText?: string;
 }
 
 const providerEnum = z.enum(PROVIDER_NAMES as [ProviderName, ...ProviderName[]]);
@@ -89,6 +97,8 @@ const RawReviewConfigSchema = z.object({
   baseUrl: z.string().min(1).optional(),
   budgets: BudgetSchema.optional(),
   exclude: z.array(z.string().min(1)).optional(),
+  intentFile: z.string().min(1).optional(),
+  intentText: z.string().min(1).optional(),
 }).strict();
 
 /** Normalize documented aliases before schema validation. */
@@ -148,6 +158,14 @@ function normalizeReviewConfigInput(input: unknown): unknown {
   if (src.budget !== undefined) {
     if (src.budgets === undefined) src.budgets = src.budget;
     delete src.budget;
+  }
+  if (src.acceptanceFile !== undefined) {
+    if (src.intentFile === undefined) src.intentFile = src.acceptanceFile;
+    delete src.acceptanceFile;
+  }
+  if (src.issueText !== undefined) {
+    if (src.intentText === undefined) src.intentText = src.issueText;
+    delete src.issueText;
   }
 
   const budgetAliases = [
@@ -254,6 +272,8 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_REVIEW_TIMEOUT_SECONDS',
   'SKANNR_REVIEW_MAX_PARALLEL',
   'SKANNR_REVIEW_EXCLUDE',
+  'SKANNR_REVIEW_INTENT_FILE',
+  'SKANNR_REVIEW_INTENT_TEXT',
   'SKANNR_GUARD_PROFILE',
   'SKANNR_GUARD_PRIVACY',
   'SKANNR_GUARD_MAX_INPUT_TOKENS_PER_CALL',
@@ -284,6 +304,7 @@ export function isReviewModeRequested(
     return true;
   }
   if (overrides.exclude && overrides.exclude.length > 0) return true;
+  if (overrides.intentFile !== undefined || overrides.intentText !== undefined) return true;
   return REVIEW_TRIGGER_ENV_KEYS.some((key) => {
     const value = env[key];
     return typeof value === 'string' && value.trim() !== '';
@@ -550,6 +571,17 @@ export function resolveReviewConfig(
     else if (fileCfg?.exclude) exclude = fileCfg.exclude;
   }
 
+  const intentFile = firstNonEmpty([
+    overrides.intentFile,
+    env.SKANNR_REVIEW_INTENT_FILE,
+    fileCfg?.intentFile,
+  ]);
+  const intentText = firstNonEmpty([
+    overrides.intentText,
+    env.SKANNR_REVIEW_INTENT_TEXT,
+    fileCfg?.intentText,
+  ]);
+
   const transport = classifyProviderTransport(provider, baseUrl);
   const remoteSourceTransfer = transport !== 'local';
   if (privacy === 'offline' && remoteSourceTransfer) {
@@ -578,5 +610,7 @@ export function resolveReviewConfig(
     privacyDisclosure: buildDisclosure(provider, transport, privacy, baseUrl),
     budgets,
     exclude,
+    ...(intentFile ? { intentFile } : {}),
+    ...(intentText ? { intentText } : {}),
   };
 }

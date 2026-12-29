@@ -12,7 +12,14 @@
 import { loadRules, loadGuardConfig } from './rules-loader';
 import { buildSymbolDiffs, buildSymbolDiffsFromDiff } from './symbol-diff';
 import { enrichWithCallContext, enrichWithCallContextFromSnapshot } from './call-context';
-import { buildSystemPrompt, buildUserPrompt, runCorrectnessReviewWithDetails, runLlmReview, runLlmReviewWithDetails } from './provider';
+import {
+  buildSystemPrompt,
+  buildUserPrompt,
+  runCorrectnessReviewWithDetails,
+  runLlmReview,
+  runLlmReviewWithDetails,
+  runVerificationReviewWithDetails,
+} from './provider';
 import { verifyViolations, verifyViolationsFromSnapshot } from './evidence-verifier';
 import { runScanners } from './scanners';
 import {
@@ -53,11 +60,26 @@ import {
   type RetrievalPromptUsage,
 } from './review/context-plan';
 import {
+  extractIntentContracts,
+  findDefaultIntentFile,
+  type IntentExtraction,
+} from './review/intent';
+import {
   buildReviewReport,
   deriveCompleteness,
   deriveModelStatus,
   deriveVerdict,
+  type ReviewReportVerification,
 } from './review/report';
+import {
+  applyVerificationResults,
+  assignCausalClusters,
+  buildVerificationSystemPrompt,
+  buildVerificationUserPrompt,
+  type CausalCluster,
+  type VerifierRejectedResult,
+  type VerificationItem,
+} from './review/verification';
 import type {
   GuardResult,
   ReviewCoverage,
@@ -66,6 +88,171 @@ import type {
   SymbolDiffUnit,
   Violation,
 } from './types';
+
+interface SemanticVerificationRun {
+  result?: { items: VerificationItem[]; rejected: VerifierRejectedResult[] };
+  unavailableReason?: string;
+  attempted: boolean;
+  completed: boolean;
+  requests: number;
+  skippedForBudget?: number;
+  error?: string;
+}
+
+interface SemanticVerificationBatch {
+  findings: import('./review/correctness').CorrectnessFinding[];
+}
+
+/**
+ * Run bounded independent verification calls. Verification failures are
+ * reported as unverified/unavailable rather than failing the whole review or
+ * reusing the correctness model's conclusions.
+ */
+async function runSemanticVerificationBatches(input: {
+  options: RunOptions;
+  cfg: ResolvedReviewConfig;
+  tracker: ReviewBudgetTracker;
+  findings: import('./review/correctness').CorrectnessFinding[];
+  snapshot: ReviewSnapshot;
+  intent?: IntentExtraction;
+  /** Remaining time from the shared review timeout budget. */
+  timeoutMs?: number;
+}): Promise<SemanticVerificationRun> {
+  const { options, cfg, tracker, findings, snapshot, intent } = input;
+  const beforeRequests = tracker.snapshot().requests;
+  const systemPrompt = buildVerificationSystemPrompt();
+  const batches: SemanticVerificationBatch[] = [];
+  let current: SemanticVerificationBatch['findings'] = [];
+  let skippedForBudget = 0;
+
+  const fits = (list: SemanticVerificationBatch['findings']): boolean =>
+    estimateCallInputTokens(systemPrompt, buildVerificationUserPrompt(list, snapshot, intent))
+      <= cfg.budgets.maxInputTokensPerCall;
+
+  for (const finding of findings) {
+    if (!fits([finding])) {
+      skippedForBudget += 1;
+      continue;
+    }
+    if (current.length > 0 && !fits([...current, finding])) {
+      batches.push({ findings: current });
+      current = [finding];
+    } else {
+      current.push(finding);
+    }
+  }
+  if (current.length > 0) batches.push({ findings: current });
+
+  if (batches.length === 0) {
+    return {
+      unavailableReason:
+        `Independent verifier skipped all ${findings.length} finding(s): each verification prompt exceeds ` +
+        `maxInputTokensPerCall (${cfg.budgets.maxInputTokensPerCall}).`,
+      attempted: false,
+      completed: false,
+      requests: 0,
+      ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
+    };
+  }
+
+  const items: VerificationItem[] = [];
+  const rejected: VerifierRejectedResult[] = [];
+  let error: string | undefined;
+  let attempted = false;
+  const env = options.env ?? process.env;
+  const secrets = [
+    cfg.config.apiKey,
+    env.SKANNR_REVIEW_API_KEY,
+    env.SKANNR_GUARD_API_KEY,
+    env.OPENAI_API_KEY,
+    env.GEMINI_API_KEY,
+  ];
+
+  const external = options.signal;
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = (): void => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const effectiveTimeoutMs = Math.max(1, input.timeoutMs ?? cfg.budgets.timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, effectiveTimeoutMs);
+  timer.unref?.();
+
+  try {
+    for (const batch of batches) {
+      if (external?.aborted) {
+        throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
+      }
+      if (timedOut) {
+        error = error ?? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`;
+        break;
+      }
+      attempted = true;
+      try {
+        const response = await runVerificationReviewWithDetails(cfg.config, batch.findings, snapshot, {
+          purpose: 'verification',
+          restricted: true,
+          validateCapability: true,
+          requireReadOnlyFreshSession: true,
+          root: options.root,
+          signal: controller.signal,
+          timeoutMs: effectiveTimeoutMs,
+          ...(intent ? { intent } : {}),
+          ...(options.adapter ? { adapter: options.adapter } : {}),
+          ...(options.runner ? { runner: options.runner } : {}),
+          sanitizePrompt: (text) => redactCredentials(text, secrets),
+          beforeCall: (info) => tracker.beforeCall(info),
+          onUsage: (usage) => tracker.recordUsage(usage),
+        });
+        items.push(...response.items);
+        rejected.push(...response.rejected);
+      } catch (err) {
+        if (err instanceof ProviderError && err.code === 'cancelled' && external?.aborted) {
+          throw err;
+        }
+        const reason = timedOut
+          ? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`
+          : err instanceof Error
+            ? err.message.split('\n')[0]
+            : String(err);
+        error = error ?? reason;
+        if (timedOut || err instanceof ReviewBudgetError) break;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    if (external) external.removeEventListener('abort', onExternalAbort);
+  }
+
+  const afterRequests = tracker.snapshot().requests;
+  const requests = Math.max(0, afterRequests - beforeRequests);
+  const hasResults = items.length > 0 || rejected.length > 0;
+  const completed = !error && batches.length > 0;
+  if (!hasResults && error) {
+    return {
+      unavailableReason: error,
+      attempted,
+      completed: false,
+      requests,
+      ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
+      error,
+    };
+  }
+  return {
+    ...(hasResults ? { result: { items, rejected } } : {}),
+    ...(error ? { unavailableReason: error } : {}),
+    attempted,
+    completed,
+    requests,
+    ...(skippedForBudget > 0 ? { skippedForBudget } : {}),
+    ...(error ? { error } : {}),
+  };
+}
 
 /** Maximum symbols to include in a single LLM call (legacy behavior). */
 const BATCH_SIZE = 15;
@@ -108,6 +295,10 @@ export interface RunOptions {
   timeoutMs?: number;
   maxParallel?: number;
   exclude?: string[];
+  /** Explicit local intent/acceptance file (relative to root). */
+  intentFile?: string;
+  /** Supplied issue/requirement text (untrusted evidence, never reviewer policy). */
+  intentText?: string;
   signal?: AbortSignal;
   /** Injected environment for deterministic tests; defaults to process.env. */
   env?: NodeJS.ProcessEnv;
@@ -134,6 +325,8 @@ function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
     exclude: options.exclude,
+    intentFile: options.intentFile,
+    intentText: options.intentText,
   };
 }
 
@@ -188,6 +381,34 @@ function batchUnitsByBudget(
   }
   if (current.length > 0) batches.push(current);
   return batches;
+}
+
+interface ExtractConfiguredIntentInput {
+  root: string;
+  cfg: ResolvedReviewConfig;
+  snapshot: ReviewSnapshot;
+  units: SymbolDiffUnit[];
+  contextSpans?: Parameters<typeof extractIntentContracts>[0]['contextSpans'];
+  includeFile?: (rel: string) => boolean;
+}
+
+/**
+ * Extract intent contracts only when an explicit local intent file or supplied
+ * issue text is configured/available. Without an explicit source, R3/R4 prompt
+ * and budget behavior remains unchanged.
+ */
+function extractConfiguredIntent(input: ExtractConfiguredIntentInput): IntentExtraction | undefined {
+  const configuredFile = input.cfg.intentFile ?? findDefaultIntentFile(input.root);
+  if (!configuredFile && !input.cfg.intentText) return undefined;
+  return extractIntentContracts({
+    root: input.root,
+    snapshot: input.snapshot,
+    ...(configuredFile ? { intentFile: configuredFile } : {}),
+    ...(input.cfg.intentText ? { intentText: input.cfg.intentText } : {}),
+    units: input.units,
+    ...(input.contextSpans ? { contextSpans: input.contextSpans } : {}),
+    ...(input.includeFile ? { includeFile: input.includeFile } : {}),
+  });
 }
 
 /**
@@ -380,6 +601,13 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       });
       const usage = tracker.snapshot();
       const model = deriveModelStatus({ hadReviewableUnits, reviewedUnits });
+      const emptyIntent = extractConfiguredIntent({
+        root,
+        cfg: reviewCfg!,
+        snapshot: snapshot!,
+        units: [],
+        ...(sourceFilter ? { includeFile: (rel: string) => !sourceFilter.isExcluded(rel) } : {}),
+      });
       const report = buildReviewReport({
         snapshot: snapshot!,
         coverage,
@@ -398,6 +626,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         durationMs: Date.now() - started,
         model,
         review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+        ...(emptyIntent ? { intent: emptyIntent } : {}),
       });
       return {
         response: {
@@ -466,11 +695,20 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
       });
     }
+    const intent = extractConfiguredIntent({
+      root,
+      cfg: reviewCfg!,
+      snapshot: snapshot!,
+      units: unitsToSend,
+      ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
+      ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+    });
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
       snapshot!,
       reviewCfg!.budgets.maxInputTokensPerCall,
       contextPlan,
+      intent,
     );
     const delivered = new Set<string>();
     const batchOutcome = await runCorrectnessBatches({
@@ -480,6 +718,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      ...(intent ? { intent } : {}),
     });
     const modelError = batchOutcome.error;
     if (modelError) {
@@ -505,6 +744,75 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     const rejectedCandidates = [...batchOutcome.rejected, ...validation.rejected]
       .sort((a, b) => a.index - b.index || a.stage.localeCompare(b.stage) || a.code.localeCompare(b.code));
     const finalized = finalizeCorrectnessFindings(validation.accepted);
+    let verifiedFindings = finalized.findings;
+    let clusters: CausalCluster[] | undefined;
+    let verificationReport: ReviewReportVerification = {
+      evidence: 'snapshot_validated',
+      semantic: 'not_performed',
+      note: 'No correctness findings required independent semantic verification.',
+    };
+    if (verifiedFindings.length > 0) {
+      let run: SemanticVerificationRun;
+      if (modelError) {
+        run = {
+          attempted: false,
+          completed: false,
+          requests: 0,
+          unavailableReason: `model review incomplete: ${modelError}`,
+        };
+      } else {
+        run = await runSemanticVerificationBatches({
+          options,
+          cfg: reviewCfg!,
+          tracker,
+          findings: verifiedFindings,
+          snapshot: snapshot!,
+          timeoutMs: Math.max(1, started + reviewCfg!.budgets.timeoutMs - Date.now()),
+          ...(intent ? { intent } : {}),
+        });
+      }
+      const applied = applyVerificationResults({
+        findings: verifiedFindings,
+        snapshot: snapshot!,
+        ...(intent ? { intent } : {}),
+        ...(run.result ? { result: run.result } : {}),
+        ...(run.unavailableReason && !run.result ? { unavailableReason: run.unavailableReason } : {}),
+      });
+      const clustered = assignCausalClusters(applied.findings);
+      verifiedFindings = clustered.findings;
+      clusters = clustered.clusters;
+      const summary = applied.summary;
+      if (run.unavailableReason && run.result) {
+        summary.limitations.push(`Some verification batches were unavailable: ${run.unavailableReason}`);
+      }
+      if (run.skippedForBudget) {
+        summary.limitations.push(
+          `${run.skippedForBudget} finding(s) were not sent to verification because a single-finding verification prompt exceeds maxInputTokensPerCall.`,
+        );
+      }
+      const semanticState: ReviewReportVerification['semantic'] = run.unavailableReason
+        ? (run.result ? 'partial' : 'unavailable')
+        : run.completed
+          ? 'performed'
+          : 'unavailable';
+      const countText = Object.entries(summary.counts)
+        .map(([status, count]) => `${status}=${count}`)
+        .join(', ');
+      verificationReport = {
+        evidence: 'snapshot_validated',
+        semantic: semanticState,
+        note: `Exact snapshot evidence validated; independent semantic verification ${semanticState} (${countText}). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.`,
+        verifier: {
+          attempted: run.attempted,
+          completed: run.completed,
+          ...(run.unavailableReason ? { unavailableReason: run.unavailableReason } : {}),
+          requests: run.requests,
+          counts: summary.counts,
+          rejectedResults: summary.rejectedResults,
+          limitations: summary.limitations,
+        },
+      };
+    }
     const coverage = coverageFor(delivered, incompleteReasons);
     const reviewedUnits = coverage?.counts.reviewedUnits ?? delivered.size;
     const hadReviewableUnits = units.length > 0;
@@ -516,10 +824,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     });
     const verdict = deriveVerdict({
       scannerFindings: scannerViolations,
-      findingsCount: finalized.findings.length,
+      findingsCount: verifiedFindings.length,
       rejectedCandidates: rejectedCandidates.length,
       completeness: completeness.completeness,
       ...(modelError ? { modelError } : {}),
+      verifiedFindings,
     });
     const usage = tracker.snapshot();
     const model = deriveModelStatus({
@@ -544,7 +853,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       completenessReason: completeness.reason,
       verdict: verdict.verdict,
       verdictReason: verdict.reason,
-      findings: finalized.findings,
+      findings: verifiedFindings,
       rejectedCandidates,
       deduplicatedCandidates: finalized.deduplicated,
       ...(scan?.report ? { scannerReport: scan.report } : {}),
@@ -554,6 +863,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       model,
       review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
       ...(contextPlan ? { retrieval: toRetrievalMetadata(contextPlan, promptUsage) } : {}),
+      ...(intent ? { intent } : {}),
+      verification: verificationReport,
+      ...(clusters ? { clusters } : {}),
     });
 
     return {
@@ -812,9 +1124,10 @@ function selectBatchContext(
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
+  intent?: IntentExtraction,
 ): { context?: CorrectnessContextPrompt; tokens: number; spans: number } {
   const systemPrompt = buildCorrectnessSystemPrompt();
-  const basePrompt = buildCorrectnessUserPrompt(units, snapshot);
+  const basePrompt = buildCorrectnessUserPrompt(units, snapshot, undefined, intent);
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
   const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
@@ -825,7 +1138,7 @@ function selectBatchContext(
     buildCorrectnessUserPrompt(units, snapshot, {
       spans,
       ...(unresolved.length > 0 ? { unresolved } : {}),
-    });
+    }, intent);
   let prompt = buildPrompt();
   let estimate = estimateCallInputTokens(systemPrompt, prompt);
   while (estimate > maxInputTokensPerCall && spans.length > 0) {
@@ -850,16 +1163,17 @@ function batchCorrectnessUnitsByBudget(
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
   contextPlan?: ContextPlanResult,
+  intent?: IntentExtraction,
 ): CorrectnessBatchPlan[] {
   const systemPrompt = buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
   const fits = (list: SymbolDiffUnit[]): boolean =>
-    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot)) <= maxInputTokensPerCall;
+    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= maxInputTokensPerCall;
 
   for (const unit of units) {
     if (!fits([unit])) {
-      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot));
+      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot, undefined, intent));
       throw new ReviewBudgetError(
         'maxInputTokensPerCall',
         `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
@@ -878,7 +1192,7 @@ function batchCorrectnessUnitsByBudget(
     if (!contextPlan) {
       return { units: batchUnits, contextTokens: 0, contextSpans: 0 };
     }
-    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall);
+    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall, intent);
     return {
       units: batchUnits,
       ...(selected.context ? { context: selected.context } : {}),
@@ -895,6 +1209,7 @@ interface CorrectnessBatchContext {
   batches: CorrectnessBatchPlan[];
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
+  intent?: IntentExtraction;
 }
 
 interface CorrectnessBatchOutcome {
@@ -904,7 +1219,7 @@ interface CorrectnessBatchOutcome {
 }
 
 async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<CorrectnessBatchOutcome> {
-  const { options, cfg, tracker, batches, snapshot, delivered } = ctx;
+  const { options, cfg, tracker, batches, snapshot, delivered, intent } = ctx;
   const external = options.signal;
   const controller = new AbortController();
   let timedOut = false;
@@ -952,6 +1267,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
             ...(batch.context ? { correctnessContext: batch.context } : {}),
+            ...(intent ? { intent } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
             onUsage: (usage) => tracker.recordUsage(usage),

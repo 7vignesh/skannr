@@ -169,7 +169,9 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
       actual: '1',
     });
     const fake = createFakeAdapter({
-      call: async () => ({ text: JSON.stringify({ candidates: [modeled] }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } }),
+      call: async (request) => request.purpose === 'verification'
+        ? { text: JSON.stringify({ verifications: [] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } }
+        : { text: JSON.stringify({ candidates: [modeled] }), usage: { available: true, source: 'provider', inputTokens: 40, outputTokens: 10 } },
     });
 
     const result = await runGuardReview({
@@ -191,16 +193,19 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
       category: 'wrong_calculation',
       source: 'model',
       evidenceStatus: 'snapshot_validated',
-      semanticConfirmation: 'not_performed',
+      semanticConfirmation: 'unverified',
+      verificationStatus: 'unverified',
+      attribution: 'unknown',
     });
     expect(report.completeness).toBe('complete');
     expect(report.verdict).toBe('needs_review');
-    expect(report.verification.semantic).toBe('not_performed');
-    expect(report.requests).toBe(1);
+    expect(report.verification.semantic).toBe('performed');
+    expect(report.requests).toBe(2);
     expect(report.usage.source).toBe('provider');
     expect(report.hunkDispositions[0].status).toBe('reviewed');
-    expect(fake.calls).toHaveLength(1);
-    expect(fake.calls[0]).toMatchObject({ restricted: true, root: repo });
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[0]).toMatchObject({ restricted: true, root: repo, purpose: 'review' });
+    expect(fake.calls[1]).toMatchObject({ restricted: true, root: repo, purpose: 'verification' });
 
     // Deterministic pilot comparison: legacy rules mode misses the same defect.
     const rulesFake = createFakeAdapter({
