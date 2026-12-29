@@ -632,7 +632,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       });
       let emptyDeep: DeepReportMetadata | undefined;
       if (deepMode) {
-        const routing = routeDeepPasses({ units: [], snapshot: snapshot! });
+        const routing = routeDeepPasses({
+          units: [],
+          snapshot: snapshot!,
+          ...(sourceFilter ? { includeFile: (rel: string) => !sourceFilter.isExcluded(rel) } : {}),
+        });
         const passReports: DeepPassReport[] = routing.passes.map((entry) => ({
           kind: entry.kind,
           status: entry.active ? 'not_run' : 'skipped',
@@ -819,6 +823,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     let modelError: string | undefined;
     let terminationDetail: string | undefined;
     let secondModelUsed = false;
+    let deepSpansDelivered = 0;
+    let deepTokensDelivered = 0;
+    let deepMaxTokensPerBatch = 0;
 
     const emptyPassReport = (
       kind: DeepPassKind,
@@ -867,9 +874,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         }
         if (external?.aborted || timedOut || Date.now() >= deadline) {
           stopReason = external?.aborted ? 'aborted' : 'time_budget';
-          terminationDetail = stopReason === 'time_budget'
+          const detail = stopReason === 'time_budget'
             ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
             : `Provider call cancelled (${reviewCfg!.provider}).`;
+          terminationDetail = terminationDetail ?? detail;
+          modelError = modelError ?? detail;
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
           continue;
         }
@@ -905,6 +914,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             rejected: 0,
           });
           continue;
+        }
+        for (const batch of batches) {
+          deepSpansDelivered += batch.contextSpans;
+          deepTokensDelivered += batch.contextTokens;
+          deepMaxTokensPerBatch = Math.max(deepMaxTokensPerBatch, batch.contextTokens);
         }
         const outcome = await runDeepPassBatches({
           options,
@@ -1176,9 +1190,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       const promptUsage: RetrievalPromptUsage | undefined = contextPlan
         ? {
             batches: deepPassReports.reduce((sum, p) => sum + p.batchesPlanned, 0),
-            spansDelivered: 0,
-            tokensDelivered: 0,
-            maxTokensPerBatch: 0,
+            spansDelivered: deepSpansDelivered,
+            tokensDelivered: deepTokensDelivered,
+            maxTokensPerBatch: deepMaxTokensPerBatch,
           }
         : undefined;
       const report = buildReviewReport({

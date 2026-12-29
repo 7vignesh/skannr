@@ -223,7 +223,7 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
     !input.includeFile || !filePathsOfUnit(unit).some((p) => !input.includeFile!(p))
   ));
   const allPaths = new Set<string>();
-  for (const unit of input.units) {
+  for (const unit of units) {
     for (const relPath of filePathsOfUnit(unit)) allPaths.add(relPath);
   }
   if (input.snapshot) {

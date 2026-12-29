@@ -282,6 +282,22 @@ describe('deep review routing (R6.b #127)', () => {
     ]);
   });
 
+  it('applies the review source filter before routing change kind and pass signals', () => {
+    const repo = track(makeRepo(
+      { ...GREET_BASE, 'README.md': '# Docs\n\nOld.\n' },
+      { ...GREET_STAGED, 'README.md': '# Docs\n\nNew.\n' },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const routing = routeDeepPasses({
+      units: buildReviewInventory(snapshot).units,
+      snapshot,
+      includeFile: (rel) => !rel.startsWith('src/'),
+    });
+    expect(routing.changeKind).toBe('documentation_only');
+    expect(routing.active).toEqual([]);
+    expect(routing.skipped.every((entry) => entry.reason === 'documentation_only')).toBe(true);
+  });
+
   it('skips all model calls for a documentation-only change and records the explicit outcome', async () => {
     const repo = track(makeRepo(
       { 'README.md': '# Docs\n\nOld text.\n' },
@@ -423,6 +439,11 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     });
     expect(report.contextBroker!.usage.requests).toBeGreaterThan(0);
     expect(reviewCalls.some((call) => call.userPrompt.includes('group context-broker'))).toBe(true);
+    expect(report.retrieval?.prompt).toBeDefined();
+    expect(report.retrieval!.prompt!.batches).toBe(3);
+    expect(report.retrieval!.prompt!.spansDelivered).toBeGreaterThan(0);
+    expect(report.retrieval!.prompt!.tokensDelivered).toBeGreaterThan(0);
+    expect(report.retrieval!.prompt!.maxTokensPerBatch).toBeGreaterThan(0);
 
     expect(report.findings).toHaveLength(1);
     expect(report.findings[0]).toMatchObject({
@@ -653,6 +674,86 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     expect(report.findings).toHaveLength(1);
     expect(report.verdict).toBe('needs_review');
   });
+
+  it('uses the review source filter for documentation-only routing when no units remain', async () => {
+    const repo = track(makeRepo(
+      { ...GREET_BASE, 'README.md': '# Docs\n\nOld.\n' },
+      { ...GREET_STAGED, 'README.md': '# Docs\n\nNew.\n' },
+    ));
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      exclude: ['src/**'],
+    });
+    const fake = createFakeAdapter();
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'deep',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(fake.calls).toHaveLength(0);
+    expect(report.completeness).toBe('complete');
+    expect(report.verdict).toBe('pass');
+    expect(report.deep).toMatchObject({
+      changeKind: 'documentation_only',
+      termination: { reason: 'documentation_only' },
+    });
+    expect(report.deep!.routing.active).toEqual([]);
+    expect(report.deep!.passes.every((p) => p.status === 'skipped')).toBe(true);
+  });
+
+  it('marks the review partial and needs_review when cancellation stops the review between active passes', async () => {
+    const { repo } = boundaryFixture();
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: { timeoutMs: 30000, maxParallel: 1 },
+    });
+    const controller = new AbortController();
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') return emptyVerificationResult();
+        if (request.systemPrompt?.includes('DEEP REVIEW PASS: functional_correctness')) {
+          controller.abort();
+          return candidatesResult([]);
+        }
+        return candidatesResult([]);
+      },
+    });
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'deep',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+      signal: controller.signal,
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(DeepReportMetadataSchema.safeParse(report.deep).success).toBe(true);
+    expect(fake.calls).toHaveLength(1);
+    expect(report.findings).toEqual([]);
+    expect(report.completeness).toBe('partial');
+    expect(report.model.status).toBe('partial');
+    expect(report.model.error).toMatch(/cancelled/i);
+    expect(report.verdict).toBe('needs_review');
+    expect(report.deep!.termination.reason).toBe('aborted');
+    const statuses = Object.fromEntries(report.deep!.passes.map((p) => [p.kind, p.status]));
+    expect(statuses).toEqual({
+      functional_correctness: 'completed',
+      compatibility: 'skipped',
+      persistence_lifecycle: 'skipped',
+      async_ordering: 'skipped',
+      boundary: 'not_run',
+      test_adequacy: 'not_run',
+    });
+  }, 15000);
 
   it('compares single-pass correctness with adaptive deep passes at matched budgets deterministically', async () => {
     const { repo, candidate } = boundaryFixture();
