@@ -26,6 +26,7 @@ import {
   type CorrectnessFinding,
   type RejectedCorrectnessCandidate,
 } from './correctness';
+import type { ContextRetrievalMetadata } from './context-plan';
 import type { ReviewSnapshot } from './snapshot';
 
 export const REVIEW_REPORT_SCHEMA_VERSION = 1 as const;
@@ -86,6 +87,8 @@ export interface ReviewReportV1 {
   durationMs: number;
   model: ReviewReportModel;
   review?: ReviewMetadata;
+  /** R4.b snapshot-only retrieved context spans, labels and budget usage (optional). */
+  retrieval?: ContextRetrievalMetadata;
 }
 
 export const ReviewVerdictSchema = z.enum(['pass', 'changes_required', 'needs_review']);
@@ -167,6 +170,17 @@ const UsageSchema = z.object({
   note: z.string(),
 }).strict();
 
+const RetrievalMetadataSchema = z.object({
+  version: z.literal('r4-context-plan-v1'),
+  groups: z.array(z.unknown()),
+  spans: z.array(z.unknown()),
+  unresolved: z.array(z.unknown()),
+  budget: z.unknown(),
+  index: z.array(z.unknown()),
+  fileGraph: z.unknown(),
+  prompt: z.unknown().optional(),
+}).strict();
+
 /** Strict schema for consumers and regression tests of review-report-v1. */
 export const ReviewReportV1Schema = z.object({
   schemaVersion: z.literal(1),
@@ -213,6 +227,7 @@ export const ReviewReportV1Schema = z.object({
     error: z.string().optional(),
   }).strict(),
   review: z.unknown().optional(),
+  retrieval: RetrievalMetadataSchema.optional(),
 }).strict();
 
 export const VERIFICATION_NOTE =
@@ -414,6 +429,7 @@ export interface BuildReviewReportInput {
   durationMs: number;
   model: ReviewReportModel;
   review?: ReviewMetadata;
+  retrieval?: ContextRetrievalMetadata;
 }
 
 export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1 {
@@ -448,6 +464,7 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
     durationMs: input.durationMs,
     model: input.model,
     ...(input.review ? { review: input.review } : {}),
+    ...(input.retrieval ? { retrieval: input.retrieval } : {}),
   };
   void input.coverage;
   return report;

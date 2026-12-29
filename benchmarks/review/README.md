@@ -339,3 +339,54 @@ These tests use deterministic fake adapters and temporary repositories with no
 live or paid model inference (`liveModelRunsAuthorized` remains `false`). They
 verify pipeline and contract behavior only; they are **not** a model-quality
 benchmark and do not add numeric recall/precision claims to the R0 reports.
+
+## R4 selective code context (pipeline tests only)
+
+R4.a (`#125`) and R4.b (`#124`) add a snapshot-only symbol reference index and a
+bounded selective-context planner for correctness review. Their deterministic
+evidence lives in Jest:
+
+- `tests/review-symbol-references.test.ts` — compiler-configured aliases,
+  re-exports, overloads, methods and relative imports; stable per-snapshot
+  symbol IDs; actual source spans/digests; dynamic/unresolved/heuristic labels;
+  bounded indexing with changed-file priority; bounded reference output; cache
+  identity tied to snapshot/config/dependency digests and invalidation on
+  dependency or compiler-config change; old/new downstream caller spans when a
+  return contract changes (T06).
+- `tests/review-context-plan.test.ts` — selective retrieval of old/new
+  implementation, definitions, public contracts, call sites, tests,
+  config/schema dependencies and contract grouping (T05; T06); changed-code
+  budget priority, bounded index/graph and explicit budget/heuristic labels
+  (T23); deterministic paired context-size and recall/precision measurement
+  against R3 (T25); bounded planning/cache reuse on a larger snapshot; and
+  correctness prompt/report `retrieval` metadata integration with `diffOnly`
+  preserving R3 behavior.
+
+On the deterministic T05/T06/T23/T25 fixture, R4 retrieval selected 50 spans
+from 6 relevant files (1,499 estimated context tokens against a 20,000-token
+budget; 467 tokens of mandatory changed code), grouped the shared contract
+units into one group, reported 5 unresolved/heuristic items explicitly, and
+kept span precision at 1.0. The mandatory R3 correctness user prompt was 787
+estimated tokens with 0/4 expected evidence needles; adding the R4 context made
+the user prompt 6,351 estimated tokens (1,328 -> 6,892 estimated call-input
+tokens including the system prompt) and recovered 4/4 needles (paired recall
+0 -> 1.0). These are fixture pipeline measurements only, not model-quality
+claims; no live or paid inference was run.
+
+### R4 limitations
+
+- TypeScript/JavaScript is resolved with the bundled compiler API over the
+  immutable snapshot; dynamic imports/requires, unresolved symbols, parse errors,
+  unindexable files and budget-skipped files are reported rather than guessed.
+- Reference and import scanning outside compiler resolution uses labeled
+  heuristic fallbacks (symbol-name/word matching over the snapshot file graph)
+  and can miss dynamic or computed references.
+- Indexing, file-graph size, references, spans, unresolved entries and token
+  budget are bounded; changed-code spans have priority, so lower-priority
+  config/schema/test context can be dropped with an explicit budget record.
+- Non-TypeScript ecosystems use only the snapshot file graph and heuristic
+  labels; there is no semantic resolution for them yet.
+- Contract grouping is based on resolved definitions and symbols mentioned in
+  unit signatures/diffs, so text-only or unresolved relations may not group.
+- `diffOnly` keeps the prior R3 prompt and skips R4 context; retrieval metadata
+  records only what was selected/delivered, not semantic confirmation.
