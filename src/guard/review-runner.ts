@@ -41,9 +41,17 @@ import {
   buildCorrectnessUserPrompt,
   finalizeCorrectnessFindings,
   validateCorrectnessCandidates,
+  type CorrectnessContextPrompt,
   type IndexedCorrectnessCandidate,
   type RejectedCorrectnessCandidate,
 } from './review/correctness';
+import {
+  planReviewContext,
+  selectContextForUnits,
+  toRetrievalMetadata,
+  type ContextPlanResult,
+  type RetrievalPromptUsage,
+} from './review/context-plan';
 import {
   buildReviewReport,
   deriveCompleteness,
@@ -452,10 +460,17 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       : enrichWithCallContext(reviewUnits, root, contextOptions);
 
   if (correctnessMode) {
+    let contextPlan: ContextPlanResult | undefined;
+    if (!diffOnly) {
+      contextPlan = planReviewContext(snapshot!, unitsToSend, {
+        ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
+      });
+    }
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
       snapshot!,
       reviewCfg!.budgets.maxInputTokensPerCall,
+      contextPlan,
     );
     const delivered = new Set<string>();
     const batchOutcome = await runCorrectnessBatches({
@@ -512,6 +527,14 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       reviewedUnits,
       ...(modelError ? { modelError } : {}),
     });
+    const promptUsage: RetrievalPromptUsage | undefined = contextPlan
+      ? {
+          batches: correctnessBatches.length,
+          spansDelivered: correctnessBatches.reduce((sum, batch) => sum + batch.contextSpans, 0),
+          tokensDelivered: correctnessBatches.reduce((sum, batch) => sum + batch.contextTokens, 0),
+          maxTokensPerBatch: correctnessBatches.reduce((max, batch) => Math.max(max, batch.contextTokens), 0),
+        }
+      : undefined;
     const report = buildReviewReport({
       snapshot: snapshot!,
       coverage,
@@ -530,6 +553,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       durationMs: Date.now() - started,
       model,
       review: makeReviewMetadata(reviewCfg!, tracker, excludedFiles),
+      ...(contextPlan ? { retrieval: toRetrievalMetadata(contextPlan, promptUsage) } : {}),
     });
 
     return {
@@ -776,11 +800,57 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
   }
 }
 
+interface CorrectnessBatchPlan {
+  units: SymbolDiffUnit[];
+  context?: CorrectnessContextPrompt;
+  contextTokens: number;
+  contextSpans: number;
+}
+
+function selectBatchContext(
+  plan: ContextPlanResult,
+  units: SymbolDiffUnit[],
+  snapshot: ReviewSnapshot,
+  maxInputTokensPerCall: number,
+): { context?: CorrectnessContextPrompt; tokens: number; spans: number } {
+  const systemPrompt = buildCorrectnessSystemPrompt();
+  const basePrompt = buildCorrectnessUserPrompt(units, snapshot);
+  const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
+  if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
+  const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
+  if (selection.spans.length === 0 && selection.unresolved.length === 0) return { tokens: 0, spans: 0 };
+  const unresolved = selection.unresolved;
+  let spans = [...selection.spans];
+  const buildPrompt = (): string =>
+    buildCorrectnessUserPrompt(units, snapshot, {
+      spans,
+      ...(unresolved.length > 0 ? { unresolved } : {}),
+    });
+  let prompt = buildPrompt();
+  let estimate = estimateCallInputTokens(systemPrompt, prompt);
+  while (estimate > maxInputTokensPerCall && spans.length > 0) {
+    spans = spans.slice(0, -1);
+    prompt = buildPrompt();
+    estimate = estimateCallInputTokens(systemPrompt, prompt);
+  }
+  if (estimate > maxInputTokensPerCall) {
+    // Context/unresolved metadata alone does not fit; changed code stays mandatory.
+    return { tokens: 0, spans: 0 };
+  }
+  const tokens = spans.reduce((sum, span) => sum + span.estimatedTokens, 0);
+  const context: CorrectnessContextPrompt = {
+    spans,
+    ...(unresolved.length > 0 ? { unresolved } : {}),
+  };
+  return { context, tokens, spans: spans.length };
+}
+
 function batchCorrectnessUnitsByBudget(
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
-): SymbolDiffUnit[][] {
+  contextPlan?: ContextPlanResult,
+): CorrectnessBatchPlan[] {
   const systemPrompt = buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
@@ -804,14 +874,25 @@ function batchCorrectnessUnitsByBudget(
     }
   }
   if (current.length > 0) batches.push(current);
-  return batches;
+  return batches.map((batchUnits) => {
+    if (!contextPlan) {
+      return { units: batchUnits, contextTokens: 0, contextSpans: 0 };
+    }
+    const selected = selectBatchContext(contextPlan, batchUnits, snapshot, maxInputTokensPerCall);
+    return {
+      units: batchUnits,
+      ...(selected.context ? { context: selected.context } : {}),
+      contextTokens: selected.tokens,
+      contextSpans: selected.spans,
+    };
+  });
 }
 
 interface CorrectnessBatchContext {
   options: RunOptions;
   cfg: ResolvedReviewConfig;
   tracker: ReviewBudgetTracker;
-  batches: SymbolDiffUnit[][];
+  batches: CorrectnessBatchPlan[];
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
 }
@@ -861,7 +942,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
       const chunk = batches.slice(i, i + concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
-          const result = await runCorrectnessReviewWithDetails(cfg.config, batch, snapshot, {
+          const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
             restricted: true,
             validateCapability: true,
             requireReadOnlyFreshSession: true,
@@ -870,6 +951,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             timeoutMs: cfg.budgets.timeoutMs,
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
+            ...(batch.context ? { correctnessContext: batch.context } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
             onUsage: (usage) => tracker.recordUsage(usage),
@@ -882,7 +964,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
       for (const outcome of settled) {
         if (outcome.status === 'fulfilled') {
           const { batch, result } = outcome.value;
-          for (const unit of batch) {
+          for (const unit of batch.units) {
             if (unit.coverageId) delivered.add(unit.coverageId);
           }
           const maxIndex = Math.max(

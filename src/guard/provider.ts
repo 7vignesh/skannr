@@ -12,7 +12,11 @@ import {
   buildCorrectnessUserPrompt,
   parseCorrectnessCandidates,
 } from './review/correctness';
-import type { IndexedCorrectnessCandidate, RejectedCorrectnessCandidate } from './review/correctness';
+import type {
+  CorrectnessContextPrompt,
+  IndexedCorrectnessCandidate,
+  RejectedCorrectnessCandidate,
+} from './review/correctness';
 import type { ReviewSnapshot } from './review/snapshot';
 import {
   getProviderAdapter,
@@ -64,6 +68,8 @@ export interface LlmReviewOptions {
    * oversized hunks themselves and pass this so nothing is silently truncated.
    */
   fullDiff?: boolean;
+  /** R4.b retrieved snapshot context selected for this correctness batch. */
+  correctnessContext?: CorrectnessContextPrompt;
 }
 
 export interface LlmReviewCallRecord {
@@ -381,7 +387,7 @@ export async function runCorrectnessReviewWithDetails(
   const systemPrompt = options.sanitizePrompt
     ? options.sanitizePrompt(rawSystemPrompt, 'system')
     : rawSystemPrompt;
-  const userPromptBase = buildCorrectnessUserPrompt(units, snapshot);
+  const userPromptBase = buildCorrectnessUserPrompt(units, snapshot, options.correctnessContext);
 
   let lastError: string | null = null;
   const calls: LlmReviewCallRecord[] = [];

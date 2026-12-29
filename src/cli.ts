@@ -908,7 +908,12 @@ const guardCommand = program
         ? formatGuardJson(result)
         : formatGuardText(result);
 
-      process.stdout.write(output + (output.endsWith('\n') ? '' : '\n'));
+      const payload = output + (output.endsWith('\n') ? '' : '\n');
+      // Wait for stdout to flush before exiting; a large JSON report can exceed
+      // the pipe buffer and be truncated by an immediate process.exit().
+      await new Promise<void>((resolve) => {
+        process.stdout.write(payload, () => resolve());
+      });
       cleanup();
       process.exit(exitCode);
     } catch (error) {
