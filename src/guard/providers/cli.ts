@@ -207,12 +207,18 @@ function nonNegativeNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 function totalInputTokensFromUsage(u: Record<string, unknown>): number | undefined {
   const base = nonNegativeNumber(u.input_tokens ?? u.inputTokens ?? u.prompt_tokens);
   const cacheRead = nonNegativeNumber(u.cache_read_input_tokens ?? u.cacheReadInputTokens);
   const cacheCreate = nonNegativeNumber(u.cache_creation_input_tokens ?? u.cacheCreationInputTokens);
   if (base === undefined && cacheRead === undefined && cacheCreate === undefined) return undefined;
-  return (base ?? 0) + (cacheRead ?? 0) + (cacheCreate ?? 0);
+  const total = (base ?? 0) + (cacheRead ?? 0) + (cacheCreate ?? 0);
+  // Treat all-zero placeholder counts as omitted so fallback sources or chars/4 estimates apply.
+  return total > 0 ? total : undefined;
 }
 
 /** Parse Qoder CLI headless --output-format json (and stream-json) output, token usage and credits. */
@@ -310,7 +316,7 @@ export function parseQoderCliOutput(stdout: string): ParsedQoderOutput {
       if (event.usage && typeof event.usage === 'object') {
         const u = event.usage as Record<string, unknown>;
         const input = totalInputTokensFromUsage(u);
-        const output = nonNegativeNumber(u.output_tokens ?? u.outputTokens ?? u.completion_tokens);
+        const output = positiveNumber(u.output_tokens ?? u.outputTokens ?? u.completion_tokens);
         if (input !== undefined) resultInputTokens = input;
         if (output !== undefined) resultOutputTokens = output;
       }
@@ -333,7 +339,7 @@ export function parseQoderCliOutput(stdout: string): ParsedQoderOutput {
           if (!entry || typeof entry !== 'object') continue;
           const m = entry as Record<string, unknown>;
           const inp = totalInputTokensFromUsage(m);
-          const out = nonNegativeNumber(m.outputTokens ?? m.output_tokens);
+          const out = positiveNumber(m.outputTokens ?? m.output_tokens);
           const cr = nonNegativeNumber(m.credits);
           if (inp !== undefined) {
             modelInput += inp;
@@ -369,7 +375,7 @@ export function parseQoderCliOutput(stdout: string): ParsedQoderOutput {
       const u = (msg?.usage ?? event.usage) as Record<string, unknown> | undefined;
       if (u && typeof u === 'object') {
         const input = totalInputTokensFromUsage(u);
-        const output = nonNegativeNumber(u.output_tokens ?? u.outputTokens ?? u.completion_tokens);
+        const output = positiveNumber(u.output_tokens ?? u.outputTokens ?? u.completion_tokens);
         const cr = nonNegativeNumber(u.credits);
         if (input !== undefined) {
           assistantInputTokens += input;

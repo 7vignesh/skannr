@@ -648,4 +648,39 @@ describe('subscription benchmark execution with fake CLI processes', () => {
     expect(result.records[0].status).toBe('failed');
     expect(result.records[0].failure?.reason).toMatch(/quota or credits exhausted.*118/i);
   });
+
+  it('records estimated tokens while preserving providerCredits when Qoder CLI emits 0/0 placeholder token counts', async () => {
+    const root = track(copyCorpus(true));
+    const zeroTokenJson = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      total_credits: 20.5,
+      modelUsage: {
+        smodel: { inputTokens: 0, outputTokens: 0, credits: 20.5 },
+      },
+    });
+    const runner = makeCliRunner('1.2.8', () => ok(zeroTokenJson));
+    const result = await runSubscriptionBenchmark({
+      root,
+      provider: 'qoder-cli',
+      model: 'Sonus',
+      mode: 'rules',
+      runner,
+      caseIds: ['clean-accuracy-harness'],
+    });
+
+    const record = loadRawRecord(result.recordsWritten[0]);
+    expect(record.status).toBe('completed');
+    expect(record.usage.inputTokens.status).toBe('estimated');
+    expect(record.usage.inputTokens.value).toBeGreaterThan(0);
+    expect(record.usage.outputTokens.status).toBe('estimated');
+    expect(record.usage.outputTokens.value).toBeGreaterThan(0);
+    expect(record.usage.totalTokens.status).toBe('estimated');
+    expect(record.usage.totalTokens.value).toBeGreaterThan(0);
+    expect(record.usage.costUsd.status).toBe('unavailable');
+    expect((record.rawOutput as GuardResult).review?.usage.providerCredits).toBe(41);
+  });
 });
