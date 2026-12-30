@@ -42,6 +42,19 @@ export const DEEP_REVIEW_BUDGETS: ReviewBudgets = {
 export type ReviewProfileName = 'standard';
 export type PrivacyMode = 'standard' | 'offline';
 
+export interface CorrectnessBatchingConfig {
+  maxUnitsPerBatch: number;
+  targetInputTokensPerBatch: number;
+  perBatchTimeoutMs: number;
+}
+
+/** Tunable correctness batching defaults; protocol budgets remain authoritative caps. */
+export const DEFAULT_CORRECTNESS_BATCHING: CorrectnessBatchingConfig = {
+  maxUnitsPerBatch: 8,
+  targetInputTokensPerBatch: 12000,
+  perBatchTimeoutMs: 60000,
+};
+
 export interface ReviewOverrides {
   profile?: string;
   privacy?: string;
@@ -55,6 +68,9 @@ export interface ReviewOverrides {
   maxRequests?: number;
   timeoutMs?: number;
   maxParallel?: number;
+  correctnessMaxUnitsPerBatch?: number;
+  correctnessTargetInputTokensPerBatch?: number;
+  correctnessPerBatchTimeoutMs?: number;
   exclude?: string[];
   /** Explicit local intent/acceptance file (relative to root). */
   intentFile?: string;
@@ -73,6 +89,7 @@ export interface ResolvedReviewConfig {
   remoteSourceTransfer: boolean;
   privacyDisclosure: string;
   budgets: ReviewBudgets;
+  correctnessBatching: CorrectnessBatchingConfig;
   exclude: string[];
   intentFile?: string;
   intentText?: string;
@@ -87,6 +104,9 @@ export interface ReviewConfigFile {
   apiKey?: string;
   baseUrl?: string;
   budgets?: Partial<ReviewBudgets>;
+  correctnessMaxUnitsPerBatch?: number;
+  correctnessTargetInputTokensPerBatch?: number;
+  correctnessPerBatchTimeoutMs?: number;
   exclude?: string[];
   intentFile?: string;
   intentText?: string;
@@ -117,6 +137,9 @@ const RawReviewConfigSchema = z.object({
   apiKey: z.string().optional(),
   baseUrl: z.string().min(1).optional(),
   budgets: BudgetSchema.optional(),
+  correctnessMaxUnitsPerBatch: positiveInt.optional(),
+  correctnessTargetInputTokensPerBatch: positiveInt.optional(),
+  correctnessPerBatchTimeoutMs: positiveInt.optional(),
   exclude: z.array(z.string().min(1)).optional(),
   intentFile: z.string().min(1).optional(),
   intentText: z.string().min(1).optional(),
@@ -315,6 +338,9 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_GUARD_MAX_REQUESTS',
   'SKANNR_GUARD_TIMEOUT_MS',
   'SKANNR_GUARD_MAX_PARALLEL',
+  'SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH',
+  'SKANNR_REVIEW_CORRECTNESS_TARGET_INPUT_TOKENS_PER_BATCH',
+  'SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS',
   'SKANNR_GUARD_EXCLUDE',
 ];
 
@@ -335,7 +361,10 @@ export function isReviewModeRequested(
     overrides.maxTotalOutputTokens !== undefined ||
     overrides.maxRequests !== undefined ||
     overrides.timeoutMs !== undefined ||
-    overrides.maxParallel !== undefined
+    overrides.maxParallel !== undefined ||
+    overrides.correctnessMaxUnitsPerBatch !== undefined ||
+    overrides.correctnessTargetInputTokensPerBatch !== undefined ||
+    overrides.correctnessPerBatchTimeoutMs !== undefined
   ) {
     return true;
   }
@@ -655,6 +684,43 @@ export function resolveReviewConfig(
     fileCfg?.secondModel,
   ]);
 
+  const resolvePositiveSetting = (
+    name: string,
+    flagValue: number | undefined,
+    envKey: string,
+    fileValue: number | undefined,
+    defaultValue: number,
+  ): number => {
+    const flag = validateBudgetOverride(name, flagValue);
+    if (flag !== undefined) return flag;
+    const fromEnv = parsePositiveIntEnv(env, [envKey], name);
+    if (fromEnv !== undefined) return fromEnv;
+    return fileValue ?? defaultValue;
+  };
+  const correctnessBatching: CorrectnessBatchingConfig = {
+    maxUnitsPerBatch: resolvePositiveSetting(
+      'correctnessMaxUnitsPerBatch',
+      overrides.correctnessMaxUnitsPerBatch,
+      'SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH',
+      fileCfg?.correctnessMaxUnitsPerBatch,
+      DEFAULT_CORRECTNESS_BATCHING.maxUnitsPerBatch,
+    ),
+    targetInputTokensPerBatch: resolvePositiveSetting(
+      'correctnessTargetInputTokensPerBatch',
+      overrides.correctnessTargetInputTokensPerBatch,
+      'SKANNR_REVIEW_CORRECTNESS_TARGET_INPUT_TOKENS_PER_BATCH',
+      fileCfg?.correctnessTargetInputTokensPerBatch,
+      DEFAULT_CORRECTNESS_BATCHING.targetInputTokensPerBatch,
+    ),
+    perBatchTimeoutMs: resolvePositiveSetting(
+      'correctnessPerBatchTimeoutMs',
+      overrides.correctnessPerBatchTimeoutMs,
+      'SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS',
+      fileCfg?.correctnessPerBatchTimeoutMs,
+      DEFAULT_CORRECTNESS_BATCHING.perBatchTimeoutMs,
+    ),
+  };
+
   const transport = classifyProviderTransport(provider, baseUrl);
   const remoteSourceTransfer = transport !== 'local';
   if (privacy === 'offline' && remoteSourceTransfer) {
@@ -682,6 +748,7 @@ export function resolveReviewConfig(
     remoteSourceTransfer,
     privacyDisclosure: buildDisclosure(provider, transport, privacy, baseUrl),
     budgets,
+    correctnessBatching,
     exclude,
     ...(intentFile ? { intentFile } : {}),
     ...(intentText ? { intentText } : {}),

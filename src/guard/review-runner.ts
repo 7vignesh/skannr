@@ -910,7 +910,12 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             reviewCfg!.budgets.maxInputTokensPerCall,
             contextPlan,
             intent,
-            { systemPrompt, extraSpans: brokerSpans },
+            {
+              systemPrompt,
+              extraSpans: brokerSpans,
+              maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
+              targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+            },
           );
         } catch (err) {
           const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
@@ -1285,12 +1290,17 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
       ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
     });
+    const correctnessBatchOptions = {
+      maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
+      targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+    };
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
       snapshot!,
       reviewCfg!.budgets.maxInputTokensPerCall,
       contextPlan,
       intent,
+      correctnessBatchOptions,
     );
     const delivered = new Set<string>();
     const batchOutcome = await runCorrectnessBatches({
@@ -1300,6 +1310,14 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      rebatch: (units) => batchCorrectnessUnitsByBudget(
+        units,
+        snapshot!,
+        reviewCfg!.budgets.maxInputTokensPerCall,
+        contextPlan,
+        intent,
+        correctnessBatchOptions,
+      ),
       ...(intent ? { intent } : {}),
     });
     const modelError = batchOutcome.error;
@@ -1706,6 +1724,8 @@ interface CorrectnessBatchPlan {
 interface CorrectnessBatchOptions {
   systemPrompt?: string;
   extraSpans?: ContextSpan[];
+  maxUnitsPerBatch?: number;
+  targetInputTokensPerBatch?: number;
 }
 
 function selectBatchContext(
@@ -1793,8 +1813,10 @@ function batchCorrectnessUnitsByBudget(
   const systemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
-  const fits = (list: SymbolDiffUnit[]): boolean =>
-    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= maxInputTokensPerCall;
+  const maxUnitsPerBatch = options.maxUnitsPerBatch ?? 8;
+  const targetInputTokens = Math.min(maxInputTokensPerCall, options.targetInputTokensPerBatch ?? maxInputTokensPerCall);
+  const fits = (list: SymbolDiffUnit[], limit = maxInputTokensPerCall): boolean =>
+    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= limit;
 
   for (const unit of units) {
     if (!fits([unit])) {
@@ -1805,7 +1827,7 @@ function batchCorrectnessUnitsByBudget(
         `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
       );
     }
-    if (current.length > 0 && !fits([...current, unit])) {
+    if (current.length > 0 && (current.length >= maxUnitsPerBatch || !fits([...current, unit], targetInputTokens))) {
       batches.push(current);
       current = [unit];
     } else {
@@ -1835,6 +1857,7 @@ interface CorrectnessBatchContext {
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
   intent?: IntentExtraction;
+  rebatch?: (units: SymbolDiffUnit[]) => CorrectnessBatchPlan[];
 }
 
 interface CorrectnessBatchOutcome {
@@ -1872,23 +1895,32 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   const rejected: RejectedCorrectnessCandidate[] = [];
   let indexOffset = 0;
   let error: string | undefined;
+  const started = Date.now();
+  const deadline = started + cfg.budgets.timeoutMs;
 
   try {
-    const concurrency = cfg.budgets.maxParallel;
-    for (let i = 0; i < batches.length; i += concurrency) {
+    const concurrency = Math.max(1, cfg.budgets.maxParallel);
+    const pending = [...batches];
+    while (pending.length > 0) {
       if (external?.aborted) {
         throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
-      const chunk = batches.slice(i, i + concurrency);
+      if (timedOut || Date.now() >= deadline) {
+        error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        break;
+      }
+      const chunk = pending.splice(0, concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
+          const remaining = Math.max(1, deadline - Date.now());
+          const timeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
             restricted: true,
             validateCapability: true,
             requireReadOnlyFreshSession: true,
             root: options.root,
             signal: controller.signal,
-            timeoutMs: cfg.budgets.timeoutMs,
+            timeoutMs,
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
             ...(batch.context ? { correctnessContext: batch.context } : {}),
@@ -1903,9 +1935,11 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
       );
 
       let chunkFailed = false;
-      for (const outcome of settled) {
+      for (let index = 0; index < settled.length; index += 1) {
+        const outcome = settled[index];
+        const batch = chunk[index];
         if (outcome.status === 'fulfilled') {
-          const { batch, result } = outcome.value;
+          const { result } = outcome.value;
           for (const unit of batch.units) {
             if (unit.coverageId) delivered.add(unit.coverageId);
           }
@@ -1921,6 +1955,26 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
         } else {
           if (external?.aborted && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled') {
             throw outcome.reason;
+          }
+          const retryableTimeout = outcome.reason instanceof ProviderError
+            && outcome.reason.code === 'timeout'
+            && !timedOut
+            && !external?.aborted
+            && Date.now() < deadline
+            && batch.units.length > 1;
+          if (retryableTimeout) {
+            const half = Math.ceil(batch.units.length / 2);
+            const splitUnits: SymbolDiffUnit[][] = [
+              batch.units.slice(0, half),
+              batch.units.slice(half),
+            ];
+            const replacements = splitUnits.flatMap((units) =>
+              ctx.rebatch
+                ? ctx.rebatch(units)
+                : [{ units, contextTokens: 0, contextSpans: 0 }],
+            );
+            pending.push(...replacements);
+            continue;
           }
           if (!error) {
             const reason = outcome.reason instanceof Error
