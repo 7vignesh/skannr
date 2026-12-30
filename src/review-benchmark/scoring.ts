@@ -444,6 +444,7 @@ export function validateReviewRecords(
         baseline,
         protocol: resolvedProtocol,
         root,
+        checkSnapshot: false,
       }));
     }
 

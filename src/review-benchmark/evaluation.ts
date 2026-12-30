@@ -23,6 +23,7 @@ import {
   protocolMode,
   type LoadedEvaluationProtocol,
 } from './protocol';
+import { validatePendingAdjudicationQueue } from './adjudication';
 import {
   loadRawRecord,
   type NormalizedFinding,
@@ -154,6 +155,7 @@ export class ExperimentBudgetLedger {
       inputTokens: valueOf(usage.inputTokens, reservation.inputTokens),
       outputTokens: valueOf(usage.outputTokens, reservation.outputTokens),
     };
+    this.used = addReservation(this.used, actual);
     for (const field of ['requests', 'inputTokens', 'outputTokens'] as const) {
       if (actual[field] > reservation[field]) {
         throw new ExperimentBudgetError(
@@ -162,7 +164,6 @@ export class ExperimentBudgetLedger {
         );
       }
     }
-    this.used = addReservation(this.used, actual);
     if (this.used.cases > this.limits.maxCases) {
       throw new ExperimentBudgetError('cases', `Experiment budget exceeded: maxCases ${this.limits.maxCases}.`);
     }
@@ -274,19 +275,27 @@ export function usageRecordFromGuardResult(result: GuardResult): UsageRecord {
     inputTokens = unavailable('provider did not report complete input usage');
   }
   let outputTokens: UsageValue;
-  if (summary.providerUsageComplete && summary.providerOutputTokens !== undefined) {
+  const hasProviderOutput = summary.providerOutputTokens !== undefined;
+  const hasEstimatedOutput = summary.estimatedOutputTokens !== undefined;
+  if (summary.providerUsageComplete && hasProviderOutput && !hasEstimatedOutput) {
     outputTokens = {
       status: 'reported',
       value: summary.providerOutputTokens,
       unit: 'tokens',
       source: 'provider usage metadata',
     };
-  } else if (summary.estimatedOutputTokens !== undefined) {
+  } else if (hasProviderOutput || hasEstimatedOutput) {
+    const providerPart = summary.providerOutputTokens ?? 0;
+    const estimatedPart = summary.estimatedOutputTokens ?? 0;
     outputTokens = {
       status: 'estimated',
-      value: summary.estimatedOutputTokens,
+      value: providerPart + estimatedPart,
       unit: 'tokens',
-      method: 'chars/4 response-text estimate from the run harness',
+      method: hasProviderOutput && hasEstimatedOutput
+        ? 'sum of provider-reported output for calls with usage and chars/4 response-text estimate for calls without it'
+        : hasProviderOutput
+          ? 'sum of provider-reported output; some calls did not report usage or measurable response text'
+          : 'chars/4 response-text estimate from the run harness',
     };
   } else if (summary.requests === 0) {
     outputTokens = {
@@ -510,6 +519,8 @@ export interface EvaluationRecordProblemContext {
   baseline: Baseline;
   protocol: LoadedEvaluationProtocol;
   root?: string;
+  /** Callers that already compare every snapshot field can skip the coarse check. */
+  checkSnapshot?: boolean;
 }
 
 /** Validate mode/protocol consistency and reviewer-input identity for replay. */
@@ -550,12 +561,12 @@ export function validateEvaluationRecord(
   } else if (record.reviewer.kind === 'legacy-guard-scanners-only') {
     problems.push(`${record.caseId}: semantic evaluation cannot use the scanners-only reviewer`);
   }
-  const snapshot = record.snapshot;
-  const expected = expectedSnapshotDescriptor(context.loaded, context.baseline, root);
-  if (snapshot.fixtureId !== expected.fixtureId ||
-      snapshot.fixtureSha256 !== expected.fixtureSha256 ||
-      snapshot.candidatePatchSha256 !== expected.candidatePatchSha256) {
-    problems.push(`${record.caseId}: snapshot does not match the replay fixture`);
+  if (context.checkSnapshot !== false) {
+    const snapshot = record.snapshot;
+    const expected = expectedSnapshotDescriptor(context.loaded, context.baseline, root);
+    if (!isDeepStrictEqual(snapshot, expected)) {
+      problems.push(`${record.caseId}: snapshot does not match the replay fixture`);
+    }
   }
   const input = buildReviewerInput(context.loaded, root);
   if (input.reviewerId !== context.loaded.manifest.reviewerId) {
@@ -607,6 +618,12 @@ export function verifyDeterministicReplay(
   }
   if (!protocol) return { root: resolvedRoot, protocol, records, problems };
 
+  try {
+    problems.push(...validatePendingAdjudicationQueue(resolvedRoot, { protocol }));
+  } catch (err) {
+    problems.push(err instanceof Error ? err.message : String(err));
+  }
+
   const caseById = new Map(validation.cases.map((loaded) => [loaded.manifest.id, loaded]));
   const recordsRoot = path.join(resolvedRoot, 'records');
   if (!fs.existsSync(recordsRoot)) {
@@ -624,6 +641,8 @@ export function verifyDeterministicReplay(
       .readdirSync(dirPath)
       .filter((name) => name.endsWith('.json'))
       .sort();
+    const seenCases = new Set<string>();
+    let directoryReviewer: RawReviewRecord['reviewer'] | undefined;
     for (const name of files) {
       const file = path.join(dirPath, name);
       let record: RawReviewRecord;
@@ -634,8 +653,20 @@ export function verifyDeterministicReplay(
         continue;
       }
       records.push(record);
+      if (`${record.caseId}.json` !== name) {
+        problems.push(`${record.caseId}: record file ${dir}/${name} must be named ${record.caseId}.json`);
+      }
+      if (seenCases.has(record.caseId)) {
+        problems.push(`${record.caseId}: duplicate raw record in ${dir}`);
+      }
+      seenCases.add(record.caseId);
       if (record.reviewer.id !== dir) {
         problems.push(`${record.caseId}: record directory ${dir} does not match reviewer id ${record.reviewer.id}`);
+      }
+      if (!directoryReviewer) {
+        directoryReviewer = record.reviewer;
+      } else if (!isDeepStrictEqual(record.reviewer, directoryReviewer)) {
+        problems.push(`${record.caseId}: reviewer descriptor differs from other records in ${dir}`);
       }
       const loaded = caseById.get(record.caseId);
       if (!loaded) {
@@ -650,6 +681,11 @@ export function verifyDeterministicReplay(
       }));
       if (record.evaluation.execution !== 'deterministic-replay' || record.evaluation.liveInference) {
         problems.push(`${record.caseId}: record is not a deterministic-replay record`);
+      }
+    }
+    for (const caseId of caseById.keys()) {
+      if (!seenCases.has(caseId)) {
+        problems.push(`${dir}: no raw record for case ${caseId}`);
       }
     }
   }

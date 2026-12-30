@@ -110,14 +110,31 @@ export class ReviewBudgetTracker {
     return { maxOutputTokens };
   }
 
+  /** Release the reservation belonging to one failed/completed provider call. */
+  private releaseReservation(reservedOutputTokens?: number): number {
+    if (reservedOutputTokens === undefined) {
+      return this.pendingOutputReservations.shift() ?? 0;
+    }
+    const index = this.pendingOutputReservations.indexOf(reservedOutputTokens);
+    if (index === -1) {
+      return 0;
+    }
+    this.pendingOutputReservations.splice(index, 1);
+    return reservedOutputTokens;
+  }
+
   /** Release a reservation when the provider call fails without returning usage. */
-  releaseCall(): void {
-    const reserved = this.pendingOutputReservations.shift() ?? 0;
+  releaseCall(reservedOutputTokens?: number): void {
+    const reserved = this.releaseReservation(reservedOutputTokens);
     this.reservedOutputTokens = Math.max(0, this.reservedOutputTokens - reserved);
   }
 
-  recordUsage(usage: ProviderUsage, outputText?: string): void {
-    const reserved = this.pendingOutputReservations.shift() ?? 0;
+  recordUsage(
+    usage: ProviderUsage,
+    outputText?: string,
+    reservedOutputTokens?: number,
+  ): void {
+    const reserved = this.releaseReservation(reservedOutputTokens);
     this.reservedOutputTokens = Math.max(0, this.reservedOutputTokens - reserved);
     let countedOutput: number | undefined;
     if (usage.available) {

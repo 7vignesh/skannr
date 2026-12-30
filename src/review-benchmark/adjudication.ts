@@ -8,14 +8,16 @@
  */
 
 import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
 import { DEFAULT_REVIEW_ROOT, validateCorpus, type LoadedCase } from './corpus';
 import { loadEvaluationProtocol, type LoadedEvaluationProtocol } from './protocol';
 import {
   loadPendingAdjudicationQueue,
   PendingAdjudicationQueueSchema,
-  type PendingAdjudicationQueue,
   type PendingAdjudicationItem,
+  type PendingAdjudicationQueue,
 } from './records';
+import type { OracleDefect } from './schema';
 
 export function pendingAdjudicationPath(root: string = DEFAULT_REVIEW_ROOT): string {
   return path.join(root, 'adjudication', 'pending.json');
@@ -50,6 +52,21 @@ export function buildPendingAdjudicationQueue(
   return parsed.data;
 }
 
+function pendingDefect(defect: OracleDefect): PendingAdjudicationItem['defects'][number] {
+  return {
+    id: defect.id,
+    title: defect.title,
+    severity: defect.severity,
+    causalFlaw: defect.causalFlaw,
+    consequence: defect.consequence,
+    locations: defect.locations.map((loc) => ({
+      file: loc.file,
+      lineStart: loc.lineStart,
+      lineEnd: loc.lineEnd,
+    })),
+  };
+}
+
 function toPendingItem(loaded: LoadedCase): PendingAdjudicationItem {
   const { manifest, oracle } = loaded;
   return {
@@ -61,18 +78,7 @@ function toPendingItem(loaded: LoadedCase): PendingAdjudicationItem {
     changedPaths: [...manifest.changedPaths],
     requirements: [...manifest.requirements],
     defects: oracle.defects
-      .map((defect) => ({
-        id: defect.id,
-        title: defect.title,
-        severity: defect.severity,
-        causalFlaw: defect.causalFlaw,
-        consequence: defect.consequence,
-        locations: defect.locations.map((loc) => ({
-          file: loc.file,
-          lineStart: loc.lineStart,
-          lineEnd: loc.lineEnd,
-        })),
-      }))
+      .map(pendingDefect)
       .sort((a, b) => a.id.localeCompare(b.id)),
     cleanRationale: oracle.clean?.rationale ?? null,
     curation: {
@@ -148,6 +154,18 @@ export function validatePendingAdjudicationQueue(
     if (item.reviewerId !== loaded.manifest.reviewerId) {
       problems.push(`${item.caseId}: adjudication queue reviewerId does not match the manifest opaque id`);
     }
+    if (item.split !== loaded.manifest.split) {
+      problems.push(`${item.caseId}: adjudication queue split does not match the manifest`);
+    }
+    if (item.title !== loaded.manifest.title) {
+      problems.push(`${item.caseId}: adjudication queue title does not match the manifest`);
+    }
+    if (!isDeepStrictEqual(item.changedPaths, loaded.manifest.changedPaths)) {
+      problems.push(`${item.caseId}: adjudication queue changedPaths do not match the manifest`);
+    }
+    if (!isDeepStrictEqual(item.requirements, loaded.manifest.requirements)) {
+      problems.push(`${item.caseId}: adjudication queue requirements do not match the manifest`);
+    }
     if (item.verdict !== loaded.oracle.verdict) {
       problems.push(`${item.caseId}: adjudication queue verdict does not match the provisional oracle`);
     }
@@ -155,10 +173,23 @@ export function validatePendingAdjudicationQueue(
     const actualDefectIds = item.defects.map((defect) => defect.id).sort();
     if (JSON.stringify(expectedDefectIds) !== JSON.stringify(actualDefectIds)) {
       problems.push(`${item.caseId}: adjudication queue defects do not match the provisional oracle`);
+    } else {
+      const expectedDefects = loaded.oracle.defects
+        .map(pendingDefect)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const actualDefects = [...item.defects].sort((a, b) => a.id.localeCompare(b.id));
+      if (!isDeepStrictEqual(actualDefects, expectedDefects)) {
+        problems.push(`${item.caseId}: adjudication queue defect details do not match the provisional oracle`);
+      }
     }
     const expectedRationale = loaded.oracle.clean?.rationale ?? null;
     if (item.cleanRationale !== expectedRationale) {
       problems.push(`${item.caseId}: adjudication queue clean rationale does not match the provisional oracle`);
+    }
+    if (item.curation.adjudicatedBy !== loaded.oracle.curation.adjudicatedBy ||
+        item.curation.adjudicatedAt !== loaded.oracle.curation.adjudicatedAt ||
+        item.curation.method !== loaded.oracle.curation.method) {
+      problems.push(`${item.caseId}: adjudication queue curation metadata does not match the provisional oracle`);
     }
   }
   for (const caseId of byCase.keys()) {

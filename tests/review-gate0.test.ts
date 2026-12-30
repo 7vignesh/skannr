@@ -240,6 +240,78 @@ describe('frozen evaluation protocol', () => {
       }, null, 2));
       const tampered = verifyDeterministicReplay(tmp);
       expect(tampered.problems.join('\n')).toMatch(/snapshot does not match the replay fixture/);
+
+      fs.writeFileSync(recordFile, JSON.stringify({
+        ...record,
+        snapshot: { ...record.snapshot, baseTreeSha256: '0'.repeat(64) },
+      }, null, 2));
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/snapshot does not match the replay fixture/);
+
+      fs.writeFileSync(recordFile, JSON.stringify({
+        ...record,
+        snapshot: { ...record.snapshot, requirements: ['tampered requirement'] },
+      }, null, 2));
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/snapshot does not match the replay fixture/);
+
+      fs.writeFileSync(recordFile, JSON.stringify({
+        ...record,
+        caseId: 'cache-stdout',
+      }, null, 2));
+      const misnamed = verifyDeterministicReplay(tmp).problems.join('\n');
+      expect(misnamed).toMatch(/must be named cache-stdout.json/);
+      expect(misnamed).toMatch(/duplicate raw record/);
+
+      fs.unlinkSync(recordFile);
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/no raw record for case agent-cli-forwarding/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('replay validates the pending adjudication queue and rejects label drift or human confirmation', () => {
+    const tmp = copyCorpus();
+    try {
+      const pendingFile = path.join(tmp, 'adjudication', 'pending.json');
+      const queue = loadPendingAdjudicationQueueForRoot(tmp);
+      const refunded = {
+        ...queue,
+        items: queue.items.map((item, index) => index === 0
+          ? { ...item, humanConfirmed: true }
+          : item),
+      };
+      fs.writeFileSync(pendingFile, JSON.stringify(refunded, null, 2));
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/humanConfirmed|pending|invalid/i);
+
+      fs.writeFileSync(pendingFile, JSON.stringify(queue, null, 2));
+      const driftedDefects = {
+        ...queue,
+        items: queue.items.map((item) => {
+          if (item.defects.length === 0) return item;
+          return {
+            ...item,
+            defects: item.defects.map((defect, index) => index === 0
+              ? { ...defect, severity: defect.severity === 'low' ? 'high' : 'low' }
+              : defect),
+          };
+        }),
+      };
+      fs.writeFileSync(pendingFile, JSON.stringify(driftedDefects, null, 2));
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/defect details do not match the provisional oracle/);
+
+      const driftedSplit = {
+        ...queue,
+        items: queue.items.map((item, index) => index === 0
+          ? { ...item, split: item.split === 'holdout' ? 'development' : 'holdout' }
+          : item),
+      };
+      fs.writeFileSync(pendingFile, JSON.stringify(driftedSplit, null, 2));
+      expect(verifyDeterministicReplay(tmp).problems.join('\n'))
+        .toMatch(/split does not match the manifest/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -404,6 +476,29 @@ describe('mode-aware evaluation and deterministic replay', () => {
     expect(estimated.inputTokens).toMatchObject({ status: 'estimated', value: 10 });
     expect(estimated.outputTokens).toMatchObject({ status: 'estimated', value: 5 });
     expect(estimated.totalTokens).toMatchObject({ status: 'estimated', value: 15 });
+
+    const mixed = usageRecordFromGuardResult({
+      response: { violations: [], status: 'pass', summary: 'ok' },
+      rulesUsed: [],
+      symbolsReviewed: 0,
+      durationMs: 1,
+      reviewMode: 'llm',
+      review: {
+        usage: {
+          requests: 2,
+          estimatedInputTokens: 100,
+          providerUsageAvailable: true,
+          providerUsageComplete: false,
+          providerInputTokens: 80,
+          providerOutputTokens: 7,
+          estimatedOutputTokens: 5,
+          source: 'mixed',
+          note: 'mixed',
+        },
+      },
+    } as unknown as GuardResult);
+    expect(mixed.outputTokens).toMatchObject({ status: 'estimated', value: 12, unit: 'tokens' });
+    expect(mixed.totalTokens).toMatchObject({ status: 'estimated', value: 112 });
   });
 });
 
@@ -523,6 +618,34 @@ describe('experiment budget ledger', () => {
       outputTokens: 40960,
     });
   });
+
+  it('records actual usage before throwing when a case exceeds its reserved cap', () => {
+    const ledger = new ExperimentBudgetLedger({
+      maxCases: 5,
+      maxRequests: 50,
+      maxInputTokens: 10000,
+      maxOutputTokens: 10000,
+    });
+    const reservation = ledger.reserveCase({
+      maxRequests: 10,
+      maxTotalInputTokens: 100,
+      maxTotalOutputTokens: 100,
+    });
+    expect(() => ledger.settle(reservation, {
+      inputTokens: { status: 'reported', value: 150, unit: 'tokens', source: 'provider' },
+      outputTokens: { status: 'reported', value: 5, unit: 'tokens', source: 'provider' },
+      totalTokens: { status: 'reported', value: 155, unit: 'tokens', source: 'provider' },
+      requests: { status: 'reported', value: 1, unit: 'requests', source: 'harness' },
+      costUsd: { status: 'unavailable', reason: 'no price' },
+    })).toThrow(/case inputTokens/);
+    expect(ledger.snapshot().used).toEqual({
+      cases: 1,
+      requests: 1,
+      inputTokens: 150,
+      outputTokens: 5,
+    });
+    expect(ledger.snapshot().reserved).toEqual({ cases: 0, requests: 0, inputTokens: 0, outputTokens: 0 });
+  });
 });
 
 describe('enforceable output budgets', () => {
@@ -583,6 +706,16 @@ describe('enforceable output budgets', () => {
     expect(exhausted.beforeCall(call)).toEqual({ maxOutputTokens: 75 });
     exhausted.recordUsage({ available: true, source: 'provider', outputTokens: 75 });
     expect(() => exhausted.beforeCall(call)).toThrow(/no output token allowance remains/);
+  });
+
+  it('releases the reservation for the completing call when concurrent calls finish out of order', () => {
+    const tracker = new ReviewBudgetTracker(budgets);
+    expect(tracker.beforeCall(call)).toEqual({ maxOutputTokens: 100 });
+    expect(tracker.beforeCall(call)).toEqual({ maxOutputTokens: 50 });
+    // The second call (50-token reservation) completes first.
+    tracker.recordUsage({ available: true, source: 'provider', outputTokens: 40 }, undefined, 50);
+    // The first call's 100-token reservation must still be held.
+    expect(tracker.beforeCall(call)).toEqual({ maxOutputTokens: 10 });
   });
 });
 
@@ -663,5 +796,33 @@ describe('pending human adjudication queue', () => {
       queue: missing,
       protocol,
     }).join('\n')).toMatch(/missing case/);
+
+    const driftedDetails: PendingAdjudicationQueue = {
+      ...queue,
+      items: queue.items.map((item) => {
+        if (item.defects.length === 0) return item;
+        return {
+          ...item,
+          defects: item.defects.map((defect, index) => index === 0
+            ? { ...defect, severity: defect.severity === 'low' ? 'high' : 'low' }
+            : defect),
+        };
+      }),
+    };
+    expect(validatePendingAdjudicationQueue(DEFAULT_REVIEW_ROOT, {
+      queue: driftedDetails,
+      protocol,
+    }).join('\n')).toMatch(/defect details do not match the provisional oracle/);
+
+    const driftedSplit: PendingAdjudicationQueue = {
+      ...queue,
+      items: queue.items.map((item, index) => index === 0
+        ? { ...item, split: item.split === 'holdout' ? 'development' : 'holdout' }
+        : item),
+    };
+    expect(validatePendingAdjudicationQueue(DEFAULT_REVIEW_ROOT, {
+      queue: driftedSplit,
+      protocol,
+    }).join('\n')).toMatch(/split does not match the manifest/);
   });
 });

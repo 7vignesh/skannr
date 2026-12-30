@@ -74,8 +74,8 @@ export interface LlmReviewOptions {
     systemPrompt: string;
     userPrompt: string;
   }) => void | { maxOutputTokens?: number } | Promise<void | { maxOutputTokens?: number }>;
-  onUsage?: (usage: ProviderUsage, outputText?: string) => void;
-  onCallFailed?: () => void;
+  onUsage?: (usage: ProviderUsage, outputText?: string, reservedOutputTokens?: number) => void;
+  onCallFailed?: (reservedOutputTokens?: number) => void;
   /**
    * Include every line of each unit's diff. New snapshot-backed reviews split
    * oversized hunks themselves and pass this so nothing is silently truncated.
@@ -339,6 +339,9 @@ export async function runLlmReviewWithDetails(
           userPrompt: prompt,
         })
       : undefined;
+    const reservedOutputTokens = budget && typeof budget === 'object'
+      ? budget.maxOutputTokens
+      : undefined;
 
     let callResult: ProviderCallResult;
     try {
@@ -346,13 +349,11 @@ export async function runLlmReviewWithDetails(
         purpose,
         systemPrompt,
         userPrompt: prompt,
-        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
-          ? { maxOutputTokens: budget.maxOutputTokens }
-          : {}),
+        ...(reservedOutputTokens !== undefined ? { maxOutputTokens: reservedOutputTokens } : {}),
         options,
       });
     } catch (err) {
-      options.onCallFailed?.();
+      options.onCallFailed?.(reservedOutputTokens);
       throw err instanceof Error ? err : new Error(String(err));
     }
 
@@ -360,7 +361,7 @@ export async function runLlmReviewWithDetails(
       usage: callResult.usage,
       diagnostics: callResult.diagnostics,
     });
-    options.onUsage?.(callResult.usage, callResult.text);
+    options.onUsage?.(callResult.usage, callResult.text, reservedOutputTokens);
 
     const rawResponse = callResult.text;
 
@@ -459,6 +460,9 @@ export async function runCorrectnessReviewWithDetails(
           userPrompt: prompt,
         })
       : undefined;
+    const reservedOutputTokens = budget && typeof budget === 'object'
+      ? budget.maxOutputTokens
+      : undefined;
 
     let callResult: ProviderCallResult;
     try {
@@ -466,18 +470,16 @@ export async function runCorrectnessReviewWithDetails(
         purpose: 'review',
         systemPrompt,
         userPrompt: prompt,
-        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
-          ? { maxOutputTokens: budget.maxOutputTokens }
-          : {}),
+        ...(reservedOutputTokens !== undefined ? { maxOutputTokens: reservedOutputTokens } : {}),
         options: { ...options, restricted: options.restricted ?? true },
       });
     } catch (err) {
-      options.onCallFailed?.();
+      options.onCallFailed?.(reservedOutputTokens);
       throw err;
     }
 
     calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
-    options.onUsage?.(callResult.usage, callResult.text);
+    options.onUsage?.(callResult.usage, callResult.text, reservedOutputTokens);
 
     try {
       const jsonStr = extractJson(callResult.text);
@@ -553,6 +555,9 @@ export async function runVerificationReviewWithDetails(
           userPrompt: prompt,
         })
       : undefined;
+    const reservedOutputTokens = budget && typeof budget === 'object'
+      ? budget.maxOutputTokens
+      : undefined;
 
     let callResult: ProviderCallResult;
     try {
@@ -560,18 +565,16 @@ export async function runVerificationReviewWithDetails(
         purpose: 'verification',
         systemPrompt,
         userPrompt: prompt,
-        ...(budget && typeof budget === 'object' && budget.maxOutputTokens !== undefined
-          ? { maxOutputTokens: budget.maxOutputTokens }
-          : {}),
+        ...(reservedOutputTokens !== undefined ? { maxOutputTokens: reservedOutputTokens } : {}),
         options: { ...options, restricted: options.restricted ?? true },
       });
     } catch (err) {
-      options.onCallFailed?.();
+      options.onCallFailed?.(reservedOutputTokens);
       throw err;
     }
 
     calls.push({ usage: callResult.usage, diagnostics: callResult.diagnostics });
-    options.onUsage?.(callResult.usage, callResult.text);
+    options.onUsage?.(callResult.usage, callResult.text, reservedOutputTokens);
 
     try {
       const jsonStr = extractJson(callResult.text);

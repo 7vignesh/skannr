@@ -219,8 +219,8 @@ async function runSemanticVerificationBatches(input: {
           ...(options.runner ? { runner: options.runner } : {}),
           sanitizePrompt: (text) => redactCredentials(text, secrets),
           beforeCall: (info) => tracker.beforeCall(info),
-          onUsage: (usage, outputText) => tracker.recordUsage(usage, outputText),
-          onCallFailed: () => tracker.releaseCall(),
+          onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+          onCallFailed: (reserved) => tracker.releaseCall(reserved),
         });
         items.push(...response.items);
         rejected.push(...response.rejected);
@@ -1637,8 +1637,8 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
             ...(options.runner ? { runner: options.runner } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
-            onUsage: (usage, outputText) => tracker.recordUsage(usage, outputText),
-            onCallFailed: () => tracker.releaseCall(),
+            onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+            onCallFailed: (reserved) => tracker.releaseCall(reserved),
           });
           for (const unit of batch) {
             if (unit.coverageId) delivered.add(unit.coverageId);
@@ -1847,8 +1847,8 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             ...(intent ? { intent } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
-            onUsage: (usage, outputText) => tracker.recordUsage(usage, outputText),
-            onCallFailed: () => tracker.releaseCall(),
+            onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+            onCallFailed: (reserved) => tracker.releaseCall(reserved),
           });
           return { batch, result };
         }),
@@ -2007,8 +2007,8 @@ async function runDeepPassBatches(input: {
               ...(intent ? { intent } : {}),
               sanitizePrompt: (text) => redactCredentials(text, secrets),
               beforeCall: (info) => tracker.beforeCall(info),
-              onUsage: (usage, outputText) => tracker.recordUsage(usage, outputText),
-              onCallFailed: () => tracker.releaseCall(),
+              onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+              onCallFailed: (reserved) => tracker.releaseCall(reserved),
             });
             return { batch, result };
           }),
