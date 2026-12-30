@@ -356,6 +356,13 @@ export function causallyEquivalentFindings(a: CorrectnessCandidate, b: Correctne
   if (normalizeRelPath(a.snapshot.path) !== normalizeRelPath(b.snapshot.path)) return false;
   if (a.snapshot.digest !== b.snapshot.digest) return false;
   if (!rangesOverlap(a, b)) return false;
+  if (
+    normalizeText(a.trigger) === normalizeText(b.trigger)
+    && normalizeText(a.expected) === normalizeText(b.expected)
+    && normalizeText(a.actual) === normalizeText(b.actual)
+  ) {
+    return true;
+  }
   const actualA = causalTokens(a.actual);
   const actualB = causalTokens(b.actual);
   const sharedActual = sharedTokenCount(actualA, actualB);
