@@ -717,6 +717,31 @@ describe('enforceable output budgets', () => {
     // The first call's 100-token reservation must still be held.
     expect(tracker.beforeCall(call)).toEqual({ maxOutputTokens: 10 });
   });
+
+  it('reserves output, input and request budget for verification while allowing verification calls to use it', () => {
+    const outputTracker = new ReviewBudgetTracker({ ...budgets, maxRequests: 5, maxTotalOutputTokens: 300 });
+    outputTracker.setVerificationReserve({ inputTokens: 0, outputTokens: 150, requests: 0 });
+    expect(outputTracker.beforeCall(call)).toEqual({ maxOutputTokens: 100 });
+    outputTracker.recordUsage({ available: true, source: 'provider', outputTokens: 100 });
+    expect(outputTracker.beforeCall(call)).toEqual({ maxOutputTokens: 50 });
+    outputTracker.releaseCall(50);
+    expect(outputTracker.beforeCall({ ...call, purpose: 'verification' })).toEqual({ maxOutputTokens: 100 });
+
+    const inputTracker = new ReviewBudgetTracker({ ...budgets, maxTotalInputTokens: 100, maxInputTokensPerCall: 100, maxRequests: 5 });
+    inputTracker.setVerificationReserve({ inputTokens: 40, outputTokens: 0, requests: 0 });
+    const promptCall = { ...call, userPrompt: 'x'.repeat(190) };
+    inputTracker.beforeCall(promptCall);
+    expect(() => inputTracker.beforeCall(promptCall)).toThrow(/maxTotalInputTokens.*reserved for verification/);
+
+    const requestTracker = new ReviewBudgetTracker({ ...budgets, maxRequests: 3 });
+    requestTracker.setVerificationReserve({ inputTokens: 0, outputTokens: 0, requests: 1 });
+    requestTracker.beforeCall(call);
+    requestTracker.beforeCall(call);
+    expect(() => requestTracker.beforeCall(call)).toThrow(/maxRequests.*reserved for verification/);
+    requestTracker.releaseCall(100);
+    requestTracker.releaseCall(50);
+    expect(requestTracker.beforeCall({ ...call, purpose: 'verification' })).toBeTruthy();
+  });
 });
 
 describe('pending human adjudication queue', () => {

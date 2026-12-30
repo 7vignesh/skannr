@@ -219,7 +219,7 @@ async function runSemanticVerificationBatches(input: {
           ...(options.adapter ? { adapter: options.adapter } : {}),
           ...(options.runner ? { runner: options.runner } : {}),
           sanitizePrompt: (text) => redactCredentials(text, secrets),
-          beforeCall: (info) => tracker.beforeCall(info),
+          beforeCall: (info) => tracker.beforeCall({ ...info, purpose: 'verification' }),
           onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
           onCallFailed: (reserved) => tracker.releaseCall(reserved),
         });
@@ -811,6 +811,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       else external.addEventListener('abort', onExternalAbort, { once: true });
     }
     const deadline = started + reviewCfg!.budgets.timeoutMs;
+    const verificationTimeReserve = Math.min(30_000, Math.floor(reviewCfg!.budgets.timeoutMs * 0.2));
     const remainingMs = (): number => Math.max(1, deadline - Date.now());
     const timer = setTimeout(() => {
       timedOut = true;
@@ -888,6 +889,12 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
           continue;
         }
+        if (allCandidates.length > 0 && remainingMs() <= verificationTimeReserve) {
+          stopReason = 'time_budget';
+          terminationDetail = terminationDetail ?? 'Stopped deep passes early to reserve time for verification.';
+          deepPassReports.push(emptyPassReport(entry.kind, 'not_run', 'not run: time reserved for verification'));
+          continue;
+        }
         const systemPrompt = buildDeepPassSystemPrompt(entry.kind);
         const scopedKeys = new Set(routing.unitKeysByPass[entry.kind] ?? unitsToSend.map(deepUnitKey));
         const passUnits = unitsToSend.filter((unit) => scopedKeys.has(deepUnitKey(unit)));
@@ -932,6 +939,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepTokensDelivered += batch.contextTokens;
           deepMaxTokensPerBatch = Math.max(deepMaxTokensPerBatch, batch.contextTokens);
         }
+        const passDeadline = allCandidates.length > 0
+          ? Math.max(started, deadline - verificationTimeReserve)
+          : deadline;
         const outcome = await runDeepPassBatches({
           options,
           cfg: reviewCfg!,
@@ -941,7 +951,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           snapshot: snapshot!,
           ...(intent ? { intent } : {}),
           controller,
-          deadline,
+          deadline: passDeadline,
           isTimedOut: () => timedOut,
         });
         for (const id of outcome.delivered) delivered.add(id);
@@ -971,6 +981,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           stopReason = stopReason ?? outcome.terminationReason ?? 'model_error';
           modelError = modelError ?? outcome.error ?? outcome.reason ?? `Deep pass ${entry.kind} ${outcome.status}`;
           terminationDetail = terminationDetail ?? modelError;
+        }
+        if (allCandidates.length > 0) {
+          tracker.setVerificationReserve();
         }
       }
 
@@ -1028,12 +1041,15 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       };
       if (verifiedFindings.length > 0) {
         let run: SemanticVerificationRun;
-        if (
-          stopReason === 'time_budget'
+        const budgetStopWithoutReserve = stopReason === 'time_budget'
           || stopReason === 'request_budget'
-          || stopReason === 'token_budget'
-          || stopReason === 'aborted'
+          || stopReason === 'token_budget';
+        const verificationReserve = tracker.getVerificationReserve();
+        const hasUsableVerificationReserve = Boolean(verificationReserve && verificationReserve.requests > 0);
+        if (
+          stopReason === 'aborted'
           || external?.aborted
+          || (budgetStopWithoutReserve && !hasUsableVerificationReserve)
         ) {
           const reason = stopReason === 'time_budget'
             ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
@@ -1319,7 +1335,8 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     };
     if (verifiedFindings.length > 0) {
       let run: SemanticVerificationRun;
-      if (modelError) {
+      const correctnessReserve = tracker.getVerificationReserve();
+      if (modelError && !(correctnessReserve && correctnessReserve.requests > 0)) {
         run = {
           attempted: false,
           completed: false,
@@ -1900,6 +1917,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
           candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
           rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
           indexOffset += maxIndex + 1;
+          tracker.setVerificationReserve();
         } else {
           if (external?.aborted && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled') {
             throw outcome.reason;

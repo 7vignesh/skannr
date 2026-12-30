@@ -543,7 +543,7 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
       provider: 'ollama',
       privacy: 'offline',
       model: 'fake',
-      budgets: { timeoutMs: 800, maxParallel: 1 },
+      budgets: { timeoutMs: 3000, maxParallel: 1 },
     });
     let startedSlowCall!: () => void;
     const slowCallStarted = new Promise<void>((resolve) => { startedSlowCall = resolve; });
@@ -574,7 +574,7 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     const report = result.report!;
     expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
     expect(DeepReportMetadataSchema.safeParse(report.deep).success).toBe(true);
-    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls).toHaveLength(3);
     expect(report.findings).toHaveLength(1);
     expect(report.completeness).toBe('partial');
     expect(report.verdict).toBe('needs_review');
@@ -589,8 +589,7 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
       boundary: 'timed_out',
       test_adequacy: 'not_run',
     });
-    expect(report.verification.semantic).toBe('unavailable');
-    expect(report.verification.verifier?.unavailableReason).toMatch(/timed out/i);
+    expect(report.verification.verifier?.attempted).toBe(true);
   }, 15000);
 
   it('uses an explicit second model only for verification and never falls back', async () => {

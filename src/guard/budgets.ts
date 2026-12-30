@@ -6,8 +6,23 @@
  */
 
 import { ProviderError } from './providers';
-import type { ProviderName, ProviderUsage } from './providers';
+import type { ProviderName, ProviderPurpose, ProviderUsage } from './providers';
 import type { ReviewBudgets, ReviewUsageSummary } from './types';
+
+export interface VerificationBudgetReserve {
+  inputTokens: number;
+  outputTokens: number;
+  requests: number;
+}
+
+/** Deterministic minimum budget held back for independent semantic verification. */
+export function verificationBudgetReserve(budgets: ReviewBudgets): VerificationBudgetReserve {
+  return {
+    inputTokens: Math.min(budgets.maxInputTokensPerCall, Math.floor(budgets.maxTotalInputTokens * 0.15)),
+    outputTokens: Math.min(budgets.maxOutputTokensPerCall, Math.floor(budgets.maxTotalOutputTokens * 0.15)),
+    requests: budgets.maxRequests > 1 ? 1 : 0,
+  };
+}
 
 export class ReviewBudgetError extends Error {
   readonly code = 'budget-exceeded';
@@ -35,6 +50,8 @@ export interface BudgetCallInfo {
   attempt: number;
   systemPrompt: string;
   userPrompt: string;
+  /** Present for verification calls so they may consume the reserved budget. */
+  purpose?: ProviderPurpose;
 }
 
 export class ReviewBudgetTracker {
@@ -54,10 +71,24 @@ export class ReviewBudgetTracker {
   private countedOutputTokens = 0;
   private estimatedOutputTotal = 0;
   private hasEstimatedOutput = false;
+  private verificationReserve: VerificationBudgetReserve | undefined;
 
   constructor(budgets: ReviewBudgets, signal?: AbortSignal) {
     this.budgets = budgets;
     this.signal = signal;
+  }
+
+  /** Hold back budget for independent verification so deep/correctness passes cannot starve it. */
+  setVerificationReserve(reserve: VerificationBudgetReserve = verificationBudgetReserve(this.budgets)): void {
+    this.verificationReserve = { ...reserve };
+  }
+
+  clearVerificationReserve(): void {
+    this.verificationReserve = undefined;
+  }
+
+  getVerificationReserve(): VerificationBudgetReserve | undefined {
+    return this.verificationReserve ? { ...this.verificationReserve } : undefined;
   }
 
   /**
@@ -71,6 +102,11 @@ export class ReviewBudgetTracker {
     }
 
     const input = estimateCallInputTokens(info.systemPrompt, info.userPrompt);
+    const forVerification = info.purpose === 'verification';
+    const reserve = this.verificationReserve;
+    const reservedRequests = !forVerification && reserve ? reserve.requests : 0;
+    const reservedInput = !forVerification && reserve ? reserve.inputTokens : 0;
+    const reservedOutput = !forVerification && reserve ? reserve.outputTokens : 0;
     if (input > this.budgets.maxInputTokensPerCall) {
       throw new ReviewBudgetError(
         'maxInputTokensPerCall',
@@ -79,29 +115,33 @@ export class ReviewBudgetTracker {
         'Reduce the change or raise the budget explicitly.',
       );
     }
-    if (this.requestsUsed + 1 > this.budgets.maxRequests) {
+    if (this.requestsUsed + 1 > this.budgets.maxRequests - reservedRequests) {
       throw new ReviewBudgetError(
         'maxRequests',
-        `Review budget exceeded: request ${this.requestsUsed + 1} would exceed maxRequests ${this.budgets.maxRequests}.`,
+        `Review budget exceeded: request ${this.requestsUsed + 1} would exceed maxRequests ${this.budgets.maxRequests}` +
+          `${reservedRequests > 0 ? ` (${reservedRequests} reserved for verification)` : ''}.`,
       );
     }
-    if (this.estimatedInputTotal + input > this.budgets.maxTotalInputTokens) {
+    if (this.estimatedInputTotal + input > this.budgets.maxTotalInputTokens - reservedInput) {
       throw new ReviewBudgetError(
         'maxTotalInputTokens',
         `Review budget exceeded: estimated total input would be ${this.estimatedInputTotal + input} tokens ` +
-        `(request ${this.requestsUsed + 1}), above maxTotalInputTokens ${this.budgets.maxTotalInputTokens}.`,
+        `(request ${this.requestsUsed + 1}), above maxTotalInputTokens ${this.budgets.maxTotalInputTokens}` +
+        `${reservedInput > 0 ? ` (${reservedInput} reserved for verification)` : ''}.`,
       );
     }
 
     const remainingOutput = this.budgets.maxTotalOutputTokens -
       this.countedOutputTokens -
-      this.reservedOutputTokens;
+      this.reservedOutputTokens -
+      reservedOutput;
     const maxOutputTokens = Math.min(this.budgets.maxOutputTokensPerCall, remainingOutput);
     if (maxOutputTokens <= 0) {
       throw new ReviewBudgetError(
         'maxTotalOutputTokens',
         `Review budget exceeded: no output token allowance remains ` +
-          `(used ${this.countedOutputTokens}, reserved ${this.reservedOutputTokens}, limit ${this.budgets.maxTotalOutputTokens}).`,
+          `(used ${this.countedOutputTokens}, reserved ${this.reservedOutputTokens}, ` +
+          `verification reserve ${reservedOutput}, limit ${this.budgets.maxTotalOutputTokens}).`,
       );
     }
 

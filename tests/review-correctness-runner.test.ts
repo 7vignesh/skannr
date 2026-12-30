@@ -395,7 +395,8 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(report.model.error).toMatch(/provider down/i);
     expect(report.verdict).toBe('needs_review');
     expect(report.hunkDispositions.some((h) => h.status === 'incomplete')).toBe(true);
-    expect(report.requests).toBe(2);
+    expect(report.requests).toBe(3);
+    expect(report.verification.verifier?.attempted).toBe(true);
   });
 
 
