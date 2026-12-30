@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "calibrationId": "qoder-sonus-2026-12-30",
+  "createdAt": "2026-12-30T00:00:00.000Z",
+  "provider": "qoder-cli",
+  "toolVersion": "1.2.8",
+  "model": "Sonus",
+  "status": "non-holdout-calibration-archive",
+  "labelsProvisional": true,
+  "liveInferenceThisCommit": false,
+  "holdoutCases": [],
+  "frozenProtocol": {
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "sha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "liveModelRunsAuthorized": false
+  },
+  "sensitivityAudit": {
+    "passed": true,
+    "filesScanned": 11,
+    "patterns": [
+      "private-key",
+      "github-token",
+      "provider-key",
+      "bearer-token",
+      "email-address",
+      "windows-absolute-user-path",
+      "posix-absolute-user-path",
+      "temp-directory-path",
+      "secret-env-assignment"
+    ]
+  },
+  "records": [
+    {
+      "mode": "rules",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/rules/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "431f5630be322ae550d92dba867201b8252f0da962ba851ec9273e727baaf4a9",
+      "findings": 2,
+      "durationMs": 30909,
+      "providerCredits": 41.585216
+    },
+    {
+      "mode": "rules",
+      "caseId": "clean-update-cli",
+      "path": "records/rules/qoder-cli/clean-update-cli.json",
+      "sha256": "666d3b4ee647d69b3ce5e0c0167cd1e56721870e78b88030126e2310ef3fcf14",
+      "findings": 3,
+      "durationMs": 33046,
+      "providerCredits": 9.204012
+    },
+    {
+      "mode": "rules",
+      "caseId": "guard-core-symbol-review",
+      "path": "records/rules/qoder-cli/guard-core-symbol-review.json",
+      "sha256": "4b898d3a59adb3dfb34236e5f09527c7df7fcbe7b087e7f3f74fc73695c09edd",
+      "findings": 33,
+      "durationMs": 107929,
+      "providerCredits": 53.95094
+    },
+    {
+      "mode": "rules",
+      "caseId": "guard-kiro-provider",
+      "path": "records/rules/qoder-cli/guard-kiro-provider.json",
+      "sha256": "d01c0df2aa39f4eded24acfc5c35467e601b3fa036adcdaa974b2b1021c3ab9c",
+      "findings": 5,
+      "durationMs": 33123,
+      "providerCredits": 10.766508
+    },
+    {
+      "mode": "rules",
+      "caseId": "ranker-regex-metachar",
+      "path": "records/rules/qoder-cli/ranker-regex-metachar.json",
+      "sha256": "487ae146f6526b41b820ca918793b77564cf00f6a0f97b4c65af57c425c76dbc",
+      "findings": 3,
+      "durationMs": 36714,
+      "providerCredits": 12.295043
+    },
+    {
+      "mode": "correctness",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "4899b23d658115f77bab7b782b1f88dce791619ff7ebf49be7f248cb363c206d",
+      "findings": 3,
+      "durationMs": 128747,
+      "providerCredits": 76.653847
+    },
+    {
+      "mode": "correctness",
+      "caseId": "clean-update-cli",
+      "path": "records/correctness/qoder-cli/clean-update-cli.json",
+      "sha256": "12e005faed6caa825218457d2b9723f708a09d53fd893dd5b04900b76b6ea22e",
+      "findings": 5,
+      "durationMs": 130399,
+      "providerCredits": 48.679047
+    },
+    {
+      "mode": "correctness",
+      "caseId": "guard-core-symbol-review",
+      "path": "records/correctness/qoder-cli/guard-core-symbol-review.json",
+      "sha256": "a954ec48d5dd072f666ed1838d437e611ae7f0b879f091db6d53d701938a04b4",
+      "findings": 0,
+      "durationMs": 190970,
+      "providerCredits": 22.482625
+    },
+    {
+      "mode": "correctness",
+      "caseId": "guard-kiro-provider",
+      "path": "records/correctness/qoder-cli/guard-kiro-provider.json",
+      "sha256": "c8768a322cf251d2023d1958c5652cff7e51f341247bbbdaab7e651f5133d118",
+      "findings": 7,
+      "durationMs": 181018,
+      "providerCredits": 36.216762
+    },
+    {
+      "mode": "correctness",
+      "caseId": "ranker-regex-metachar",
+      "path": "records/correctness/qoder-cli/ranker-regex-metachar.json",
+      "sha256": "6183bed46e7531838a1c7c93958feb8033d56de0e40f982f763b63e933f1551c",
+      "findings": 4,
+      "durationMs": 136804,
+      "providerCredits": 50.915309
+    },
+    {
+      "mode": "deep",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/deep/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "0b2580561f19821aeb2261a38639912d9fcbd8721d7e20de2067298672a8899b",
+      "findings": 18,
+      "durationMs": 298691,
+      "providerCredits": 344.083161
+    }
+  ],
+  "modes": [
+    {
+      "mode": "rules",
+      "totalCredits": 127.801719,
+      "totalDurationMs": 241721,
+      "recordCount": 5
+    },
+    {
+      "mode": "correctness",
+      "totalCredits": 234.94759,
+      "totalDurationMs": 767938,
+      "recordCount": 5
+    },
+    {
+      "mode": "deep",
+      "totalCredits": 344.083161,
+      "totalDurationMs": 298691,
+      "recordCount": 1
+    }
+  ],
+  "frozenInputs": {
+    "protocolSha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "baselineSha256": "c9480acf0dd7346ec533a43008c5a10cd2b54f2f51392bc882d2f31e293cd828",
+    "adjudicationPendingSha256": "4c49f96e83409088398c39bdad1e3bbbbdabdf2749ecb1c18779ed6ccf48e18f"
+  }
+}

@@ -1,0 +1,2598 @@
+{
+  "schemaVersion": 1,
+  "caseId": "guard-kiro-provider",
+  "reviewer": {
+    "id": "qoder-cli",
+    "name": "Qoder CLI (subscription benchmark)",
+    "kind": "external-model",
+    "toolVersion": "1.2.8",
+    "model": "Sonus",
+    "modelVersion": null,
+    "effort": "provider-default",
+    "allowances": {
+      "maxRequests": 10,
+      "maxTokens": 40960,
+      "timeoutMs": 180000,
+      "notes": [
+        "Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.",
+        "Mode correctness budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.",
+        "Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.",
+        "Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.",
+        "Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools \"\"), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.",
+        "An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.",
+        "Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).",
+        "No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails."
+      ]
+    },
+    "promptAccess": [
+      "opaque reviewer id, case requirements, base snapshot files and candidate.patch",
+      "Guard correctness review prompts compiled from the materialized snapshot"
+    ],
+    "toolAccess": [
+      "none (qodercli --tools \"\" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)"
+    ]
+  },
+  "evaluation": {
+    "mode": "correctness",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "33480f3131c404cc233b30bf3cf6a301ba249573c5840925faaa28bebb6fa9bb",
+    "execution": "live-provider",
+    "liveInference": true,
+    "budgets": {
+      "maxInputTokensPerCall": 24000,
+      "maxTotalInputTokens": 100000,
+      "maxOutputTokensPerCall": 4096,
+      "maxTotalOutputTokens": 40960,
+      "maxRequests": 10,
+      "timeoutMs": 180000,
+      "maxParallel": 2
+    },
+    "settings": {
+      "scannerPolicy": "enabled",
+      "contextPolicy": "selective",
+      "verification": "same-model"
+    }
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "92eee1a54a43daf2ef209e3d26c2f9ff860044b2",
+    "candidateCommit": "dba161263dbaf4753538288e796f6732b56afcee",
+    "fixtureId": "guard-kiro-provider",
+    "fixtureSha256": "f489eeee042f7059e79e11156aa973ee5dd4a6a361387a428e508c133974b8c7",
+    "baseTreeSha256": "5a919e08ba535ddb939191cc9d2310422534ad37687bb5fb0abf538a4f22eb3f",
+    "candidateTreeSha256": "cf292c526318e82aab1d3dfdff8157c72410012cf5335b57ae0e07baf6bdc0de",
+    "candidatePatchSha256": "d1f6c1920c46852706871910f0e197422d1a40cb484fbcdfead51eb8b01ebbec",
+    "changedPaths": [
+      "src/guard/provider.ts",
+      "src/guard/rules-loader.ts",
+      "src/guard/schema.ts",
+      "src/guard/types.ts"
+    ],
+    "requirements": [
+      "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+      "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+    ]
+  },
+  "startedAt": "2026-12-30T19:15:31.092Z",
+  "finishedAt": "2026-12-30T19:18:32.110Z",
+  "durationMs": 181018,
+  "status": "completed",
+  "failure": null,
+  "findings": [
+    {
+      "id": "finding-1",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/provider.ts",
+      "lineStart": 96,
+      "lineEnd": 97,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Concurrent CLI reviews can overwrite each other's prompts\nTrigger: Two independent guard processes sharing a temporary directory create their prompt files during the same millisecond, and the second writes before the first CLI reads its file.\nExpected: Each review should consume only its own prompt and clean up only its own temporary file.\nActual: Both processes derive the same filename from Date.now(), and writeFileSync overwrites the existing file. Both cleanup paths also target that same file.\nImpact: A review can analyze another invocation's diff or fail because the other invocation removed its prompt.",
+      "evidence": "  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');",
+      "symbol": null
+    },
+    {
+      "id": "finding-2",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/provider.ts",
+      "lineStart": 114,
+      "lineEnd": 114,
+      "severity": "high",
+      "confidence": null,
+      "message": "Gemini CLI still exceeds command-line argument limits for large reviews\nTrigger: Run gemini-cli on Linux with a combined review prompt exceeding the operating system's single-argument limit, such as a 200 KiB prompt on a system with 4 KiB pages.\nExpected: The temporary-file transport should allow the CLI to receive the complete prompt without placing it in a command-line argument.\nActual: Shell command substitution expands the entire temporary file into one argument to gemini -p, reinstating the argument-size limit.\nImpact: The operating system rejects the CLI invocation with an argument-list-too-long error, preventing the review.",
+      "evidence": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {",
+      "symbol": null
+    },
+    {
+      "id": "finding-3",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/provider.ts",
+      "lineStart": 114,
+      "lineEnd": 114,
+      "severity": "high",
+      "confidence": null,
+      "message": "CLI prompt transport does not work with the default Windows command shell\nTrigger: Run a gemini-cli review using native Node.js on Windows with its default cmd.exe shell.\nExpected: Gemini receives the combined system prompt and review diff from the temporary file.\nActual: cmd.exe does not implement the POSIX $(cat ...) command substitution, so the file contents are not substituted into the Gemini prompt. The Claude and Kiro branches also depend on the non-native cat command.\nImpact: An installed CLI can pass provider detection but fail to receive the review input, making CLI-based reviews unusable or incorrect on standard Windows installations.",
+      "evidence": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {",
+      "symbol": null
+    },
+    {
+      "id": "finding-4",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/provider.ts",
+      "lineStart": 274,
+      "lineEnd": 277,
+      "severity": "medium",
+      "confidence": null,
+      "message": "CLI providers silently ignore explicitly configured models\nTrigger: Select claude-cli and set SKANNR_GUARD_MODEL to a supported Claude model different from the CLI's default.\nExpected: The explicitly configured model should be used for the review.\nActual: runLlmReview passes only the provider and prompt to callCli, which never receives or forwards config.model.\nImpact: Reviews run against the CLI's default model rather than the model selected in guard configuration.",
+      "evidence": "        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);",
+      "symbol": null
+    },
+    {
+      "id": "finding-5",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/rules-loader.ts",
+      "lineStart": 117,
+      "lineEnd": 122,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Guard configuration bypasses provider and field validation\nTrigger: Set .skannr/guard.json to {\"provider\":\"unsupported\",\"model\":42} and call loadGuardConfig.\nExpected: Reject the configuration because the provider is outside the GuardConfig union and the model is not a string.\nActual: The loader returns the invalid values through unchecked TypeScript assertions instead of validating them against GuardConfigSchema.\nImpact: Callers receive a configuration that violates the declared interface, causing failures during provider dispatch or request execution.",
+      "evidence": "  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };",
+      "symbol": null
+    },
+    {
+      "id": "finding-6",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/rules-loader.ts",
+      "lineStart": 149,
+      "lineEnd": 151,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Auto-detection selects an unavailable Ollama server based on CLI installation\nTrigger: No higher-priority CLI is installed, ollama --version exits successfully while the Ollama server is stopped, and a usable OpenAI API key is configured.\nExpected: Auto-detection should select an available provider rather than an unreachable Ollama service.\nActual: A successful client version command immediately selects Ollama without establishing that the HTTP service used by callOllama is available.\nImpact: The review fails on the Ollama HTTP request despite an available API provider.",
+      "evidence": "  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';",
+      "symbol": null
+    },
+    {
+      "id": "finding-7",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/guard/schema.ts",
+      "lineStart": 55,
+      "lineEnd": 55,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Provider schema defaults to a value outside its own enum\nTrigger: Parse a configuration with an omitted provider through GuardConfigSchema.\nExpected: The default provider should satisfy the declared provider enum and be usable by runLlmReview.\nActual: The default is 'auto', which is absent from both the provider enum and the GuardConfig provider union. The type assertion suppresses the mismatch without resolving it.\nImpact: The schema cannot produce a valid supported provider from its declared default; 'auto' is also rejected by the review dispatcher.",
+      "evidence": "  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),",
+      "symbol": null
+    }
+  ],
+  "usage": {
+    "inputTokens": {
+      "status": "estimated",
+      "value": 24091,
+      "unit": "tokens",
+      "method": "chars/4 prompt estimate from the run harness"
+    },
+    "outputTokens": {
+      "status": "estimated",
+      "value": 1666,
+      "unit": "tokens",
+      "method": "chars/4 response-text estimate from the run harness"
+    },
+    "totalTokens": {
+      "status": "estimated",
+      "value": 25757,
+      "unit": "tokens",
+      "method": "sum of prompt/response token estimates; provider usage incomplete"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 2,
+      "unit": "requests",
+      "source": "run harness: request counter"
+    },
+    "costUsd": {
+      "status": "unavailable",
+      "reason": "no confirmed price schedule is configured for this evaluation"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "No deterministic blocker, but review requires human review: 7 correctness finding(s) require review (7 unverified)."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 10,
+    "durationMs": 180117,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "llm",
+    "review": {
+      "profile": "standard",
+      "privacy": "standard",
+      "provider": "qoder-cli",
+      "transport": "subscription",
+      "remoteSourceTransfer": true,
+      "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 24091,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 36.216762,
+        "estimatedOutputTokens": 1666,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      }
+    },
+    "coverage": {
+      "complete": true,
+      "counts": {
+        "totalHunks": 5,
+        "reviewedHunks": 5,
+        "excludedHunks": 0,
+        "incompleteHunks": 0,
+        "totalUnits": 10,
+        "reviewedUnits": 10,
+        "excludedFiles": 0
+      },
+      "hunks": [
+        {
+          "id": "src/guard/provider.ts#hunk-1",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/provider.ts::symbol:callCli#part-1",
+            "src/guard/provider.ts::symbol:callOllama#part-1",
+            "src/guard/provider.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/provider.ts#hunk-2",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/provider.ts::symbol:runLlmReview#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/rules-loader.ts#hunk-1",
+          "file": "src/guard/rules-loader.ts",
+          "oldPath": "src/guard/rules-loader.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+            "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1",
+            "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1",
+            "src/guard/rules-loader.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/schema.ts#hunk-1",
+          "file": "src/guard/schema.ts",
+          "oldPath": "src/guard/schema.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/types.ts#hunk-1",
+          "file": "src/guard/types.ts",
+          "oldPath": "src/guard/types.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/types.ts::symbol:GuardConfig#part-1"
+          ]
+        }
+      ],
+      "excluded": [],
+      "reviewed": [
+        {
+          "unitId": "src/guard/provider.ts::symbol:callCli#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "callCli",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:callOllama#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "callOllama",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:runLlmReview#part-1",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "symbol": "runLlmReview",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::file:<file>#part-1",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "oldPath": "src/guard/rules-loader.ts",
+          "symbol": "loadGuardConfig",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "autoDetectProvider",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "getDefaultModel",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::file:<file>#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "oldPath": "src/guard/rules-loader.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:GuardConfigSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "oldPath": "src/guard/schema.ts",
+          "symbol": "GuardConfigSchema",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:GuardConfig#part-1",
+          "file": "src/guard/types.ts",
+          "oldPath": "src/guard/types.ts",
+          "symbol": "GuardConfig",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        }
+      ],
+      "incomplete": []
+    },
+    "report": {
+      "schemaVersion": 1,
+      "version": 1,
+      "kind": "range",
+      "base": {
+        "kind": "commit",
+        "ref": "HEAD~1",
+        "sha": "eabf22b4ed92e02f603287f93cd13fa171c76384",
+        "treeSha": "0226182465810bb77a9b8c96dbaf6ca58ce48143"
+      },
+      "head": {
+        "kind": "commit",
+        "sha": "4ded78851c702095df06c939736c8a98c1790a15",
+        "treeSha": "64df970c37c058c40ebad5b1161f4a1040d1cc60"
+      },
+      "manifestDigest": "fd192853e61fb021b88a55920088fde1e403e71f0e20d8eb010e9f0b9bfd58b0",
+      "hunkDispositions": [
+        {
+          "id": "src/guard/provider.ts#hunk-1",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/provider.ts::symbol:callCli#part-1",
+            "src/guard/provider.ts::symbol:callOllama#part-1",
+            "src/guard/provider.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/provider.ts#hunk-2",
+          "file": "src/guard/provider.ts",
+          "oldPath": "src/guard/provider.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/provider.ts::symbol:runLlmReview#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/rules-loader.ts#hunk-1",
+          "file": "src/guard/rules-loader.ts",
+          "oldPath": "src/guard/rules-loader.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+            "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1",
+            "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1",
+            "src/guard/rules-loader.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/schema.ts#hunk-1",
+          "file": "src/guard/schema.ts",
+          "oldPath": "src/guard/schema.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/types.ts#hunk-1",
+          "file": "src/guard/types.ts",
+          "oldPath": "src/guard/types.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/types.ts::symbol:GuardConfig#part-1"
+          ]
+        }
+      ],
+      "excludedFiles": [],
+      "completeness": "complete",
+      "completenessReason": "All 10/10 reviewable unit(s) and 5/5 hunk(s) were reviewed (0 excluded hunk(s) do not count as incomplete).",
+      "verdict": "needs_review",
+      "verdictReason": "No deterministic blocker, but review requires human review: 7 correctness finding(s) require review (7 unverified).",
+      "findings": [
+        {
+          "id": "correctness-1",
+          "title": "Concurrent CLI reviews can overwrite each other's prompts",
+          "category": "state_transition",
+          "severity": "medium",
+          "trigger": "Two independent guard processes sharing a temporary directory create their prompt files during the same millisecond, and the second writes before the first CLI reads its file.",
+          "expected": "Each review should consume only its own prompt and clean up only its own temporary file.",
+          "actual": "Both processes derive the same filename from Date.now(), and writeFileSync overwrites the existing file. Both cleanup paths also target that same file.",
+          "impact": "A review can analyze another invocation's diff or fail because the other invocation removed its prompt.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/provider.ts",
+            "side": "new",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 96,
+            "lineEnd": 97,
+            "excerpt": "  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-4"
+        },
+        {
+          "id": "correctness-2",
+          "title": "Gemini CLI still exceeds command-line argument limits for large reviews",
+          "category": "boundary",
+          "severity": "high",
+          "trigger": "Run gemini-cli on Linux with a combined review prompt exceeding the operating system's single-argument limit, such as a 200 KiB prompt on a system with 4 KiB pages.",
+          "expected": "The temporary-file transport should allow the CLI to receive the complete prompt without placing it in a command-line argument.",
+          "actual": "Shell command substitution expands the entire temporary file into one argument to gemini -p, reinstating the argument-size limit.",
+          "impact": "The operating system rejects the CLI invocation with an argument-list-too-long error, preventing the review.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/provider.ts",
+            "side": "new",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 114,
+            "lineEnd": 114,
+            "excerpt": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-1"
+        },
+        {
+          "id": "correctness-3",
+          "title": "CLI prompt transport does not work with the default Windows command shell",
+          "category": "contract_violation",
+          "severity": "high",
+          "trigger": "Run a gemini-cli review using native Node.js on Windows with its default cmd.exe shell.",
+          "expected": "Gemini receives the combined system prompt and review diff from the temporary file.",
+          "actual": "cmd.exe does not implement the POSIX $(cat ...) command substitution, so the file contents are not substituted into the Gemini prompt. The Claude and Kiro branches also depend on the non-native cat command.",
+          "impact": "An installed CLI can pass provider detection but fail to receive the review input, making CLI-based reviews unusable or incorrect on standard Windows installations.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/provider.ts",
+            "side": "new",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 114,
+            "lineEnd": 114,
+            "excerpt": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-2"
+        },
+        {
+          "id": "correctness-4",
+          "title": "CLI providers silently ignore explicitly configured models",
+          "category": "contract_violation",
+          "severity": "medium",
+          "trigger": "Select claude-cli and set SKANNR_GUARD_MODEL to a supported Claude model different from the CLI's default.",
+          "expected": "The explicitly configured model should be used for the review.",
+          "actual": "runLlmReview passes only the provider and prompt to callCli, which never receives or forwards config.model.",
+          "impact": "Reviews run against the CLI's default model rather than the model selected in guard configuration.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/provider.ts",
+            "side": "new",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 274,
+            "lineEnd": 277,
+            "excerpt": "        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-3"
+        },
+        {
+          "id": "correctness-5",
+          "title": "Guard configuration bypasses provider and field validation",
+          "category": "contract_violation",
+          "severity": "medium",
+          "trigger": "Set .skannr/guard.json to {\"provider\":\"unsupported\",\"model\":42} and call loadGuardConfig.",
+          "expected": "Reject the configuration because the provider is outside the GuardConfig union and the model is not a string.",
+          "actual": "The loader returns the invalid values through unchecked TypeScript assertions instead of validating them against GuardConfigSchema.",
+          "impact": "Callers receive a configuration that violates the declared interface, causing failures during provider dispatch or request execution.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/rules-loader.ts",
+            "side": "new",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 117,
+            "lineEnd": 122,
+            "excerpt": "  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-5"
+        },
+        {
+          "id": "correctness-6",
+          "title": "Auto-detection selects an unavailable Ollama server based on CLI installation",
+          "category": "state_transition",
+          "severity": "medium",
+          "trigger": "No higher-priority CLI is installed, ollama --version exits successfully while the Ollama server is stopped, and a usable OpenAI API key is configured.",
+          "expected": "Auto-detection should select an available provider rather than an unreachable Ollama service.",
+          "actual": "A successful client version command immediately selects Ollama without establishing that the HTTP service used by callOllama is available.",
+          "impact": "The review fails on the Ollama HTTP request despite an available API provider.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/rules-loader.ts",
+            "side": "new",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 149,
+            "lineEnd": 151,
+            "excerpt": "  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-6"
+        },
+        {
+          "id": "correctness-7",
+          "title": "Provider schema defaults to a value outside its own enum",
+          "category": "contract_violation",
+          "severity": "medium",
+          "trigger": "Parse a configuration with an omitted provider through GuardConfigSchema.",
+          "expected": "The default provider should satisfy the declared provider enum and be usable by runLlmReview.",
+          "actual": "The default is 'auto', which is absent from both the provider enum and the GuardConfig provider union. The type assertion suppresses the mismatch without resolving it.",
+          "impact": "The schema cannot produce a valid supported provider from its declared default; 'auto' is also rejected by the review dispatcher.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/guard/schema.ts",
+            "side": "new",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 55,
+            "lineEnd": 55,
+            "excerpt": "  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Independent semantic verifier unavailable: Verification timed out after 180000ms.",
+            "verifier": "unavailable",
+            "evidenceValid": true,
+            "limitations": [
+              "Verifier did not complete; finding remains unverified and cannot block."
+            ]
+          },
+          "clusterId": "cluster-7"
+        }
+      ],
+      "rejectedCandidates": [],
+      "deduplicatedCandidates": 0,
+      "scannerResults": {
+        "report": {
+          "ran": [],
+          "skipped": [
+            {
+              "name": "gitleaks",
+              "reason": "not installed"
+            },
+            {
+              "name": "semgrep",
+              "reason": "not installed"
+            }
+          ]
+        },
+        "findings": []
+      },
+      "verification": {
+        "evidence": "snapshot_validated",
+        "semantic": "unavailable",
+        "note": "Exact snapshot evidence validated; independent semantic verification unavailable (confirmed=0, probable=0, rejected=0, pre_existing=0, needs_clarification=0, unverified=7). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.",
+        "verifier": {
+          "attempted": true,
+          "completed": false,
+          "unavailableReason": "Verification timed out after 180000ms.",
+          "requests": 1,
+          "counts": {
+            "confirmed": 0,
+            "probable": 0,
+            "rejected": 0,
+            "pre_existing": 0,
+            "needs_clarification": 0,
+            "unverified": 7
+          },
+          "rejectedResults": [],
+          "limitations": [
+            "Semantic verification is an independent bounded model check; it reduces but does not prove absence of defects.",
+            "Quote/static tiers use immutable snapshot evidence; runtime execution is not performed in R5.",
+            "Reviewer agreement or confidence is not treated as proof."
+          ]
+        }
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 24091,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 36.216762,
+        "estimatedOutputTokens": 1666,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      },
+      "requests": 2,
+      "durationMs": 180116,
+      "model": {
+        "status": "completed"
+      },
+      "review": {
+        "profile": "standard",
+        "privacy": "standard",
+        "provider": "qoder-cli",
+        "transport": "subscription",
+        "remoteSourceTransfer": true,
+        "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+        "budgets": {
+          "maxInputTokensPerCall": 24000,
+          "maxTotalInputTokens": 100000,
+          "maxOutputTokensPerCall": 4096,
+          "maxTotalOutputTokens": 40960,
+          "maxRequests": 10,
+          "timeoutMs": 180000,
+          "maxParallel": 2
+        },
+        "usage": {
+          "requests": 2,
+          "estimatedInputTokens": 24091,
+          "providerUsageAvailable": false,
+          "providerUsageComplete": false,
+          "providerCredits": 36.216762,
+          "estimatedOutputTokens": 1666,
+          "source": "estimated",
+          "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+        }
+      },
+      "retrieval": {
+        "version": "r4-context-plan-v1",
+        "groups": [
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1",
+              "src/guard/provider.ts::symbol:callOllama#part-1",
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "contractIds": [
+              "src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/provider.ts#callOllama@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/provider.ts#runLlmReview@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/provider.ts#runLlmReview@old:0226182465810bb77a9b8c96dbaf6ca58ce48143"
+            ],
+            "symbols": [
+              "callCli",
+              "callOllama",
+              "runLlmReview"
+            ],
+            "changedFiles": [
+              "src/guard/provider.ts"
+            ],
+            "spanIds": [
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:272-272:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:277-277:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:143-171:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:247-315:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:86-138:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/provider.ts:156-209:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/provider.ts:82-83:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:143-171:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:247-315:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:86-138:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/provider.ts:156-209:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/provider.ts:247-251:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/provider.ts:156-160:resolved",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:new:src/guard/schema.ts:1-59:snapshot",
+              "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:old:src/guard/schema.ts:1-59:snapshot"
+            ]
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1",
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1",
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1",
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "contractIds": [
+              "src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/rules-loader.ts#getDefaultModel@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/rules-loader.ts#loadGuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/rules-loader.ts#loadGuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+              "src/guard/schema.ts#GuardConfigSchema@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/schema.ts#GuardConfigSchema@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+              "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+              "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143"
+            ],
+            "symbols": [
+              "GuardConfig",
+              "GuardConfigSchema",
+              "autoDetectProvider",
+              "getDefaultModel",
+              "loadGuardConfig"
+            ],
+            "changedFiles": [
+              "src/guard/rules-loader.ts",
+              "src/guard/schema.ts",
+              "src/guard/types.ts"
+            ],
+            "spanIds": [
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:176-201:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:206-241:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:247-315:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:115-115:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:117-122:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:93-123:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:115-150:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:156-209:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:85-110:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:114-114:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:119-119:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:93-120:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:129-165:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:168-175:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:93-123:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/schema.ts:54-59:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/types.ts:59-68:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:117-119:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:120-122:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:93-120:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/schema.ts:54-59:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/types.ts:59-68:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:129-165:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:168-175:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:93-123:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/schema.ts:54-59:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/types.ts:59-68:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/rules-loader.ts:93-120:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/schema.ts:54-59:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/types.ts:59-68:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/rules-loader.ts:93-93:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/schema.ts:54-59:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/types.ts:59-68:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/rules-loader.ts:93-93:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/schema.ts:54-59:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/types.ts:59-68:resolved",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:new:src/guard/schema.ts:54-59:snapshot",
+              "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:old:src/guard/schema.ts:54-59:snapshot"
+            ]
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "src/guard/provider.ts"
+            ],
+            "spanIds": [
+              "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:139-142:snapshot",
+              "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:172-175:snapshot",
+              "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:79-85:snapshot",
+              "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:old:src/guard/provider.ts:79-81:snapshot",
+              "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:old:src/guard/provider.ts:82-84:snapshot"
+            ]
+          },
+          {
+            "id": "unit:src/guard/rules-loader.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "src/guard/rules-loader.ts"
+            ],
+            "spanIds": [
+              "unit:src/guard/rules-loader.ts::file:<file>#part-1:changed_implementation:new:src/guard/rules-loader.ts:124-128:snapshot",
+              "unit:src/guard/rules-loader.ts::file:<file>#part-1:changed_implementation:new:src/guard/rules-loader.ts:166-167:snapshot"
+            ]
+          }
+        ],
+        "spans": [
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:86-138:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 86,
+            "lineEnd": 138,
+            "excerpt": "async function callCli(\n  command: string,\n  fullPrompt: string,\n): Promise<string> {\n  const { execSync } = await import('child_process');\n  const fs = await import('fs');\n  const path = await import('path');\n  const os = await import('os');\n\n  // Write prompt to a temp file (avoids ARG_MAX limits on large diffs)\n  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');\n\n  try {\n    let result: string;\n\n    switch (command) {\n      case 'claude-cli':\n        // Claude CLI accepts prompt via stdin pipe with --print flag\n        result = execSync(`cat \"${tmpFile}\" | claude --print`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      case 'gemini-cli':\n        // Gemini CLI accepts prompt via -p flag\n        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      case 'kiro-cli':\n        // Kiro CLI accepts prompt via stdin in non-interactive mode\n        result = execSync(`cat \"${tmpFile}\" | kiro-cli chat --no-interactive \"Review and respond with JSON only.\"`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      default:\n        throw new Error(`Unknown CLI provider: ${command}`);\n    }\n\n    return result;\n  } finally {\n    try { fs.unlinkSync(tmpFile); } catch {}\n  }\n}",
+            "symbol": "callCli",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 403
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:143-171:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callOllama#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 143,
+            "lineEnd": 171,
+            "excerpt": "async function callOllama(\n  model: string,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const baseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';\n  const url = `${baseUrl}/api/chat`;\n\n  const response = await fetch(url, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model: model || 'llama3',\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: userPrompt },\n      ],\n      stream: false,\n      format: 'json',\n    }),\n  });\n\n  if (!response.ok) {\n    throw new Error(`Ollama error: ${response.status} ${response.statusText}`);\n  }\n\n  const data = await response.json() as any;\n  return data.message?.content ?? '';\n}",
+            "symbol": "callOllama",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 209
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/provider.ts:247-315:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 247,
+            "lineEnd": 315,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      switch (config.provider) {\n        case 'openai':\n          rawResponse = await callOpenAI(config, systemPrompt, prompt);\n          break;\n        case 'gemini':\n          rawResponse = await callGemini(config, systemPrompt, prompt);\n          break;\n        case 'ollama':\n          rawResponse = await callOllama(config.model, systemPrompt, prompt);\n          break;\n        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);\n          break;\n        default:\n          throw new Error(`Unsupported provider: ${config.provider}`);\n      }\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "runLlmReview",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 590
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/provider.ts:82-83:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callOllama#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 82,
+            "lineEnd": 83,
+            "excerpt": "/**\n * Call Gemini API with structured output enforcement.",
+            "symbol": "callOllama",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/provider.ts:156-209:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 156,
+            "lineEnd": 209,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      rawResponse = config.provider === 'openai'\n        ? await callOpenAI(config, systemPrompt, prompt)\n        : await callGemini(config, systemPrompt, prompt);\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "runLlmReview",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 468
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:93-123:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 93,
+            "lineEnd": 123,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const explicitProvider = process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider as string | undefined;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || '') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  // Auto-detect provider if not explicitly set\n  const provider = explicitProvider || autoDetectProvider(apiKey);\n\n  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };\n}",
+            "symbol": "loadGuardConfig",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 291
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:129-165:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 129,
+            "lineEnd": 165,
+            "excerpt": "function autoDetectProvider(apiKey?: string): string {\n  const { execSync } = require('child_process');\n\n  // Check for CLI tools first (no API key needed)\n  const cliChecks: Array<[string, string]> = [\n    ['claude', 'claude-cli'],\n    ['gemini', 'gemini-cli'],\n    ['kiro-cli', 'kiro-cli'],\n  ];\n\n  for (const [cmd, provider] of cliChecks) {\n    try {\n      execSync(`${cmd} --version`, { stdio: 'ignore', timeout: 3000 });\n      return provider;\n    } catch {\n      // Not available, try next\n    }\n  }\n\n  // Check for Ollama (local, no key needed)\n  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';\n  } catch {\n    // Not available\n  }\n\n  // Fall back to API-based providers if key is available\n  if (apiKey) {\n    if (process.env.GEMINI_API_KEY) return 'gemini';\n    if (process.env.OPENAI_API_KEY) return 'openai';\n    return 'gemini'; // default API provider\n  }\n\n  // Nothing found — default to gemini-cli and let it fail with a clear error\n  return 'gemini-cli';\n}",
+            "symbol": "autoDetectProvider",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 273
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/rules-loader.ts:168-175:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 168,
+            "lineEnd": 175,
+            "excerpt": "function getDefaultModel(provider: string): string {\n  switch (provider) {\n    case 'gemini': return 'gemini-2.0-flash-exp';\n    case 'openai': return 'gpt-4o';\n    case 'ollama': return 'llama3';\n    default: return ''; // CLI providers don't need a model specified\n  }\n}",
+            "symbol": "getDefaultModel",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 86
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:93-120:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 93,
+            "lineEnd": 120,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const provider = (process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider || 'gemini') as string;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || 'gemini-2.0-flash-exp') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });\n  if (!result.success) {\n    throw new Error(`Invalid guard config: ${result.error.issues.map((i) => i.message).join(', ')}`);\n  }\n\n  return result.data as GuardConfig;\n}",
+            "symbol": "loadGuardConfig",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 294
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:117-119:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 117,
+            "lineEnd": 119,
+            "excerpt": "  }\n\n  return result.data as GuardConfig;",
+            "symbol": "autoDetectProvider",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 28
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/rules-loader.ts:120-122:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 120,
+            "lineEnd": 122,
+            "excerpt": "}\n\n/** Find the first existing rules file in the project. */",
+            "symbol": "getDefaultModel",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 33
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/schema.ts:54-59:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/schema.ts",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),\n  model: z.string().default(''),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 81
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:new:src/guard/schema.ts:54-59:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "schema",
+            "side": "new",
+            "path": "src/guard/schema.ts",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),\n  model: z.string().default(''),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed schema file on new snapshot side",
+            "estimatedTokens": 77
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/schema.ts:54-59:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/schema.ts",
+            "digest": "50638c51f0d2bf6a31de720a7bb31e6e220ac8676657686e0a7199989c1be08c",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai']).default('gemini'),\n  model: z.string().default('gemini-2.0-flash-exp'),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 73
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:old:src/guard/schema.ts:54-59:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "schema",
+            "side": "old",
+            "path": "src/guard/schema.ts",
+            "digest": "50638c51f0d2bf6a31de720a7bb31e6e220ac8676657686e0a7199989c1be08c",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai']).default('gemini'),\n  model: z.string().default('gemini-2.0-flash-exp'),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed schema file on old snapshot side",
+            "estimatedTokens": 69
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:new:src/guard/types.ts:59-68:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/types.ts",
+            "digest": "b9bdfe58d6272d7209ced5fa82f626521570e339dd80263db901e9784ac45982",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */\n  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 138
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:changed_implementation:old:src/guard/types.ts:59-68:snapshot",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/types.ts",
+            "digest": "e40eaff8d25c5c0e762e4db8ccf2cf9869ee6bf2c107c976290be8dfaae6074e",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' */\n  provider: 'gemini' | 'openai';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 99
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:79-85:snapshot",
+            "groupId": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 79,
+            "lineEnd": 85,
+            "excerpt": "  return text.slice(firstBrace, lastBrace + 1);\n}\n\n/**\n * Call a CLI-based provider (claude, gemini, kiro).\n * These use the user's existing authenticated session — no API key needed.\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 63
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:139-142:snapshot",
+            "groupId": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 139,
+            "lineEnd": 142,
+            "excerpt": "\n/**\n * Call Ollama local inference.\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 27
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:new:src/guard/provider.ts:172-175:snapshot",
+            "groupId": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 172,
+            "lineEnd": 175,
+            "excerpt": "\n/**\n * Call Gemini API with structured output enforcement.\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 33
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:old:src/guard/provider.ts:79-81:snapshot",
+            "groupId": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 79,
+            "lineEnd": 81,
+            "excerpt": "  return text.slice(firstBrace, lastBrace + 1);\n}\n",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 29
+          },
+          {
+            "id": "unit:src/guard/provider.ts::file:<file>#part-1:changed_implementation:old:src/guard/provider.ts:82-84:snapshot",
+            "groupId": "unit:src/guard/provider.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/provider.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 82,
+            "lineEnd": 84,
+            "excerpt": "/**\n * Call Gemini API with structured output enforcement.\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 32
+          },
+          {
+            "id": "unit:src/guard/rules-loader.ts::file:<file>#part-1:changed_implementation:new:src/guard/rules-loader.ts:124-128:snapshot",
+            "groupId": "unit:src/guard/rules-loader.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 124,
+            "lineEnd": 128,
+            "excerpt": "\n/**\n * Auto-detect the best available provider.\n * Priority: existing CLI tools (free, already authenticated) > API keys.\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 49
+          },
+          {
+            "id": "unit:src/guard/rules-loader.ts::file:<file>#part-1:changed_implementation:new:src/guard/rules-loader.ts:166-167:snapshot",
+            "groupId": "unit:src/guard/rules-loader.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 166,
+            "lineEnd": 167,
+            "excerpt": "\n/** Get the default model for a provider. */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 29
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/provider.ts:247-251:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 247,
+            "lineEnd": 251,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {",
+            "symbol": "runLlmReview",
+            "definitionId": "src/guard/provider.ts#runLlmReview@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for runLlmReview",
+            "estimatedTokens": 49
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/provider.ts:156-160:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 156,
+            "lineEnd": 160,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {",
+            "symbol": "runLlmReview",
+            "definitionId": "src/guard/provider.ts#runLlmReview@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for runLlmReview",
+            "estimatedTokens": 49
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/rules-loader.ts:93-93:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 93,
+            "lineEnd": 93,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {",
+            "symbol": "loadGuardConfig",
+            "definitionId": "src/guard/rules-loader.ts#loadGuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for loadGuardConfig",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/rules-loader.ts:93-93:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 93,
+            "lineEnd": 93,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {",
+            "symbol": "loadGuardConfig",
+            "definitionId": "src/guard/rules-loader.ts#loadGuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for loadGuardConfig",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/schema.ts:54-59:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/guard/schema.ts",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),\n  model: z.string().default(''),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "definitionId": "src/guard/schema.ts#GuardConfigSchema@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported VariableDeclaration public contract for GuardConfigSchema",
+            "estimatedTokens": 80
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/schema.ts:54-59:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "old",
+            "path": "src/guard/schema.ts",
+            "digest": "50638c51f0d2bf6a31de720a7bb31e6e220ac8676657686e0a7199989c1be08c",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai']).default('gemini'),\n  model: z.string().default('gemini-2.0-flash-exp'),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "definitionId": "src/guard/schema.ts#GuardConfigSchema@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported VariableDeclaration public contract for GuardConfigSchema",
+            "estimatedTokens": 71
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:new:src/guard/types.ts:59-68:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/guard/types.ts",
+            "digest": "b9bdfe58d6272d7209ced5fa82f626521570e339dd80263db901e9784ac45982",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */\n  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported InterfaceDeclaration public contract for GuardConfig",
+            "estimatedTokens": 136
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:public_contract:old:src/guard/types.ts:59-68:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "old",
+            "path": "src/guard/types.ts",
+            "digest": "e40eaff8d25c5c0e762e4db8ccf2cf9869ee6bf2c107c976290be8dfaae6074e",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' */\n  provider: 'gemini' | 'openai';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported InterfaceDeclaration public contract for GuardConfig",
+            "estimatedTokens": 97
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:86-138:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 86,
+            "lineEnd": 138,
+            "excerpt": "async function callCli(\n  command: string,\n  fullPrompt: string,\n): Promise<string> {\n  const { execSync } = await import('child_process');\n  const fs = await import('fs');\n  const path = await import('path');\n  const os = await import('os');\n\n  // Write prompt to a temp file (avoids ARG_MAX limits on large diffs)\n  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');\n\n  try {\n    let result: string;\n\n    switch (command) {\n      case 'claude-cli':\n        // Claude CLI accepts prompt via stdin pipe with --print flag\n        result = execSync(`cat \"${tmpFile}\" | claude --print`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      case 'gemini-cli':\n        // Gemini CLI accepts prompt via -p flag\n        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      case 'kiro-cli':\n        // Kiro CLI accepts prompt via stdin in non-interactive mode\n        result = execSync(`cat \"${tmpFile}\" | kiro-cli chat --no-interactive \"Review and respond with JSON only.\"`, {\n          encoding: 'utf-8',\n          timeout: 120_000,\n          maxBuffer: 10 * 1024 * 1024,\n        });\n        break;\n\n      default:\n        throw new Error(`Unknown CLI provider: ${command}`);\n    }\n\n    return result;\n  } finally {\n    try { fs.unlinkSync(tmpFile); } catch {}\n  }\n}",
+            "symbol": "callCli",
+            "definitionId": "src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for callCli",
+            "estimatedTokens": 400
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:143-171:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callOllama#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 143,
+            "lineEnd": 171,
+            "excerpt": "async function callOllama(\n  model: string,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const baseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';\n  const url = `${baseUrl}/api/chat`;\n\n  const response = await fetch(url, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model: model || 'llama3',\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: userPrompt },\n      ],\n      stream: false,\n      format: 'json',\n    }),\n  });\n\n  if (!response.ok) {\n    throw new Error(`Ollama error: ${response.status} ${response.statusText}`);\n  }\n\n  const data = await response.json() as any;\n  return data.message?.content ?? '';\n}",
+            "symbol": "callOllama",
+            "definitionId": "src/guard/provider.ts#callOllama@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for callOllama",
+            "estimatedTokens": 206
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/provider.ts:247-315:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 247,
+            "lineEnd": 315,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      switch (config.provider) {\n        case 'openai':\n          rawResponse = await callOpenAI(config, systemPrompt, prompt);\n          break;\n        case 'gemini':\n          rawResponse = await callGemini(config, systemPrompt, prompt);\n          break;\n        case 'ollama':\n          rawResponse = await callOllama(config.model, systemPrompt, prompt);\n          break;\n        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);\n          break;\n        default:\n          throw new Error(`Unsupported provider: ${config.provider}`);\n      }\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "runLlmReview",
+            "definitionId": "src/guard/provider.ts#runLlmReview@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for runLlmReview",
+            "estimatedTokens": 587
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/provider.ts:156-209:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 156,
+            "lineEnd": 209,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      rawResponse = config.provider === 'openai'\n        ? await callOpenAI(config, systemPrompt, prompt)\n        : await callGemini(config, systemPrompt, prompt);\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "runLlmReview",
+            "definitionId": "src/guard/provider.ts#runLlmReview@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for runLlmReview",
+            "estimatedTokens": 465
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:93-123:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 93,
+            "lineEnd": 123,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const explicitProvider = process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider as string | undefined;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || '') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  // Auto-detect provider if not explicitly set\n  const provider = explicitProvider || autoDetectProvider(apiKey);\n\n  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };\n}",
+            "symbol": "loadGuardConfig",
+            "definitionId": "src/guard/rules-loader.ts#loadGuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for loadGuardConfig",
+            "estimatedTokens": 288
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:129-165:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 129,
+            "lineEnd": 165,
+            "excerpt": "function autoDetectProvider(apiKey?: string): string {\n  const { execSync } = require('child_process');\n\n  // Check for CLI tools first (no API key needed)\n  const cliChecks: Array<[string, string]> = [\n    ['claude', 'claude-cli'],\n    ['gemini', 'gemini-cli'],\n    ['kiro-cli', 'kiro-cli'],\n  ];\n\n  for (const [cmd, provider] of cliChecks) {\n    try {\n      execSync(`${cmd} --version`, { stdio: 'ignore', timeout: 3000 });\n      return provider;\n    } catch {\n      // Not available, try next\n    }\n  }\n\n  // Check for Ollama (local, no key needed)\n  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';\n  } catch {\n    // Not available\n  }\n\n  // Fall back to API-based providers if key is available\n  if (apiKey) {\n    if (process.env.GEMINI_API_KEY) return 'gemini';\n    if (process.env.OPENAI_API_KEY) return 'openai';\n    return 'gemini'; // default API provider\n  }\n\n  // Nothing found — default to gemini-cli and let it fail with a clear error\n  return 'gemini-cli';\n}",
+            "symbol": "autoDetectProvider",
+            "definitionId": "src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for autoDetectProvider",
+            "estimatedTokens": 270
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/rules-loader.ts:168-175:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 168,
+            "lineEnd": 175,
+            "excerpt": "function getDefaultModel(provider: string): string {\n  switch (provider) {\n    case 'gemini': return 'gemini-2.0-flash-exp';\n    case 'openai': return 'gpt-4o';\n    case 'ollama': return 'llama3';\n    default: return ''; // CLI providers don't need a model specified\n  }\n}",
+            "symbol": "getDefaultModel",
+            "definitionId": "src/guard/rules-loader.ts#getDefaultModel@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for getDefaultModel",
+            "estimatedTokens": 83
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/rules-loader.ts:93-120:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 93,
+            "lineEnd": 120,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const provider = (process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider || 'gemini') as string;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || 'gemini-2.0-flash-exp') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });\n  if (!result.success) {\n    throw new Error(`Invalid guard config: ${result.error.issues.map((i) => i.message).join(', ')}`);\n  }\n\n  return result.data as GuardConfig;\n}",
+            "symbol": "loadGuardConfig",
+            "definitionId": "src/guard/rules-loader.ts#loadGuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for loadGuardConfig",
+            "estimatedTokens": 291
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/schema.ts:54-59:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/schema.ts",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),\n  model: z.string().default(''),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "definitionId": "src/guard/schema.ts#GuardConfigSchema@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved VariableDeclaration declaration for GuardConfigSchema",
+            "estimatedTokens": 78
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/schema.ts:54-59:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/guard/schema.ts",
+            "digest": "50638c51f0d2bf6a31de720a7bb31e6e220ac8676657686e0a7199989c1be08c",
+            "lineStart": 54,
+            "lineEnd": 59,
+            "excerpt": "export const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai']).default('gemini'),\n  model: z.string().default('gemini-2.0-flash-exp'),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "GuardConfigSchema",
+            "definitionId": "src/guard/schema.ts#GuardConfigSchema@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved VariableDeclaration declaration for GuardConfigSchema",
+            "estimatedTokens": 70
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:new:src/guard/types.ts:59-68:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/guard/types.ts",
+            "digest": "b9bdfe58d6272d7209ced5fa82f626521570e339dd80263db901e9784ac45982",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama' */\n  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'ollama';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for GuardConfig",
+            "estimatedTokens": 135
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:definition:old:src/guard/types.ts:59-68:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/guard/types.ts",
+            "digest": "e40eaff8d25c5c0e762e4db8ccf2cf9869ee6bf2c107c976290be8dfaae6074e",
+            "lineStart": 59,
+            "lineEnd": 68,
+            "excerpt": "export interface GuardConfig {\n  /** LLM provider: 'gemini' | 'openai' */\n  provider: 'gemini' | 'openai';\n  /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */\n  model: string;\n  /** API key (resolved from env if not set). */\n  apiKey?: string;\n  /** OpenAI-compatible base URL (for openai provider). */\n  baseUrl?: string;\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for GuardConfig",
+            "estimatedTokens": 96
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:272-272:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callOllama#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 272,
+            "lineEnd": 272,
+            "excerpt": "          rawResponse = await callOllama(config.model, systemPrompt, prompt);",
+            "symbol": "callOllama",
+            "definitionId": "src/guard/provider.ts#callOllama@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/guard/provider.ts::callOllama from runLlmReview",
+            "estimatedTokens": 33
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:277-277:resolved",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 277,
+            "lineEnd": 277,
+            "excerpt": "          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);",
+            "symbol": "callCli",
+            "definitionId": "src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/guard/provider.ts::callCli from runLlmReview",
+            "estimatedTokens": 35
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:176-201:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 176,
+            "lineEnd": 201,
+            "excerpt": "async function callGemini(\n  config: GuardConfig,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const { GoogleGenerativeAI } = await import('@google/generative-ai');\n\n  if (!config.apiKey) {\n    throw new Error('No API key. Set GEMINI_API_KEY or SKANNR_GUARD_API_KEY.');\n  }\n\n  const genAI = new GoogleGenerativeAI(config.apiKey);\n  const model = genAI.getGenerativeModel({\n    model: config.model,\n    generationConfig: {\n      responseMimeType: 'application/json',\n    },\n  });\n\n  const result = await model.generateContent({\n    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],\n    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },\n  });\n\n  return result.response.text();\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from callGemini",
+            "estimatedTokens": 197
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:206-241:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 206,
+            "lineEnd": 241,
+            "excerpt": "async function callOpenAI(\n  config: GuardConfig,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const baseUrl = config.baseUrl || 'https://api.openai.com/v1';\n  const url = `${baseUrl}/chat/completions`;\n\n  if (!config.apiKey) {\n    throw new Error('No API key. Set OPENAI_API_KEY or SKANNR_GUARD_API_KEY.');\n  }\n\n  const response = await fetch(url, {\n    method: 'POST',\n    headers: {\n      'Content-Type': 'application/json',\n      'Authorization': `Bearer ${config.apiKey}`,\n    },\n    body: JSON.stringify({\n      model: config.model,\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: userPrompt },\n      ],\n      response_format: { type: 'json_object' },\n      temperature: 0.1,\n    }),\n  });\n\n  if (!response.ok) {\n    throw new Error(`OpenAI API error: ${response.status} ${response.statusText}`);\n  }\n\n  const data = await response.json() as any;\n  return data.choices?.[0]?.message?.content ?? '';\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from callOpenAI",
+            "estimatedTokens": 260
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/provider.ts:247-315:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/provider.ts",
+            "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+            "lineStart": 247,
+            "lineEnd": 315,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      switch (config.provider) {\n        case 'openai':\n          rawResponse = await callOpenAI(config, systemPrompt, prompt);\n          break;\n        case 'gemini':\n          rawResponse = await callGemini(config, systemPrompt, prompt);\n          break;\n        case 'ollama':\n          rawResponse = await callOllama(config.model, systemPrompt, prompt);\n          break;\n        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);\n          break;\n        default:\n          throw new Error(`Unsupported provider: ${config.provider}`);\n      }\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from runLlmReview",
+            "estimatedTokens": 587
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:85-110:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 85,
+            "lineEnd": 110,
+            "excerpt": "async function callGemini(\n  config: GuardConfig,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const { GoogleGenerativeAI } = await import('@google/generative-ai');\n\n  if (!config.apiKey) {\n    throw new Error('No API key. Set GEMINI_API_KEY or SKANNR_GUARD_API_KEY.');\n  }\n\n  const genAI = new GoogleGenerativeAI(config.apiKey);\n  const model = genAI.getGenerativeModel({\n    model: config.model,\n    generationConfig: {\n      responseMimeType: 'application/json',\n    },\n  });\n\n  const result = await model.generateContent({\n    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],\n    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },\n  });\n\n  return result.response.text();\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from callGemini",
+            "estimatedTokens": 197
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:115-150:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 115,
+            "lineEnd": 150,
+            "excerpt": "async function callOpenAI(\n  config: GuardConfig,\n  systemPrompt: string,\n  userPrompt: string,\n): Promise<string> {\n  const baseUrl = config.baseUrl || 'https://api.openai.com/v1';\n  const url = `${baseUrl}/chat/completions`;\n\n  if (!config.apiKey) {\n    throw new Error('No API key. Set OPENAI_API_KEY or SKANNR_GUARD_API_KEY.');\n  }\n\n  const response = await fetch(url, {\n    method: 'POST',\n    headers: {\n      'Content-Type': 'application/json',\n      'Authorization': `Bearer ${config.apiKey}`,\n    },\n    body: JSON.stringify({\n      model: config.model,\n      messages: [\n        { role: 'system', content: systemPrompt },\n        { role: 'user', content: userPrompt },\n      ],\n      response_format: { type: 'json_object' },\n      temperature: 0.1,\n    }),\n  });\n\n  if (!response.ok) {\n    throw new Error(`OpenAI API error: ${response.status} ${response.statusText}`);\n  }\n\n  const data = await response.json() as any;\n  return data.choices?.[0]?.message?.content ?? '';\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from callOpenAI",
+            "estimatedTokens": 260
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/provider.ts:156-209:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/provider.ts",
+            "digest": "2c1b9b25c5280509f3d7a6afafcce5ed77898f3fa0179a85acc6383353620c83",
+            "lineStart": 156,
+            "lineEnd": 209,
+            "excerpt": "export async function runLlmReview(\n  config: GuardConfig,\n  rules: GuardRule[],\n  units: SymbolDiffUnit[],\n): Promise<ReviewResponse> {\n  const systemPrompt = buildSystemPrompt(rules);\n  const userPrompt = buildUserPrompt(units);\n\n  let lastError: string | null = null;\n\n  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {\n    const prompt = attempt === 0\n      ? userPrompt\n      : `${userPrompt}\\n\\n[RETRY: Your last response didn't match the required schema. Error: ${lastError}. Return ONLY valid JSON matching the schema.]`;\n\n    let rawResponse: string;\n    try {\n      rawResponse = config.provider === 'openai'\n        ? await callOpenAI(config, systemPrompt, prompt)\n        : await callGemini(config, systemPrompt, prompt);\n    } catch (err) {\n      throw new Error(\n        `Provider call failed (${config.provider}): ${err instanceof Error ? err.message : String(err)}`,\n      );\n    }\n\n    // Extract and validate JSON\n    try {\n      const jsonStr = extractJson(rawResponse);\n      const parsed = JSON.parse(jsonStr);\n      const result = ReviewResponseSchema.safeParse(parsed);\n\n      if (result.success) {\n        // Enforce: fixable field must match the rule definition\n        for (const violation of result.data.violations) {\n          const rule = rules.find((r) => r.id === violation.rule_id);\n          if (rule) {\n            violation.fixable = rule.fixable;\n          }\n        }\n        return result.data;\n      }\n\n      lastError = result.error.issues\n        .map((i) => `${i.path.join('.')}: ${i.message}`)\n        .join('; ');\n    } catch (err) {\n      lastError = err instanceof Error ? err.message : String(err);\n    }\n  }\n\n  // All retries exhausted\n  throw new Error(`LLM response failed schema validation after ${MAX_RETRIES + 1} attempts: ${lastError}`);\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from runLlmReview",
+            "estimatedTokens": 464
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:93-123:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 93,
+            "lineEnd": 123,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const explicitProvider = process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider as string | undefined;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || '') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  // Auto-detect provider if not explicitly set\n  const provider = explicitProvider || autoDetectProvider(apiKey);\n\n  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from loadGuardConfig",
+            "estimatedTokens": 287
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:115-115:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 115,
+            "lineEnd": 115,
+            "excerpt": "  const provider = explicitProvider || autoDetectProvider(apiKey);",
+            "symbol": "autoDetectProvider",
+            "definitionId": "src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/guard/rules-loader.ts::autoDetectProvider from provider",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:new:src/guard/rules-loader.ts:117-122:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1",
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+            "lineStart": 117,
+            "lineEnd": 122,
+            "excerpt": "  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };",
+            "symbol": "getDefaultModel",
+            "definitionId": "src/guard/rules-loader.ts#getDefaultModel@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/guard/rules-loader.ts::getDefaultModel from loadGuardConfig",
+            "estimatedTokens": 49
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:93-120:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 93,
+            "lineEnd": 120,
+            "excerpt": "export function loadGuardConfig(root: string): GuardConfig {\n  const configPath = path.join(root, '.skannr', 'guard.json');\n\n  let rawConfig: Record<string, unknown> = {};\n  if (fs.existsSync(configPath)) {\n    try {\n      rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));\n    } catch {\n      // Fall through to defaults + env\n    }\n  }\n\n  // Env vars override file config\n  const provider = (process.env.SKANNR_GUARD_PROVIDER || rawConfig.provider || 'gemini') as string;\n  const model = (process.env.SKANNR_GUARD_MODEL || rawConfig.model || 'gemini-2.0-flash-exp') as string;\n  const apiKey = process.env.SKANNR_GUARD_API_KEY\n    || process.env.GEMINI_API_KEY\n    || process.env.OPENAI_API_KEY\n    || (rawConfig.apiKey as string | undefined);\n  const baseUrl = process.env.OPENAI_BASE_URL || (rawConfig.baseUrl as string | undefined);\n\n  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });\n  if (!result.success) {\n    throw new Error(`Invalid guard config: ${result.error.issues.map((i) => i.message).join(', ')}`);\n  }\n\n  return result.data as GuardConfig;\n}",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from loadGuardConfig",
+            "estimatedTokens": 290
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:114-114:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/schema.ts::symbol:GuardConfigSchema#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 114,
+            "lineEnd": 114,
+            "excerpt": "  const result = GuardConfigSchema.safeParse({ provider, model, apiKey, baseUrl });",
+            "symbol": "GuardConfigSchema",
+            "definitionId": "src/guard/schema.ts#GuardConfigSchema@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/guard/schema.ts::GuardConfigSchema from result",
+            "estimatedTokens": 35
+          },
+          {
+            "id": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:call_site:old:src/guard/rules-loader.ts:119-119:resolved",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/types.ts::symbol:GuardConfig#part-1"
+            ],
+            "kind": "call_site",
+            "side": "old",
+            "path": "src/guard/rules-loader.ts",
+            "digest": "136866c4107643bdffb7c2d957360e410b19099a9557fe93dae84471e0fa7e44",
+            "lineStart": 119,
+            "lineEnd": 119,
+            "excerpt": "  return result.data as GuardConfig;",
+            "symbol": "GuardConfig",
+            "definitionId": "src/guard/types.ts#GuardConfig@old:0226182465810bb77a9b8c96dbaf6ca58ce48143",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/guard/types.ts::GuardConfig from loadGuardConfig",
+            "estimatedTokens": 24
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:new:src/guard/schema.ts:1-59:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1",
+              "src/guard/provider.ts::symbol:callOllama#part-1",
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "schema",
+            "side": "new",
+            "path": "src/guard/schema.ts",
+            "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+            "lineStart": 1,
+            "lineEnd": 59,
+            "excerpt": "/**\n * Zod schemas for rules file validation and LLM response contract enforcement.\n * These ensure we never parse free text — all LLM output is validated against\n * a strict schema before being used.\n */\n\nimport { z } from 'zod';\n\n// ---------------------------------------------------------------------------\n// Rules file schema\n// ---------------------------------------------------------------------------\n\nexport const SeveritySchema = z.enum(['low', 'medium', 'high', 'critical']);\n\nexport const RuleSchema = z.object({\n  id: z.string().min(1),\n  description: z.string().min(1),\n  severity: SeveritySchema,\n  fixable: z.boolean(),\n  category: z.string().min(1),\n});\n\nexport const RulesFileSchema = z.object({\n  rules: z.array(RuleSchema).min(1),\n});\n\n// ---------------------------------------------------------------------------\n// Violation / LLM response schema\n// ---------------------------------------------------------------------------\n\nexport const ViolationSchema = z.object({\n  rule_id: z.string().min(1),\n  file: z.string().min(1),\n  symbol: z.string(),\n  line_start: z.number().int().nonnegative(),\n  line_end: z.number().int().nonnegative(),\n  severity: SeveritySchema,\n  confidence: z.number().min(0).max(1),\n  fixable: z.boolean(),\n  message: z.string().min(1),\n  suggested_fix: z.string().optional(),\n});\n\nexport const ReviewResponseSchema = z.object({\n  violations: z.array(ViolationSchema),\n  status: z.enum(['pass', 'fail']),\n  summary: z.string().min(1),\n});\n\n// ---------------------------------------------------------------------------\n// Guard config schema (optional .skannr/guard.json)\n// ---------------------------------------------------------------------------\n\nexport const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),\n  model: z.string().default(''),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "callCli",
+            "provenance": "snapshot",
+            "priority": 5,
+            "reason": "directly related schema file via snapshot dependency graph",
+            "estimatedTokens": 502
+          },
+          {
+            "id": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60:schema:old:src/guard/schema.ts:1-59:snapshot",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1",
+              "src/guard/provider.ts::symbol:callOllama#part-1",
+              "src/guard/provider.ts::symbol:runLlmReview#part-1"
+            ],
+            "kind": "schema",
+            "side": "old",
+            "path": "src/guard/schema.ts",
+            "digest": "50638c51f0d2bf6a31de720a7bb31e6e220ac8676657686e0a7199989c1be08c",
+            "lineStart": 1,
+            "lineEnd": 59,
+            "excerpt": "/**\n * Zod schemas for rules file validation and LLM response contract enforcement.\n * These ensure we never parse free text — all LLM output is validated against\n * a strict schema before being used.\n */\n\nimport { z } from 'zod';\n\n// ---------------------------------------------------------------------------\n// Rules file schema\n// ---------------------------------------------------------------------------\n\nexport const SeveritySchema = z.enum(['low', 'medium', 'high', 'critical']);\n\nexport const RuleSchema = z.object({\n  id: z.string().min(1),\n  description: z.string().min(1),\n  severity: SeveritySchema,\n  fixable: z.boolean(),\n  category: z.string().min(1),\n});\n\nexport const RulesFileSchema = z.object({\n  rules: z.array(RuleSchema).min(1),\n});\n\n// ---------------------------------------------------------------------------\n// Violation / LLM response schema\n// ---------------------------------------------------------------------------\n\nexport const ViolationSchema = z.object({\n  rule_id: z.string().min(1),\n  file: z.string().min(1),\n  symbol: z.string(),\n  line_start: z.number().int().nonnegative(),\n  line_end: z.number().int().nonnegative(),\n  severity: SeveritySchema,\n  confidence: z.number().min(0).max(1),\n  fixable: z.boolean(),\n  message: z.string().min(1),\n  suggested_fix: z.string().optional(),\n});\n\nexport const ReviewResponseSchema = z.object({\n  violations: z.array(ViolationSchema),\n  status: z.enum(['pass', 'fail']),\n  summary: z.string().min(1),\n});\n\n// ---------------------------------------------------------------------------\n// Guard config schema (optional .skannr/guard.json)\n// ---------------------------------------------------------------------------\n\nexport const GuardConfigSchema = z.object({\n  provider: z.enum(['gemini', 'openai']).default('gemini'),\n  model: z.string().default('gemini-2.0-flash-exp'),\n  apiKey: z.string().optional(),\n  baseUrl: z.string().optional(),\n});",
+            "symbol": "callCli",
+            "provenance": "snapshot",
+            "priority": 5,
+            "reason": "directly related schema file via snapshot dependency graph",
+            "estimatedTokens": 493
+          }
+        ],
+        "unresolved": [
+          {
+            "kind": "budget",
+            "target": {
+              "file": ""
+            },
+            "reason": "budget",
+            "detail": "Context budget maxTokens=12000, maxSpans=60, maxSpansPerGroup=60 retained 60 span(s) and dropped 6 span(s)."
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/guard/provider.ts",
+              "symbol": "callCli"
+            },
+            "reason": "not-found",
+            "detail": "Symbol callCli was not found in src/guard/provider.ts on the captured old snapshot side.",
+            "file": "src/guard/provider.ts",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callCli#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/guard/provider.ts",
+              "symbol": "callOllama"
+            },
+            "reason": "not-found",
+            "detail": "Symbol callOllama was not found in src/guard/provider.ts on the captured old snapshot side.",
+            "file": "src/guard/provider.ts",
+            "groupId": "contract:src/guard/provider.ts#callCli@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/provider.ts::symbol:callOllama#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/guard/rules-loader.ts",
+              "symbol": "autoDetectProvider"
+            },
+            "reason": "not-found",
+            "detail": "Symbol autoDetectProvider was not found in src/guard/rules-loader.ts on the captured old snapshot side.",
+            "file": "src/guard/rules-loader.ts",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:autoDetectProvider#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/guard/rules-loader.ts",
+              "symbol": "getDefaultModel"
+            },
+            "reason": "not-found",
+            "detail": "Symbol getDefaultModel was not found in src/guard/rules-loader.ts on the captured old snapshot side.",
+            "file": "src/guard/rules-loader.ts",
+            "groupId": "contract:src/guard/rules-loader.ts#autoDetectProvider@new:64df970c37c058c40ebad5b1161f4a1040d1cc60",
+            "unitKeys": [
+              "src/guard/rules-loader.ts::symbol:getDefaultModel#part-1"
+            ]
+          }
+        ],
+        "budget": {
+          "maxTokens": 12000,
+          "usedTokens": 10762,
+          "changedTokens": 3505,
+          "spansRequested": 66,
+          "spansRetrieved": 60,
+          "droppedSpans": 6,
+          "droppedTokens": 2985,
+          "truncated": true,
+          "dropped": [
+            {
+              "path": "src/guard/schema.ts",
+              "side": "new",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 502,
+              "reason": "budget"
+            },
+            {
+              "path": "src/guard/schema.ts",
+              "side": "old",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 493,
+              "reason": "budget"
+            },
+            {
+              "path": "src/guard/schema.ts",
+              "side": "new",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 502,
+              "reason": "budget"
+            },
+            {
+              "path": "src/guard/schema.ts",
+              "side": "old",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 493,
+              "reason": "budget"
+            },
+            {
+              "path": "src/guard/schema.ts",
+              "side": "new",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 502,
+              "reason": "budget"
+            },
+            {
+              "path": "src/guard/schema.ts",
+              "side": "old",
+              "lineStart": 1,
+              "lineEnd": 59,
+              "kind": "schema",
+              "provenance": "snapshot",
+              "estimatedTokens": 493,
+              "reason": "budget"
+            }
+          ]
+        },
+        "index": [
+          {
+            "side": "old",
+            "indexedFiles": 4,
+            "indexedBytes": 14549,
+            "skippedFiles": [],
+            "skippedCount": 0,
+            "truncated": false,
+            "cache": {
+              "key": "9c4cdff294c00601b427541ceeddb3b0a8d8b269424de6ff2fbeb9ac39779ffa",
+              "hit": false,
+              "snapshotId": "old:0226182465810bb77a9b8c96dbaf6ca58ce48143:fd192853e61fb021b88a55920088fde1e403e71f0e20d8eb010e9f0b9bfd58b0",
+              "dependencyDigest": "619706f28be761fa9a23b5d6f10fe24066f9ba93c1132334793aaf1558ee70bc",
+              "configDigest": "ef4c3453980475db173549e0f4733eb57d296be038f4fbd7d580eea46d33da3b",
+              "parserVersion": "ts-morph-21-symbolrefs-v1",
+              "typescriptVersion": "5.3.2"
+            }
+          },
+          {
+            "side": "new",
+            "indexedFiles": 4,
+            "indexedBytes": 19185,
+            "skippedFiles": [],
+            "skippedCount": 0,
+            "truncated": false,
+            "cache": {
+              "key": "bda36c8038803c2e56fd1ba4a1226e740eccb50c31779aaef811e15b5e82488d",
+              "hit": false,
+              "snapshotId": "new:64df970c37c058c40ebad5b1161f4a1040d1cc60:fd192853e61fb021b88a55920088fde1e403e71f0e20d8eb010e9f0b9bfd58b0",
+              "dependencyDigest": "55bf2b7c9b059bfd68f6a74f9d967cf11ee49870eba4181195183275b2bf66c5",
+              "configDigest": "ef4c3453980475db173549e0f4733eb57d296be038f4fbd7d580eea46d33da3b",
+              "parserVersion": "ts-morph-21-symbolrefs-v1",
+              "typescriptVersion": "5.3.2"
+            }
+          }
+        ],
+        "fileGraph": {
+          "files": 8,
+          "edges": 8,
+          "truncated": false,
+          "skipped": 0
+        },
+        "prompt": {
+          "batches": 1,
+          "spansDelivered": 60,
+          "tokensDelivered": 10762,
+          "maxTokensPerBatch": 10762
+        }
+      },
+      "clusters": [
+        {
+          "id": "cluster-1",
+          "causalBehavior": "boundary: Run gemini-cli on Linux with a combined review prompt exceeding the operating system's single-argument limit, such as a 200 KiB prompt on a system with 4 KiB pages.",
+          "trigger": "Run gemini-cli on Linux with a combined review prompt exceeding the operating system's single-argument limit, such as a 200 KiB prompt on a system with 4 KiB pages.",
+          "category": "boundary",
+          "findingIds": [
+            "correctness-2"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/provider.ts",
+              "side": "new",
+              "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+              "lineStart": 114,
+              "lineEnd": 114,
+              "excerpt": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-2",
+          "causalBehavior": "contract_violation: Run a gemini-cli review using native Node.js on Windows with its default cmd.exe shell.",
+          "trigger": "Run a gemini-cli review using native Node.js on Windows with its default cmd.exe shell.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-3"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/provider.ts",
+              "side": "new",
+              "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+              "lineStart": 114,
+              "lineEnd": 114,
+              "excerpt": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-3",
+          "causalBehavior": "contract_violation: Select claude-cli and set SKANNR_GUARD_MODEL to a supported Claude model different from the CLI's default.",
+          "trigger": "Select claude-cli and set SKANNR_GUARD_MODEL to a supported Claude model different from the CLI's default.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-4"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/provider.ts",
+              "side": "new",
+              "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+              "lineStart": 274,
+              "lineEnd": 277,
+              "excerpt": "        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-4",
+          "causalBehavior": "state_transition: Two independent guard processes sharing a temporary directory create their prompt files during the same millisecond, and the second writes before the first CLI reads its file.",
+          "trigger": "Two independent guard processes sharing a temporary directory create their prompt files during the same millisecond, and the second writes before the first CLI reads its file.",
+          "category": "state_transition",
+          "findingIds": [
+            "correctness-1"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/provider.ts",
+              "side": "new",
+              "digest": "b60d10406d9e99e84f2f330be2ffae4aef9adb1c47a4f2060ebea6c6fa8f81d4",
+              "lineStart": 96,
+              "lineEnd": 97,
+              "excerpt": "  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-5",
+          "causalBehavior": "contract_violation: Set .skannr/guard.json to {\"provider\":\"unsupported\",\"model\":42} and call loadGuardConfig.",
+          "trigger": "Set .skannr/guard.json to {\"provider\":\"unsupported\",\"model\":42} and call loadGuardConfig.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-5"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/rules-loader.ts",
+              "side": "new",
+              "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+              "lineStart": 117,
+              "lineEnd": 122,
+              "excerpt": "  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-6",
+          "causalBehavior": "state_transition: No higher-priority CLI is installed, ollama --version exits successfully while the Ollama server is stopped, and a usable OpenAI API key is configured.",
+          "trigger": "No higher-priority CLI is installed, ollama --version exits successfully while the Ollama server is stopped, and a usable OpenAI API key is configured.",
+          "category": "state_transition",
+          "findingIds": [
+            "correctness-6"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/rules-loader.ts",
+              "side": "new",
+              "digest": "9027f61e8e6ac6b79a78d73ec4ab99a170a866d81ad38086846159b5328603f2",
+              "lineStart": 149,
+              "lineEnd": 151,
+              "excerpt": "  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-7",
+          "causalBehavior": "contract_violation: Parse a configuration with an omitted provider through GuardConfigSchema.",
+          "trigger": "Parse a configuration with an omitted provider through GuardConfigSchema.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-7"
+          ],
+          "evidence": [
+            {
+              "path": "src/guard/schema.ts",
+              "side": "new",
+              "digest": "c29954e648c0bb9f3361add898fcc15e851aafc27d1ab99b459b869512df9743",
+              "lineStart": 55,
+              "lineEnd": 55,
+              "excerpt": "  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        }
+      ]
+    }
+  }
+}

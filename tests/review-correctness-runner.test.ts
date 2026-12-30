@@ -395,7 +395,8 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(report.model.error).toMatch(/provider down/i);
     expect(report.verdict).toBe('needs_review');
     expect(report.hunkDispositions.some((h) => h.status === 'incomplete')).toBe(true);
-    expect(report.requests).toBe(2);
+    expect(report.requests).toBe(3);
+    expect(report.verification.verifier?.attempted).toBe(true);
   });
 
 
@@ -598,6 +599,129 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(perCallError).toMatchObject({ limit: 'maxInputTokensPerCall' });
     expect(perCallFake.calls).toHaveLength(0);
   });
+
+  it('bounds correctness batches with tunable defaults and reviews all 70 units in the large fixture', async () => {
+    const makeBody = (n: number, version: number) =>
+      `export function fn${n}(x: number) {\n  return x + ${version};\n}\n`;
+    const base: Record<string, string> = {};
+    const staged: Record<string, string> = {};
+    const bigBase: string[] = [];
+    const bigStaged: string[] = [];
+    for (let n = 0; n < 70; n += 1) {
+      bigBase.push(makeBody(n, 1));
+      bigStaged.push(makeBody(n, 2));
+    }
+    base['src/big.ts'] = bigBase.join('');
+    staged['src/big.ts'] = bigStaged.join('');
+    const repo = track(makeRepo(base, staged));
+    const snapshot = captureStagedSnapshot(repo);
+    const expectedUnits = buildReviewInventory(snapshot).units.length;
+    expect(expectedUnits).toBeGreaterThanOrEqual(70);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 10,
+        timeoutMs: 180000,
+        maxParallel: 2,
+      },
+    });
+    const fake = createFakeAdapter();
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(report.completeness).toBe('complete');
+    expect(result.coverage?.counts.reviewedUnits).toBe(expectedUnits);
+    expect(fake.calls.length).toBeLessThanOrEqual(10);
+    for (const call of fake.calls) {
+      const unitHeaders = call.userPrompt.match(/^--- src\/big\.ts :: .* ---$/gm) ?? [];
+      expect(unitHeaders.length).toBeGreaterThan(0);
+      expect(unitHeaders.length).toBeLessThanOrEqual(8);
+    }
+  }, 30000);
+
+  it('splits a timed-out correctness batch and preserves partial coverage within budget', async () => {
+    const makeBody = (n: number, version: number) =>
+      `export function fn${n}(x: number) {\n  return x + ${version};\n}\n`;
+    const bigBase: string[] = [];
+    const bigStaged: string[] = [];
+    for (let n = 0; n < 70; n += 1) {
+      bigBase.push(makeBody(n, 1));
+      bigStaged.push(makeBody(n, 2));
+    }
+    const repo = track(makeRepo({ 'src/big.ts': bigBase.join('') }, { 'src/big.ts': bigStaged.join('') }));
+    const snapshot = captureStagedSnapshot(repo);
+    const expectedUnits = buildReviewInventory(snapshot).units.length;
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 10,
+        timeoutMs: 180000,
+        maxParallel: 2,
+      },
+    });
+    let timedOutOnce = false;
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (!timedOutOnce) {
+          timedOutOnce = true;
+          throw new ProviderError('timeout', 'ollama', 'simulated batch timeout');
+        }
+        return { text: JSON.stringify({ candidates: [] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(fake.calls.length).toBeLessThanOrEqual(10);
+    expect(result.coverage?.counts.reviewedUnits).toBeGreaterThanOrEqual(16);
+    expect(result.coverage?.counts.reviewedUnits).toBeLessThanOrEqual(expectedUnits);
+    expect(report.completeness).toMatch(/partial|complete/);
+  }, 30000);
+
+  it('reserves time for verification instead of starting another correctness batch near the deadline', async () => {
+    const makeBody = (n: number) => `export function f${n}(x: number) {\n  return x + ${n};\n}\n`;
+    const repo = track(makeRepo(
+      { 'src/a.ts': makeBody(1), 'src/b.ts': makeBody(2) },
+      { 'src/a.ts': makeBody(10), 'src/b.ts': makeBody(20) },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      correctnessMaxUnitsPerBatch: 1,
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 5,
+        timeoutMs: 2500,
+        maxParallel: 1,
+      },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') {
+          return { text: JSON.stringify({ verifications: [] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2200));
+        const file = request.userPrompt.includes('src/a.ts') ? 'src/a.ts' : 'src/b.ts';
+        return { text: JSON.stringify({ candidates: [candidateFor(snapshot, file)] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    const reviewCalls = fake.calls.filter((call) => call.purpose !== 'verification');
+    expect(reviewCalls).toHaveLength(1);
+    expect(report.verification.verifier?.attempted).toBe(true);
+    expect(report.verification.verifier?.requests).toBeGreaterThanOrEqual(1);
+    expect(report.model.error).toMatch(/reserve time for verification/i);
+  }, 30000);
 
   it('enforces the correctness timeout budget and reports useful uncertainty', async () => {
     const repo = track(makeRepo(

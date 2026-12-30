@@ -1,0 +1,2180 @@
+{
+  "schemaVersion": 1,
+  "caseId": "guard-core-symbol-review",
+  "reviewer": {
+    "id": "qoder-cli",
+    "name": "Qoder CLI (subscription benchmark)",
+    "kind": "external-model",
+    "toolVersion": "1.2.8",
+    "model": "Sonus",
+    "modelVersion": null,
+    "effort": "provider-default",
+    "allowances": {
+      "maxRequests": 10,
+      "maxTokens": 40960,
+      "timeoutMs": 180000,
+      "notes": [
+        "Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.",
+        "Mode rules budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.",
+        "Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.",
+        "Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.",
+        "Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools \"\"), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.",
+        "An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.",
+        "Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).",
+        "No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails."
+      ]
+    },
+    "promptAccess": [
+      "opaque reviewer id, case requirements, base snapshot files and candidate.patch",
+      "Guard rules review prompts compiled from the materialized snapshot"
+    ],
+    "toolAccess": [
+      "none (qodercli --tools \"\" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)"
+    ]
+  },
+  "evaluation": {
+    "mode": "rules",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "33480f3131c404cc233b30bf3cf6a301ba249573c5840925faaa28bebb6fa9bb",
+    "execution": "live-provider",
+    "liveInference": true,
+    "budgets": {
+      "maxInputTokensPerCall": 24000,
+      "maxTotalInputTokens": 100000,
+      "maxOutputTokensPerCall": 4096,
+      "maxTotalOutputTokens": 40960,
+      "maxRequests": 10,
+      "timeoutMs": 180000,
+      "maxParallel": 2
+    },
+    "settings": {
+      "scannerPolicy": "enabled",
+      "contextPolicy": "none",
+      "verification": "none"
+    }
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "966fe582e0eae1a3bf572ed37a981161908250b4",
+    "candidateCommit": "64a64f78926252d1db4713ec7c9318f11f1f083b",
+    "fixtureId": "guard-core-2026-07",
+    "fixtureSha256": "992cfe7c8e307e438ef51c3774b29a036a869687865424bedc20c9938739ccd1",
+    "baseTreeSha256": "ecfa83187ba92c2c59dfc3cce67d6f3acaf2b5edc317bc6eb15031a954fd36e7",
+    "candidateTreeSha256": "c54c71f08bc51514d044b1735d7f6fcf4ef7cd9c315eca05e96f6f6f1365b71e",
+    "candidatePatchSha256": "c7b1f1530cacb30e3d0c0e1348eabc79ab92205abf08647ec447612efedf95ec",
+    "changedPaths": [
+      "package.json",
+      "src/cli.ts",
+      "src/guard/call-context.ts",
+      "src/guard/fix-applier.ts",
+      "src/guard/hook-installer.ts",
+      "src/guard/index.ts",
+      "src/guard/provider.ts",
+      "src/guard/review-runner.ts",
+      "src/guard/rules-loader.ts",
+      "src/guard/schema.ts",
+      "src/guard/symbol-diff.ts",
+      "src/guard/types.ts",
+      "src/mcp-server.ts",
+      "tests/guard.test.ts"
+    ],
+    "requirements": [
+      "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+      "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+      "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+      "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+    ]
+  },
+  "startedAt": "2026-12-30T17:49:25.853Z",
+  "finishedAt": "2026-12-30T17:51:13.782Z",
+  "durationMs": 107929,
+  "status": "completed",
+  "failure": null,
+  "findings": [
+    {
+      "id": "finding-1",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/cli.ts",
+      "lineStart": 539,
+      "lineEnd": 544,
+      "severity": "high",
+      "confidence": 0.99,
+      "message": "The install action does not handle dynamic import failures or filesystem errors thrown by installHook.",
+      "evidence": "    const { installHook } = await import('./guard/index');\n    const { installed, message } = installHook(path.resolve(cmdOpts.root));",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-2",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 542,
+      "lineEnd": 542,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The install action uses console.log for command output.",
+      "evidence": "    console.log(message);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-3",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/cli.ts",
+      "lineStart": 550,
+      "lineEnd": 555,
+      "severity": "high",
+      "confidence": 0.99,
+      "message": "The uninstall action does not handle dynamic import failures or filesystem errors thrown by uninstallHook.",
+      "evidence": "    const { uninstallHook } = await import('./guard/index');\n    const { removed, message } = uninstallHook(path.resolve(cmdOpts.root));",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-4",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 553,
+      "lineEnd": 553,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The uninstall action uses console.log for command output.",
+      "evidence": "    console.log(message);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-5",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/cli.ts",
+      "lineStart": 562,
+      "lineEnd": 564,
+      "severity": "high",
+      "confidence": 0.98,
+      "message": "The config action awaits a dynamic import before entering its try block, leaving import failures unhandled.",
+      "evidence": "    const { loadRules, loadGuardConfig } = await import('./guard/index');\n    const root = path.resolve(cmdOpts.root);\n    try {",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-6",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 567,
+      "lineEnd": 567,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log for the configuration heading.",
+      "evidence": "      console.log('\\n  Guard Config:');",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-7",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 568,
+      "lineEnd": 568,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log for provider output.",
+      "evidence": "      console.log(`    Provider: ${config.provider}`);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-8",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 569,
+      "lineEnd": 569,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log for model output.",
+      "evidence": "      console.log(`    Model: ${config.model}`);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-9",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 570,
+      "lineEnd": 570,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log for API key status output.",
+      "evidence": "      console.log(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}`);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-10",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 571,
+      "lineEnd": 571,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log for the rules heading.",
+      "evidence": "      console.log(`\\n  Rules (${rules.length}):`);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-11",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 573,
+      "lineEnd": 573,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The configuration loop uses console.log for each rule.",
+      "evidence": "        console.log(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}`);",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-12",
+      "source": "llm",
+      "ruleId": "no-console-log",
+      "file": "src/cli.ts",
+      "lineStart": 575,
+      "lineEnd": 575,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The config action uses console.log to emit a blank line.",
+      "evidence": "      console.log('');",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-13",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/call-context.ts",
+      "lineStart": 21,
+      "lineEnd": 77,
+      "severity": "medium",
+      "confidence": 0.99,
+      "message": "The function spans 57 lines and combines dependency graph construction, caller discovery, callee discovery, and reference formatting. Extract the graph lookup operations into helpers.",
+      "evidence": "export function enrichWithCallContext(",
+      "symbol": "enrichWithCallContext"
+    },
+    {
+      "id": "finding-14",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/fix-applier.ts",
+      "lineStart": 79,
+      "lineEnd": 141,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The function spans 63 lines and combines grouping violations, reading files, applying replacements, constructing results, and writing files. Extract per-file fix processing into a helper.",
+      "evidence": "export function applyFixes(violations: Violation[], root: string): FixResult[] {",
+      "symbol": "applyFixes"
+    },
+    {
+      "id": "finding-15",
+      "source": "llm",
+      "ruleId": "unused-imports",
+      "file": "src/guard/index.ts",
+      "lineStart": 9,
+      "lineEnd": 9,
+      "severity": "low",
+      "confidence": 1,
+      "message": "installHook and uninstallHook are imported locally but never referenced. The separate re-export already exposes both functions.",
+      "evidence": "import { installHook, uninstallHook } from './hook-installer';",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-16",
+      "source": "llm",
+      "ruleId": "unused-imports",
+      "file": "src/guard/index.ts",
+      "lineStart": 10,
+      "lineEnd": 10,
+      "severity": "low",
+      "confidence": 1,
+      "message": "loadRules and loadGuardConfig are imported locally but never referenced. The separate re-export already exposes both functions.",
+      "evidence": "import { loadRules, loadGuardConfig } from './rules-loader';",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-17",
+      "source": "llm",
+      "ruleId": "unused-imports",
+      "file": "src/guard/index.ts",
+      "lineStart": 11,
+      "lineEnd": 11,
+      "severity": "low",
+      "confidence": 1,
+      "message": "The Violation type is unused locally and is independently re-exported.",
+      "evidence": "import type { GuardResult, Violation } from './types';",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-18",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/index.ts",
+      "lineStart": 27,
+      "lineEnd": 72,
+      "severity": "medium",
+      "confidence": 0.94,
+      "message": "The function spans 46 lines and combines PR diff retrieval, review execution, fix application, and output generation. Extract PR diff retrieval or fix processing.",
+      "evidence": "export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {",
+      "symbol": "runGuard"
+    },
+    {
+      "id": "finding-19",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/guard/index.ts",
+      "lineStart": 50,
+      "lineEnd": 55,
+      "severity": "high",
+      "confidence": 0.95,
+      "message": "The existing try/catch only covers the initial Git command. Rejections from runGuardReview and errors from subsequent fix operations have no local error handling.",
+      "evidence": "  const result = await runGuardReview({\n    root: absoluteRoot,\n    diffContent,\n    diffOnly,\n    noCache,\n  });",
+      "symbol": "runGuard"
+    },
+    {
+      "id": "finding-20",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/guard/provider.ts",
+      "lineStart": 104,
+      "lineEnd": 107,
+      "severity": "high",
+      "confidence": 0.93,
+      "message": "The asynchronous Gemini request can reject without a local try/catch or .catch() handler. The dynamic SDK import is also unguarded.",
+      "evidence": "  const result = await model.generateContent({\n    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],\n    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },\n  });",
+      "symbol": "callGemini"
+    },
+    {
+      "id": "finding-21",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/guard/provider.ts",
+      "lineStart": 127,
+      "lineEnd": 148,
+      "severity": "high",
+      "confidence": 0.94,
+      "message": "The HTTP status check does not handle rejected fetch requests or JSON parsing failures. Neither awaited operation has local exception handling.",
+      "evidence": "  const response = await fetch(url, {",
+      "symbol": "callOpenAI"
+    },
+    {
+      "id": "finding-22",
+      "source": "llm",
+      "ruleId": "no-any-type",
+      "file": "src/guard/provider.ts",
+      "lineStart": 148,
+      "lineEnd": 148,
+      "severity": "high",
+      "confidence": 1,
+      "message": "Casting the API response to any disables type checking for the response structure.",
+      "evidence": "  const data = await response.json() as any;",
+      "symbol": "callOpenAI"
+    },
+    {
+      "id": "finding-23",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/provider.ts",
+      "lineStart": 156,
+      "lineEnd": 209,
+      "severity": "medium",
+      "confidence": 0.99,
+      "message": "The function spans 54 lines and combines retry management, provider selection, response parsing, schema validation, and rule enforcement. Extract response validation into a helper.",
+      "evidence": "export async function runLlmReview(",
+      "symbol": "runLlmReview"
+    },
+    {
+      "id": "finding-24",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/review-runner.ts",
+      "lineStart": 30,
+      "lineEnd": 101,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The function spans 72 lines and combines configuration loading, diff construction, context enrichment, concurrent batch execution, and result aggregation. Extract batch execution and result construction.",
+      "evidence": "export async function runGuardReview(options: RunOptions): Promise<GuardResult> {",
+      "symbol": "runGuardReview"
+    },
+    {
+      "id": "finding-25",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/guard/review-runner.ts",
+      "lineStart": 74,
+      "lineEnd": 76,
+      "severity": "high",
+      "confidence": 0.99,
+      "message": "Promise.all rejects when any review batch fails, but runGuardReview has no try/catch or .catch() handler.",
+      "evidence": "    const results = await Promise.all(\n      chunk.map((batch) => runLlmReview(config, rules, batch)),\n    );",
+      "symbol": "runGuardReview"
+    },
+    {
+      "id": "finding-26",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/symbol-diff.ts",
+      "lineStart": 113,
+      "lineEnd": 177,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The function spans 65 lines and combines file loading, symbol extraction, change classification, and deleted-symbol detection. Extract per-file processing and deleted-symbol detection.",
+      "evidence": "export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {",
+      "symbol": "buildSymbolDiffs"
+    },
+    {
+      "id": "finding-27",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/guard/symbol-diff.ts",
+      "lineStart": 182,
+      "lineEnd": 227,
+      "severity": "medium",
+      "confidence": 0.95,
+      "message": "The function spans 46 lines and contains nested loops for parsing changes and constructing symbol units. Extract changed-line collection into a helper.",
+      "evidence": "export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {",
+      "symbol": "buildSymbolDiffsFromDiff"
+    },
+    {
+      "id": "finding-28",
+      "source": "llm",
+      "ruleId": "no-any-type",
+      "file": "src/guard/symbol-diff.ts",
+      "lineStart": 204,
+      "lineEnd": 204,
+      "severity": "high",
+      "confidence": 1,
+      "message": "Casting change to any bypasses type checking when accessing its line number.",
+      "evidence": "          const ln = (change as any).ln;",
+      "symbol": "buildSymbolDiffsFromDiff"
+    },
+    {
+      "id": "finding-29",
+      "source": "llm",
+      "ruleId": "no-any-type",
+      "file": "src/guard/symbol-diff.ts",
+      "lineStart": 221,
+      "lineEnd": 221,
+      "severity": "high",
+      "confidence": 1,
+      "message": "The chunk mapping callback explicitly declares its parameter as any.",
+      "evidence": "        diffText: file.chunks.map((c: any) => c.content).join('\\n'),",
+      "symbol": "buildSymbolDiffsFromDiff"
+    },
+    {
+      "id": "finding-30",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/mcp-server.ts",
+      "lineStart": 173,
+      "lineEnd": 193,
+      "severity": "medium",
+      "confidence": 0.97,
+      "message": "The new guard tool registration and dispatch logic further expand an existing function that already exceeds 40 lines. Extract the guard tool definition and request handler.",
+      "evidence": "    if (toolName === 'guard_review') {",
+      "symbol": "startMcpServer"
+    },
+    {
+      "id": "finding-31",
+      "source": "llm",
+      "ruleId": "error-handling",
+      "file": "src/mcp-server.ts",
+      "lineStart": 183,
+      "lineEnd": 188,
+      "severity": "high",
+      "confidence": 0.94,
+      "message": "The new asynchronous guard_review handler awaits runGuard without handling review failures locally.",
+      "evidence": "      const { result } = await runGuard({\n        root,\n        diffOnly,\n        fix,\n        ...(diffContent ? { prMode: false } : {}),\n      });",
+      "symbol": "startMcpServer"
+    },
+    {
+      "id": "finding-32",
+      "source": "llm",
+      "ruleId": "unused-imports",
+      "file": "tests/guard.test.ts",
+      "lineStart": 31,
+      "lineEnd": 31,
+      "severity": "low",
+      "confidence": 1,
+      "message": "previewFixes is imported but never referenced by the tests.",
+      "evidence": "import { getFixableViolations, previewFixes, applyFixes } from '../src/guard/fix-applier';",
+      "symbol": "<file>"
+    },
+    {
+      "id": "finding-33",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "tests/guard.test.ts",
+      "lineStart": 214,
+      "lineEnd": 270,
+      "severity": "medium",
+      "confidence": 0.94,
+      "message": "The applyFixes test callback spans 57 lines. Extract temporary file setup and violation fixtures into test helpers.",
+      "evidence": "  it('applyFixes only modifies files for fixable violations', () => {",
+      "symbol": "<file>"
+    }
+  ],
+  "usage": {
+    "inputTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "provider usage metadata"
+    },
+    "outputTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "provider usage metadata"
+    },
+    "totalTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "sum of provider-reported input and output tokens"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 1,
+      "unit": "requests",
+      "source": "run harness: request counter"
+    },
+    "costUsd": {
+      "status": "unavailable",
+      "reason": "no confirmed price schedule is configured for this evaluation"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [
+        {
+          "rule_id": "error-handling",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 539,
+          "line_end": 544,
+          "severity": "high",
+          "confidence": 0.99,
+          "fixable": false,
+          "message": "The install action does not handle dynamic import failures or filesystem errors thrown by installHook.",
+          "evidence": "    const { installHook } = await import('./guard/index');\n    const { installed, message } = installHook(path.resolve(cmdOpts.root));",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 542,
+          "line_end": 542,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The install action uses console.log for command output.",
+          "suggested_fix": "    process.stdout.write(message + '\\n');",
+          "evidence": "    console.log(message);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 550,
+          "line_end": 555,
+          "severity": "high",
+          "confidence": 0.99,
+          "fixable": false,
+          "message": "The uninstall action does not handle dynamic import failures or filesystem errors thrown by uninstallHook.",
+          "evidence": "    const { uninstallHook } = await import('./guard/index');\n    const { removed, message } = uninstallHook(path.resolve(cmdOpts.root));",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 553,
+          "line_end": 553,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The uninstall action uses console.log for command output.",
+          "suggested_fix": "    process.stdout.write(message + '\\n');",
+          "evidence": "    console.log(message);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 562,
+          "line_end": 564,
+          "severity": "high",
+          "confidence": 0.98,
+          "fixable": false,
+          "message": "The config action awaits a dynamic import before entering its try block, leaving import failures unhandled.",
+          "evidence": "    const { loadRules, loadGuardConfig } = await import('./guard/index');\n    const root = path.resolve(cmdOpts.root);\n    try {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 567,
+          "line_end": 567,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log for the configuration heading.",
+          "suggested_fix": "      process.stdout.write('\\n  Guard Config:\\n');",
+          "evidence": "      console.log('\\n  Guard Config:');",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 568,
+          "line_end": 568,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log for provider output.",
+          "suggested_fix": "      process.stdout.write(`    Provider: ${config.provider}\\n`);",
+          "evidence": "      console.log(`    Provider: ${config.provider}`);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 569,
+          "line_end": 569,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log for model output.",
+          "suggested_fix": "      process.stdout.write(`    Model: ${config.model}\\n`);",
+          "evidence": "      console.log(`    Model: ${config.model}`);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 570,
+          "line_end": 570,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log for API key status output.",
+          "suggested_fix": "      process.stdout.write(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}\\n`);",
+          "evidence": "      console.log(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}`);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 571,
+          "line_end": 571,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log for the rules heading.",
+          "suggested_fix": "      process.stdout.write(`\\n  Rules (${rules.length}):\\n`);",
+          "evidence": "      console.log(`\\n  Rules (${rules.length}):`);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 573,
+          "line_end": 573,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The configuration loop uses console.log for each rule.",
+          "suggested_fix": "        process.stdout.write(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}\\n`);",
+          "evidence": "        console.log(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}`);",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-console-log",
+          "file": "src/cli.ts",
+          "symbol": "<file>",
+          "line_start": 575,
+          "line_end": 575,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The config action uses console.log to emit a blank line.",
+          "suggested_fix": "      process.stdout.write('\\n');",
+          "evidence": "      console.log('');",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/call-context.ts",
+          "symbol": "enrichWithCallContext",
+          "line_start": 21,
+          "line_end": 77,
+          "severity": "medium",
+          "confidence": 0.99,
+          "fixable": false,
+          "message": "The function spans 57 lines and combines dependency graph construction, caller discovery, callee discovery, and reference formatting. Extract the graph lookup operations into helpers.",
+          "evidence": "export function enrichWithCallContext(",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "applyFixes",
+          "line_start": 79,
+          "line_end": 141,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": false,
+          "message": "The function spans 63 lines and combines grouping violations, reading files, applying replacements, constructing results, and writing files. Extract per-file fix processing into a helper.",
+          "evidence": "export function applyFixes(violations: Violation[], root: string): FixResult[] {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "unused-imports",
+          "file": "src/guard/index.ts",
+          "symbol": "<file>",
+          "line_start": 9,
+          "line_end": 9,
+          "severity": "low",
+          "confidence": 1,
+          "fixable": true,
+          "message": "installHook and uninstallHook are imported locally but never referenced. The separate re-export already exposes both functions.",
+          "suggested_fix": "",
+          "evidence": "import { installHook, uninstallHook } from './hook-installer';",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "unused-imports",
+          "file": "src/guard/index.ts",
+          "symbol": "<file>",
+          "line_start": 10,
+          "line_end": 10,
+          "severity": "low",
+          "confidence": 1,
+          "fixable": true,
+          "message": "loadRules and loadGuardConfig are imported locally but never referenced. The separate re-export already exposes both functions.",
+          "suggested_fix": "",
+          "evidence": "import { loadRules, loadGuardConfig } from './rules-loader';",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "unused-imports",
+          "file": "src/guard/index.ts",
+          "symbol": "<file>",
+          "line_start": 11,
+          "line_end": 11,
+          "severity": "low",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The Violation type is unused locally and is independently re-exported.",
+          "suggested_fix": "import type { GuardResult } from './types';",
+          "evidence": "import type { GuardResult, Violation } from './types';",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/index.ts",
+          "symbol": "runGuard",
+          "line_start": 27,
+          "line_end": 72,
+          "severity": "medium",
+          "confidence": 0.94,
+          "fixable": false,
+          "message": "The function spans 46 lines and combines PR diff retrieval, review execution, fix application, and output generation. Extract PR diff retrieval or fix processing.",
+          "evidence": "export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/guard/index.ts",
+          "symbol": "runGuard",
+          "line_start": 50,
+          "line_end": 55,
+          "severity": "high",
+          "confidence": 0.95,
+          "fixable": false,
+          "message": "The existing try/catch only covers the initial Git command. Rejections from runGuardReview and errors from subsequent fix operations have no local error handling.",
+          "evidence": "  const result = await runGuardReview({\n    root: absoluteRoot,\n    diffContent,\n    diffOnly,\n    noCache,\n  });",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/guard/provider.ts",
+          "symbol": "callGemini",
+          "line_start": 104,
+          "line_end": 107,
+          "severity": "high",
+          "confidence": 0.93,
+          "fixable": false,
+          "message": "The asynchronous Gemini request can reject without a local try/catch or .catch() handler. The dynamic SDK import is also unguarded.",
+          "evidence": "  const result = await model.generateContent({\n    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],\n    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },\n  });",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/guard/provider.ts",
+          "symbol": "callOpenAI",
+          "line_start": 127,
+          "line_end": 148,
+          "severity": "high",
+          "confidence": 0.94,
+          "fixable": false,
+          "message": "The HTTP status check does not handle rejected fetch requests or JSON parsing failures. Neither awaited operation has local exception handling.",
+          "evidence": "  const response = await fetch(url, {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-any-type",
+          "file": "src/guard/provider.ts",
+          "symbol": "callOpenAI",
+          "line_start": 148,
+          "line_end": 148,
+          "severity": "high",
+          "confidence": 1,
+          "fixable": true,
+          "message": "Casting the API response to any disables type checking for the response structure.",
+          "suggested_fix": "  const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };",
+          "evidence": "  const data = await response.json() as any;",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/provider.ts",
+          "symbol": "runLlmReview",
+          "line_start": 156,
+          "line_end": 209,
+          "severity": "medium",
+          "confidence": 0.99,
+          "fixable": false,
+          "message": "The function spans 54 lines and combines retry management, provider selection, response parsing, schema validation, and rule enforcement. Extract response validation into a helper.",
+          "evidence": "export async function runLlmReview(",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "runGuardReview",
+          "line_start": 30,
+          "line_end": 101,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": false,
+          "message": "The function spans 72 lines and combines configuration loading, diff construction, context enrichment, concurrent batch execution, and result aggregation. Extract batch execution and result construction.",
+          "evidence": "export async function runGuardReview(options: RunOptions): Promise<GuardResult> {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "runGuardReview",
+          "line_start": 74,
+          "line_end": 76,
+          "severity": "high",
+          "confidence": 0.99,
+          "fixable": false,
+          "message": "Promise.all rejects when any review batch fails, but runGuardReview has no try/catch or .catch() handler.",
+          "evidence": "    const results = await Promise.all(\n      chunk.map((batch) => runLlmReview(config, rules, batch)),\n    );",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffs",
+          "line_start": 113,
+          "line_end": 177,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": false,
+          "message": "The function spans 65 lines and combines file loading, symbol extraction, change classification, and deleted-symbol detection. Extract per-file processing and deleted-symbol detection.",
+          "evidence": "export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "line_start": 182,
+          "line_end": 227,
+          "severity": "medium",
+          "confidence": 0.95,
+          "fixable": false,
+          "message": "The function spans 46 lines and contains nested loops for parsing changes and constructing symbol units. Extract changed-line collection into a helper.",
+          "evidence": "export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-any-type",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "line_start": 204,
+          "line_end": 204,
+          "severity": "high",
+          "confidence": 1,
+          "fixable": true,
+          "message": "Casting change to any bypasses type checking when accessing its line number.",
+          "suggested_fix": "          const ln = (change as { ln?: number }).ln;",
+          "evidence": "          const ln = (change as any).ln;",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "no-any-type",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "line_start": 221,
+          "line_end": 221,
+          "severity": "high",
+          "confidence": 1,
+          "fixable": true,
+          "message": "The chunk mapping callback explicitly declares its parameter as any.",
+          "suggested_fix": "        diffText: file.chunks.map((c: { content: string }) => c.content).join('\\n'),",
+          "evidence": "        diffText: file.chunks.map((c: any) => c.content).join('\\n'),",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/mcp-server.ts",
+          "symbol": "startMcpServer",
+          "line_start": 173,
+          "line_end": 193,
+          "severity": "medium",
+          "confidence": 0.97,
+          "fixable": false,
+          "message": "The new guard tool registration and dispatch logic further expand an existing function that already exceeds 40 lines. Extract the guard tool definition and request handler.",
+          "evidence": "    if (toolName === 'guard_review') {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "error-handling",
+          "file": "src/mcp-server.ts",
+          "symbol": "startMcpServer",
+          "line_start": 183,
+          "line_end": 188,
+          "severity": "high",
+          "confidence": 0.94,
+          "fixable": false,
+          "message": "The new asynchronous guard_review handler awaits runGuard without handling review failures locally.",
+          "evidence": "      const { result } = await runGuard({\n        root,\n        diffOnly,\n        fix,\n        ...(diffContent ? { prMode: false } : {}),\n      });",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "unused-imports",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "line_start": 31,
+          "line_end": 31,
+          "severity": "low",
+          "confidence": 1,
+          "fixable": true,
+          "message": "previewFixes is imported but never referenced by the tests.",
+          "suggested_fix": "import { getFixableViolations, applyFixes } from '../src/guard/fix-applier';",
+          "evidence": "import { getFixableViolations, previewFixes, applyFixes } from '../src/guard/fix-applier';",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "line_start": 214,
+          "line_end": 270,
+          "severity": "medium",
+          "confidence": 0.94,
+          "fixable": false,
+          "message": "The applyFixes test callback spans 57 lines. Extract temporary file setup and violation fixtures into test helpers.",
+          "evidence": "  it('applyFixes only modifies files for fixable violations', () => {",
+          "evidence_verified": true,
+          "source": "llm"
+        }
+      ],
+      "status": "fail",
+      "summary": "33 violation(s) found across 70 symbol(s)."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 70,
+    "durationMs": 107299,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "llm",
+    "review": {
+      "profile": "standard",
+      "privacy": "standard",
+      "provider": "qoder-cli",
+      "transport": "subscription",
+      "remoteSourceTransfer": true,
+      "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      },
+      "usage": {
+        "requests": 1,
+        "estimatedInputTokens": 21943,
+        "providerUsageAvailable": true,
+        "providerUsageComplete": true,
+        "providerInputTokens": 0,
+        "providerOutputTokens": 0,
+        "providerCredits": 53.95094,
+        "source": "provider",
+        "note": "Input tokens estimated for budget enforcement; provider reported usage for every request."
+      }
+    },
+    "coverage": {
+      "complete": true,
+      "counts": {
+        "totalHunks": 16,
+        "reviewedHunks": 16,
+        "excludedHunks": 0,
+        "incompleteHunks": 0,
+        "totalUnits": 70,
+        "reviewedUnits": 70,
+        "excludedFiles": 0
+      },
+      "hunks": [
+        {
+          "id": "package.json#hunk-1",
+          "file": "package.json",
+          "oldPath": "package.json",
+          "status": "reviewed",
+          "unitIds": [
+            "package.json::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/cli.ts#hunk-1",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::symbol:guardCommand#part-1",
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/cli.ts#hunk-2",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/call-context.ts#hunk-1",
+          "file": "src/guard/call-context.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/call-context.ts::symbol:enrichWithCallContext#part-1",
+            "src/guard/call-context.ts::symbol:formatCallerRef#part-1",
+            "src/guard/call-context.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/fix-applier.ts#hunk-1",
+          "file": "src/guard/fix-applier.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/fix-applier.ts::symbol:FixResult#part-1",
+            "src/guard/fix-applier.ts::symbol:getFixableViolations#part-1",
+            "src/guard/fix-applier.ts::symbol:previewFixes#part-1",
+            "src/guard/fix-applier.ts::symbol:applyFixes#part-1",
+            "src/guard/fix-applier.ts::symbol:formatFixResults#part-1",
+            "src/guard/fix-applier.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/hook-installer.ts#hunk-1",
+          "file": "src/guard/hook-installer.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/hook-installer.ts::symbol:HOOK_START_MARKER#part-1",
+            "src/guard/hook-installer.ts::symbol:HOOK_END_MARKER#part-1",
+            "src/guard/hook-installer.ts::symbol:HOOK_CONTENT#part-1",
+            "src/guard/hook-installer.ts::symbol:installHook#part-1",
+            "src/guard/hook-installer.ts::symbol:uninstallHook#part-1",
+            "src/guard/hook-installer.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/index.ts#hunk-1",
+          "file": "src/guard/index.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/index.ts::symbol:GuardCliOptions#part-1",
+            "src/guard/index.ts::symbol:runGuard#part-1",
+            "src/guard/index.ts::symbol:formatGuardText#part-1",
+            "src/guard/index.ts::symbol:formatGuardJson#part-1",
+            "src/guard/index.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/provider.ts#hunk-1",
+          "file": "src/guard/provider.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/provider.ts::symbol:MAX_RETRIES#part-1",
+            "src/guard/provider.ts::symbol:buildSystemPrompt#part-1",
+            "src/guard/provider.ts::symbol:buildUserPrompt#part-1",
+            "src/guard/provider.ts::symbol:extractJson#part-1",
+            "src/guard/provider.ts::symbol:callGemini#part-1",
+            "src/guard/provider.ts::symbol:callOpenAI#part-1",
+            "src/guard/provider.ts::symbol:runLlmReview#part-1",
+            "src/guard/provider.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/review-runner.ts#hunk-1",
+          "file": "src/guard/review-runner.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/review-runner.ts::symbol:BATCH_SIZE#part-1",
+            "src/guard/review-runner.ts::symbol:RunOptions#part-1",
+            "src/guard/review-runner.ts::symbol:runGuardReview#part-1",
+            "src/guard/review-runner.ts::symbol:batchUnits#part-1",
+            "src/guard/review-runner.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/rules-loader.ts#hunk-1",
+          "file": "src/guard/rules-loader.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/rules-loader.ts::symbol:RULES_PATHS#part-1",
+            "src/guard/rules-loader.ts::symbol:loadRules#part-1",
+            "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+            "src/guard/rules-loader.ts::symbol:findRulesFile#part-1",
+            "src/guard/rules-loader.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/schema.ts#hunk-1",
+          "file": "src/guard/schema.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/schema.ts::symbol:SeveritySchema#part-1",
+            "src/guard/schema.ts::symbol:RuleSchema#part-1",
+            "src/guard/schema.ts::symbol:RulesFileSchema#part-1",
+            "src/guard/schema.ts::symbol:ViolationSchema#part-1",
+            "src/guard/schema.ts::symbol:ReviewResponseSchema#part-1",
+            "src/guard/schema.ts::symbol:GuardConfigSchema#part-1",
+            "src/guard/schema.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/symbol-diff.ts#hunk-1",
+          "file": "src/guard/symbol-diff.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/symbol-diff.ts::symbol:getStagedFiles#part-1",
+            "src/guard/symbol-diff.ts::symbol:getStagedDiff#part-1",
+            "src/guard/symbol-diff.ts::symbol:getHeadContent#part-1",
+            "src/guard/symbol-diff.ts::symbol:extractChangedLines#part-1",
+            "src/guard/symbol-diff.ts::symbol:findAffectedSymbols#part-1",
+            "src/guard/symbol-diff.ts::symbol:buildSymbolDiffs#part-1",
+            "src/guard/symbol-diff.ts::symbol:buildSymbolDiffsFromDiff#part-1",
+            "src/guard/symbol-diff.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/guard/types.ts#hunk-1",
+          "file": "src/guard/types.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/guard/types.ts::symbol:Severity#part-1",
+            "src/guard/types.ts::symbol:GuardRule#part-1",
+            "src/guard/types.ts::symbol:SymbolDiffUnit#part-1",
+            "src/guard/types.ts::symbol:Violation#part-1",
+            "src/guard/types.ts::symbol:ReviewResponse#part-1",
+            "src/guard/types.ts::symbol:GuardResult#part-1",
+            "src/guard/types.ts::symbol:GuardConfig#part-1",
+            "src/guard/types.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/mcp-server.ts#hunk-1",
+          "file": "src/mcp-server.ts",
+          "oldPath": "src/mcp-server.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/mcp-server.ts::symbol:startMcpServer#part-1"
+          ]
+        },
+        {
+          "id": "src/mcp-server.ts#hunk-2",
+          "file": "src/mcp-server.ts",
+          "oldPath": "src/mcp-server.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/mcp-server.ts::symbol:startMcpServer#part-1"
+          ]
+        },
+        {
+          "id": "tests/guard.test.ts#hunk-1",
+          "file": "tests/guard.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/guard.test.ts::file:<file>#part-1",
+            "tests/guard.test.ts::file:<file>#part-2",
+            "tests/guard.test.ts::file:<file>#part-3",
+            "tests/guard.test.ts::file:<file>#part-4",
+            "tests/guard.test.ts::file:<file>#part-5"
+          ]
+        }
+      ],
+      "excluded": [],
+      "reviewed": [
+        {
+          "unitId": "package.json::file:<file>#part-1",
+          "file": "package.json",
+          "oldPath": "package.json",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "package.json#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/cli.ts::symbol:guardCommand#part-1",
+          "file": "src/cli.ts",
+          "symbol": "guardCommand",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/cli.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/cli.ts::file:<file>#part-1",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/cli.ts#hunk-1",
+            "src/cli.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/call-context.ts::symbol:enrichWithCallContext#part-1",
+          "file": "src/guard/call-context.ts",
+          "symbol": "enrichWithCallContext",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/call-context.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/call-context.ts::symbol:formatCallerRef#part-1",
+          "file": "src/guard/call-context.ts",
+          "symbol": "formatCallerRef",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/call-context.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/call-context.ts::file:<file>#part-1",
+          "file": "src/guard/call-context.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/call-context.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::symbol:FixResult#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "FixResult",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::symbol:getFixableViolations#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "getFixableViolations",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::symbol:previewFixes#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "previewFixes",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::symbol:applyFixes#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "applyFixes",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::symbol:formatFixResults#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "formatFixResults",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/fix-applier.ts::file:<file>#part-1",
+          "file": "src/guard/fix-applier.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/fix-applier.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::symbol:HOOK_START_MARKER#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "HOOK_START_MARKER",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::symbol:HOOK_END_MARKER#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "HOOK_END_MARKER",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::symbol:HOOK_CONTENT#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "HOOK_CONTENT",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::symbol:installHook#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "installHook",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::symbol:uninstallHook#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "uninstallHook",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/hook-installer.ts::file:<file>#part-1",
+          "file": "src/guard/hook-installer.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/hook-installer.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/index.ts::symbol:GuardCliOptions#part-1",
+          "file": "src/guard/index.ts",
+          "symbol": "GuardCliOptions",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/index.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/index.ts::symbol:runGuard#part-1",
+          "file": "src/guard/index.ts",
+          "symbol": "runGuard",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/index.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/index.ts::symbol:formatGuardText#part-1",
+          "file": "src/guard/index.ts",
+          "symbol": "formatGuardText",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/index.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/index.ts::symbol:formatGuardJson#part-1",
+          "file": "src/guard/index.ts",
+          "symbol": "formatGuardJson",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/index.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/index.ts::file:<file>#part-1",
+          "file": "src/guard/index.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/index.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:MAX_RETRIES#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "MAX_RETRIES",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:buildSystemPrompt#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "buildSystemPrompt",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:buildUserPrompt#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "buildUserPrompt",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:extractJson#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "extractJson",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:callGemini#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "callGemini",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:callOpenAI#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "callOpenAI",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::symbol:runLlmReview#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "runLlmReview",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/provider.ts::file:<file>#part-1",
+          "file": "src/guard/provider.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/provider.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/review-runner.ts::symbol:BATCH_SIZE#part-1",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "BATCH_SIZE",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/review-runner.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/review-runner.ts::symbol:RunOptions#part-1",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "RunOptions",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/review-runner.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/review-runner.ts::symbol:runGuardReview#part-1",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "runGuardReview",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/review-runner.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/review-runner.ts::symbol:batchUnits#part-1",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "batchUnits",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/review-runner.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/review-runner.ts::file:<file>#part-1",
+          "file": "src/guard/review-runner.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/review-runner.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:RULES_PATHS#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "RULES_PATHS",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:loadRules#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "loadRules",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:loadGuardConfig#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "loadGuardConfig",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::symbol:findRulesFile#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "findRulesFile",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/rules-loader.ts::file:<file>#part-1",
+          "file": "src/guard/rules-loader.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/rules-loader.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:SeveritySchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "SeveritySchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:RuleSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "RuleSchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:RulesFileSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "RulesFileSchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:ViolationSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "ViolationSchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:ReviewResponseSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "ReviewResponseSchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::symbol:GuardConfigSchema#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "GuardConfigSchema",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/schema.ts::file:<file>#part-1",
+          "file": "src/guard/schema.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/schema.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:getStagedFiles#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "getStagedFiles",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:getStagedDiff#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "getStagedDiff",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:getHeadContent#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "getHeadContent",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:extractChangedLines#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "extractChangedLines",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:findAffectedSymbols#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "findAffectedSymbols",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:buildSymbolDiffs#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffs",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::symbol:buildSymbolDiffsFromDiff#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/symbol-diff.ts::file:<file>#part-1",
+          "file": "src/guard/symbol-diff.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/symbol-diff.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:Severity#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "Severity",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:GuardRule#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "GuardRule",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:SymbolDiffUnit#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "SymbolDiffUnit",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:Violation#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "Violation",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:ReviewResponse#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "ReviewResponse",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:GuardResult#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "GuardResult",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::symbol:GuardConfig#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "GuardConfig",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/guard/types.ts::file:<file>#part-1",
+          "file": "src/guard/types.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/guard/types.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/mcp-server.ts::symbol:startMcpServer#part-1",
+          "file": "src/mcp-server.ts",
+          "oldPath": "src/mcp-server.ts",
+          "symbol": "startMcpServer",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/mcp-server.ts#hunk-1",
+            "src/mcp-server.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/guard.test.ts::file:<file>#part-1",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/guard.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 5
+        },
+        {
+          "unitId": "tests/guard.test.ts::file:<file>#part-2",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/guard.test.ts#hunk-1"
+          ],
+          "part": 2,
+          "parts": 5
+        },
+        {
+          "unitId": "tests/guard.test.ts::file:<file>#part-3",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/guard.test.ts#hunk-1"
+          ],
+          "part": 3,
+          "parts": 5
+        },
+        {
+          "unitId": "tests/guard.test.ts::file:<file>#part-4",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/guard.test.ts#hunk-1"
+          ],
+          "part": 4,
+          "parts": 5
+        },
+        {
+          "unitId": "tests/guard.test.ts::file:<file>#part-5",
+          "file": "tests/guard.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/guard.test.ts#hunk-1"
+          ],
+          "part": 5,
+          "parts": 5
+        }
+      ],
+      "incomplete": []
+    }
+  }
+}

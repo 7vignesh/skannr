@@ -107,8 +107,11 @@ function makeFinding(overrides: Partial<NormalizedFinding> = {}): NormalizedFind
   };
 }
 
+const KIRO_EVIDENCE = kiro.oracle.defects[0].evidence[0].quote;
+const RANKER_EVIDENCE = ranker.oracle.defects[0].evidence[0].quote;
+
 function kiroMatchFinding(overrides: Partial<NormalizedFinding> = {}): NormalizedFinding {
-  return makeFinding({ ...overrides });
+  return makeFinding({ evidence: KIRO_EVIDENCE, ...overrides });
 }
 
 function rankerMatchFinding(overrides: Partial<NormalizedFinding> = {}): NormalizedFinding {
@@ -117,6 +120,7 @@ function rankerMatchFinding(overrides: Partial<NormalizedFinding> = {}): Normali
     lineStart: 151,
     lineEnd: 151,
     message: 'new RegExp from unescaped question term throws invalid regular expression',
+    evidence: RANKER_EVIDENCE,
     ...overrides,
   });
 }
@@ -216,29 +220,75 @@ describe('matching, recall, precision and attribution', () => {
     });
   });
 
-  it('matches a defect outside the cited line range but does not attribute it', () => {
+  it('leaves a text-matching claim outside the defect location pending for adjudication', () => {
     const finding = kiroMatchFinding({ lineStart: 200, lineEnd: 200 });
     const report = scoreReviewerDataset([kiro], baseline, dataset([makeRecord('guard-kiro-provider', [finding])]));
     const outcome = report.cases[0];
     expect(outcome.findings[0]).toMatchObject({
+      resolution: 'new_claim',
+      defectId: null,
+      attributed: null,
+    });
+    expect(outcome.matchedDefects).toBe(0);
+    expect(outcome.pendingClaims).toBe(1);
+    expect(report.metrics.defectRecall.value).toBe(0);
+  });
+
+  it('does not auto-match generic term overlap without matching location and causal evidence', () => {
+    const rankerFalseMatch = rankerMatchFinding({
+      lineStart: 62,
+      lineEnd: 64,
+      message: 'Query expansion throws for the term constructor',
+      evidence: 'const aliases = expansions[term];',
+    });
+    const report = scoreReviewerDataset([ranker], baseline, dataset([makeRecord('ranker-regex-metachar', [rankerFalseMatch])]));
+    const outcome = report.cases[0];
+    expect(outcome.findings[0]).toMatchObject({ resolution: 'new_claim', defectId: null });
+    expect(outcome.matchedDefects).toBe(0);
+    expect(outcome.pendingClaims).toBe(1);
+  });
+
+  it('attributes a finding when its full line range overlaps the defect even if lineStart is before it', () => {
+    const finding = rankerMatchFinding({ lineStart: 140, lineEnd: 150 });
+    const report = scoreReviewerDataset([ranker], baseline, dataset([makeRecord('ranker-regex-metachar', [finding])]));
+    const outcome = report.cases[0];
+    expect(outcome.findings[0]).toMatchObject({
       resolution: 'matched',
-      defectId: 'kiro-tools-enabled-status-json',
-      attributed: false,
+      defectId: 'unescaped-question-term-regex',
+      attributed: true,
+    });
+    expect(outcome.attributedMatchedFindings).toBe(1);
+  });
+
+  it('requires causal evidence at the overlapping defect location for automatic matching', () => {
+    const missingEvidence = rankerMatchFinding({ evidence: null });
+    const unrelatedEvidence = rankerMatchFinding({ evidence: 'const other = compute();' });
+    const report = scoreReviewerDataset(
+      [ranker],
+      baseline,
+      dataset([makeRecord('ranker-regex-metachar', [missingEvidence, unrelatedEvidence])]),
+    );
+    const outcome = report.cases[0];
+    expect(outcome.findings.map((item) => item.resolution)).toEqual(['new_claim', 'new_claim']);
+    expect(outcome.matchedDefects).toBe(0);
+  });
+
+  it('auto-matches a finding with overlapping location and oracle causal evidence', () => {
+    const finding = rankerMatchFinding();
+    const report = scoreReviewerDataset([ranker], baseline, dataset([makeRecord('ranker-regex-metachar', [finding])]));
+    const outcome = report.cases[0];
+    expect(outcome.findings[0]).toMatchObject({
+      resolution: 'matched',
+      defectId: 'unescaped-question-term-regex',
+      attributed: true,
     });
     expect(outcome.matchedDefects).toBe(1);
-    expect(report.metrics.defectRecall.value).toBe(1);
-    expect(report.metrics.attribution).toEqual({
-      mappedMatchedFindings: 1,
-      attributedMatchedFindings: 0,
-      value: 0,
-      wilson95: expect.objectContaining({ method: 'wilson', confidence: '95%' }),
-    });
   });
 
   it('leaves wrong-file, flaw-only and consequence-only claims pending as new claims', () => {
     const wrongFile = kiroMatchFinding({ file: 'src/guard/types.ts' });
-    const flawOnly = kiroMatchFinding({ message: 'kiro-cli runs with workspace tools enabled' });
-    const consequenceOnly = kiroMatchFinding({ message: 'schema validation fails' });
+    const flawOnly = kiroMatchFinding({ message: 'kiro-cli runs with workspace tools enabled', evidence: null });
+    const consequenceOnly = kiroMatchFinding({ message: 'schema validation fails', evidence: null });
     const report = scoreReviewerDataset(
       [kiro],
       baseline,

@@ -64,6 +64,7 @@ import { ContextBroker, type ContextBrokerInventory } from './review/context-bro
 import {
   DEEP_REVIEW_VERSION,
   buildDeepPassSystemPrompt,
+  deepUnitKey,
   routeDeepPasses,
   type DeepPassKind,
   type DeepPassReport,
@@ -218,7 +219,7 @@ async function runSemanticVerificationBatches(input: {
           ...(options.adapter ? { adapter: options.adapter } : {}),
           ...(options.runner ? { runner: options.runner } : {}),
           sanitizePrompt: (text) => redactCredentials(text, secrets),
-          beforeCall: (info) => tracker.beforeCall(info),
+          beforeCall: (info) => tracker.beforeCall({ ...info, purpose: 'verification' }),
           onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
           onCallFailed: (reserved) => tracker.releaseCall(reserved),
         });
@@ -810,6 +811,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       else external.addEventListener('abort', onExternalAbort, { once: true });
     }
     const deadline = started + reviewCfg!.budgets.timeoutMs;
+    const verificationTimeReserve = Math.min(30_000, Math.floor(reviewCfg!.budgets.timeoutMs * 0.2));
     const remainingMs = (): number => Math.max(1, deadline - Date.now());
     const timer = setTimeout(() => {
       timedOut = true;
@@ -861,7 +863,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
           signal: external,
         });
-        brokerSpans = brokerInventoryToContextSpans(brokerInventory);
+        brokerSpans = brokerInventoryToContextSpans(brokerInventory, unitsToSend);
       }
 
       for (const entry of routing.passes) {
@@ -887,16 +889,33 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
           continue;
         }
+        if (allCandidates.length > 0 && remainingMs() <= verificationTimeReserve) {
+          stopReason = 'time_budget';
+          terminationDetail = terminationDetail ?? 'Stopped deep passes early to reserve time for verification.';
+          deepPassReports.push(emptyPassReport(entry.kind, 'not_run', 'not run: time reserved for verification'));
+          continue;
+        }
         const systemPrompt = buildDeepPassSystemPrompt(entry.kind);
+        const scopedKeys = new Set(routing.unitKeysByPass[entry.kind] ?? unitsToSend.map(deepUnitKey));
+        const passUnits = unitsToSend.filter((unit) => scopedKeys.has(deepUnitKey(unit)));
+        if (passUnits.length === 0) {
+          deepPassReports.push(emptyPassReport(entry.kind, 'skipped', 'no units matched this pass signal'));
+          continue;
+        }
         let batches: CorrectnessBatchPlan[];
         try {
           batches = batchCorrectnessUnitsByBudget(
-            unitsToSend,
+            passUnits,
             snapshot!,
             reviewCfg!.budgets.maxInputTokensPerCall,
             contextPlan,
             intent,
-            { systemPrompt, extraSpans: brokerSpans },
+            {
+              systemPrompt,
+              extraSpans: brokerSpans,
+              maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
+              targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+            },
           );
         } catch (err) {
           const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
@@ -913,7 +932,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             batchesCompleted: 0,
             requests: 0,
             estimatedInputTokens: 0,
-            unitsPlanned: unitsToSend.length,
+            unitsPlanned: passUnits.length,
             unitsReviewed: 0,
             candidates: 0,
             rejected: 0,
@@ -925,6 +944,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepTokensDelivered += batch.contextTokens;
           deepMaxTokensPerBatch = Math.max(deepMaxTokensPerBatch, batch.contextTokens);
         }
+        const passDeadline = allCandidates.length > 0
+          ? Math.max(started, deadline - verificationTimeReserve)
+          : deadline;
         const outcome = await runDeepPassBatches({
           options,
           cfg: reviewCfg!,
@@ -934,7 +956,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           snapshot: snapshot!,
           ...(intent ? { intent } : {}),
           controller,
-          deadline,
+          deadline: passDeadline,
           isTimedOut: () => timedOut,
         });
         for (const id of outcome.delivered) delivered.add(id);
@@ -964,6 +986,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           stopReason = stopReason ?? outcome.terminationReason ?? 'model_error';
           modelError = modelError ?? outcome.error ?? outcome.reason ?? `Deep pass ${entry.kind} ${outcome.status}`;
           terminationDetail = terminationDetail ?? modelError;
+        }
+        if (allCandidates.length > 0) {
+          tracker.setVerificationReserve();
         }
       }
 
@@ -1021,12 +1046,15 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       };
       if (verifiedFindings.length > 0) {
         let run: SemanticVerificationRun;
-        if (
-          stopReason === 'time_budget'
+        const budgetStopWithoutReserve = stopReason === 'time_budget'
           || stopReason === 'request_budget'
-          || stopReason === 'token_budget'
-          || stopReason === 'aborted'
+          || stopReason === 'token_budget';
+        const verificationReserve = tracker.getVerificationReserve();
+        const hasUsableVerificationReserve = Boolean(verificationReserve && verificationReserve.requests > 0);
+        if (
+          stopReason === 'aborted'
           || external?.aborted
+          || (budgetStopWithoutReserve && !hasUsableVerificationReserve)
         ) {
           const reason = stopReason === 'time_budget'
             ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
@@ -1262,12 +1290,17 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
       ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
     });
+    const correctnessBatchOptions = {
+      maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
+      targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+    };
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
       snapshot!,
       reviewCfg!.budgets.maxInputTokensPerCall,
       contextPlan,
       intent,
+      correctnessBatchOptions,
     );
     const delivered = new Set<string>();
     const batchOutcome = await runCorrectnessBatches({
@@ -1277,6 +1310,14 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      rebatch: (units) => batchCorrectnessUnitsByBudget(
+        units,
+        snapshot!,
+        reviewCfg!.budgets.maxInputTokensPerCall,
+        contextPlan,
+        intent,
+        correctnessBatchOptions,
+      ),
       ...(intent ? { intent } : {}),
     });
     const modelError = batchOutcome.error;
@@ -1312,7 +1353,8 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     };
     if (verifiedFindings.length > 0) {
       let run: SemanticVerificationRun;
-      if (modelError) {
+      const correctnessReserve = tracker.getVerificationReserve();
+      if (modelError && !(correctnessReserve && correctnessReserve.requests > 0)) {
         run = {
           attempted: false,
           completed: false,
@@ -1682,6 +1724,8 @@ interface CorrectnessBatchPlan {
 interface CorrectnessBatchOptions {
   systemPrompt?: string;
   extraSpans?: ContextSpan[];
+  maxUnitsPerBatch?: number;
+  targetInputTokensPerBatch?: number;
 }
 
 function selectBatchContext(
@@ -1697,14 +1741,38 @@ function selectBatchContext(
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
   const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
-  const extraSpans = options.extraSpans ?? [];
+  const batchUnitKeys = new Set(units.map(deepUnitKey));
+  const batchPaths = new Set<string>();
+  for (const unit of units) {
+    for (const value of [unit.file, unit.oldPath, unit.newPath]) {
+      if (typeof value === 'string' && value.trim() !== '') {
+        batchPaths.add(value.replace(/\\/g, '/').replace(/^\.\//, ''));
+      }
+    }
+  }
+  const extraSpans = (options.extraSpans ?? []).filter((span) => {
+    if (span.unitKeys.length > 0) return span.unitKeys.some((key) => batchUnitKeys.has(key));
+    return batchPaths.has(span.path.replace(/\\/g, '/').replace(/^\.\//, ''));
+  });
   if (selection.spans.length === 0 && selection.unresolved.length === 0 && extraSpans.length === 0) {
     return { tokens: 0, spans: 0 };
   }
   const unresolved = selection.unresolved;
+  const batchDiff = units
+    .map((unit) => unit.diffText)
+    .join('\n')
+    .replace(/\r\n/g, '\n')
+    .replace(/\s+/g, ' ');
   const seenSpans = new Set<string>();
   let spans: ContextSpan[] = [];
   for (const span of [...extraSpans, ...selection.spans]) {
+    if (
+      span.kind === 'changed_implementation'
+      && span.excerpt.trim() !== ''
+      && batchDiff.includes(span.excerpt.replace(/\r\n/g, '\n').replace(/\s+/g, ' ').trim())
+    ) {
+      continue;
+    }
     const key = `${span.kind}|${span.side}|${span.path}|${span.lineStart}|${span.lineEnd}|${span.provenance}`;
     if (seenSpans.has(key)) continue;
     seenSpans.add(key);
@@ -1745,8 +1813,10 @@ function batchCorrectnessUnitsByBudget(
   const systemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
   const batches: SymbolDiffUnit[][] = [];
   let current: SymbolDiffUnit[] = [];
-  const fits = (list: SymbolDiffUnit[]): boolean =>
-    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= maxInputTokensPerCall;
+  const maxUnitsPerBatch = options.maxUnitsPerBatch ?? 8;
+  const targetInputTokens = Math.min(maxInputTokensPerCall, options.targetInputTokensPerBatch ?? maxInputTokensPerCall);
+  const fits = (list: SymbolDiffUnit[], limit = maxInputTokensPerCall): boolean =>
+    estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= limit;
 
   for (const unit of units) {
     if (!fits([unit])) {
@@ -1757,7 +1827,7 @@ function batchCorrectnessUnitsByBudget(
         `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
       );
     }
-    if (current.length > 0 && !fits([...current, unit])) {
+    if (current.length > 0 && (current.length >= maxUnitsPerBatch || !fits([...current, unit], targetInputTokens))) {
       batches.push(current);
       current = [unit];
     } else {
@@ -1787,6 +1857,7 @@ interface CorrectnessBatchContext {
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
   intent?: IntentExtraction;
+  rebatch?: (units: SymbolDiffUnit[]) => CorrectnessBatchPlan[];
 }
 
 interface CorrectnessBatchOutcome {
@@ -1824,23 +1895,40 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   const rejected: RejectedCorrectnessCandidate[] = [];
   let indexOffset = 0;
   let error: string | undefined;
+  const started = Date.now();
+  const deadline = started + cfg.budgets.timeoutMs;
+  const verificationTimeReserve = Math.min(30_000, Math.floor(cfg.budgets.timeoutMs * 0.2));
 
   try {
-    const concurrency = cfg.budgets.maxParallel;
-    for (let i = 0; i < batches.length; i += concurrency) {
+    const concurrency = Math.max(1, cfg.budgets.maxParallel);
+    const pending = [...batches];
+    while (pending.length > 0) {
       if (external?.aborted) {
         throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
-      const chunk = batches.slice(i, i + concurrency);
+      if (timedOut || Date.now() >= deadline) {
+        error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        break;
+      }
+      if (candidates.length > 0 && Date.now() + verificationTimeReserve >= deadline) {
+        error = error ?? 'Review stopped early to reserve time for verification.';
+        break;
+      }
+      const chunk = pending.splice(0, concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
+          const remaining = Math.max(1, deadline - Date.now());
+          const reviewRemaining = candidates.length > 0
+            ? Math.max(1, remaining - verificationTimeReserve)
+            : remaining;
+          const timeoutMs = Math.min(reviewRemaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
             restricted: true,
             validateCapability: true,
             requireReadOnlyFreshSession: true,
             root: options.root,
             signal: controller.signal,
-            timeoutMs: cfg.budgets.timeoutMs,
+            timeoutMs,
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
             ...(batch.context ? { correctnessContext: batch.context } : {}),
@@ -1855,9 +1943,11 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
       );
 
       let chunkFailed = false;
-      for (const outcome of settled) {
+      for (let index = 0; index < settled.length; index += 1) {
+        const outcome = settled[index];
+        const batch = chunk[index];
         if (outcome.status === 'fulfilled') {
-          const { batch, result } = outcome.value;
+          const { result } = outcome.value;
           for (const unit of batch.units) {
             if (unit.coverageId) delivered.add(unit.coverageId);
           }
@@ -1869,9 +1959,30 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
           candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
           rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
           indexOffset += maxIndex + 1;
+          tracker.setVerificationReserve();
         } else {
           if (external?.aborted && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled') {
             throw outcome.reason;
+          }
+          const retryableTimeout = outcome.reason instanceof ProviderError
+            && outcome.reason.code === 'timeout'
+            && !timedOut
+            && !external?.aborted
+            && Date.now() + verificationTimeReserve < deadline
+            && batch.units.length > 1;
+          if (retryableTimeout) {
+            const half = Math.ceil(batch.units.length / 2);
+            const splitUnits: SymbolDiffUnit[][] = [
+              batch.units.slice(0, half),
+              batch.units.slice(half),
+            ];
+            const replacements = splitUnits.flatMap((units) =>
+              ctx.rebatch
+                ? ctx.rebatch(units)
+                : [{ units, contextTokens: 0, contextSpans: 0 }],
+            );
+            pending.push(...replacements);
+            continue;
           }
           if (!error) {
             const reason = outcome.reason instanceof Error
@@ -2156,10 +2267,24 @@ function runDeepContextBroker(input: {
   return broker.inventory();
 }
 
-function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): ContextSpan[] {
+function brokerInventoryToContextSpans(
+  inventory: ContextBrokerInventory,
+  units: SymbolDiffUnit[] = [],
+): ContextSpan[] {
   const spans: ContextSpan[] = [];
   const seen = new Set<string>();
   let totalTokens = 0;
+  const unitKeysByPath = new Map<string, string[]>();
+  for (const unit of units) {
+    const key = deepUnitKey(unit);
+    for (const value of [unit.file, unit.oldPath, unit.newPath]) {
+      if (typeof value !== 'string' || value.trim() === '') continue;
+      const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '');
+      const list = unitKeysByPath.get(normalized) ?? [];
+      if (!list.includes(key)) list.push(key);
+      unitKeysByPath.set(normalized, list);
+    }
+  }
   const add = (params: {
     kind: ContextSpan['kind'];
     side: 'old' | 'new';
@@ -2172,6 +2297,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     provenance: ContextSpan['provenance'];
     priority: number;
     reason: string;
+    unitKeys?: string[];
   }): void => {
     if (spans.length >= 16 || totalTokens >= 6000) return;
     const excerpt = params.excerpt.split('\n').slice(0, 60).join('\n');
@@ -2187,7 +2313,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     spans.push({
       id: `broker:${params.kind}:${params.side}:${params.path}:${params.lineStart}-${params.lineEnd}:${params.provenance}`,
       groupId: 'context-broker',
-      unitKeys: [],
+      unitKeys: params.unitKeys ?? [],
       kind: params.kind,
       side: params.side,
       path: params.path,
@@ -2206,6 +2332,11 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     /(^|\/)(__tests__|tests?|spec)\//i.test(relPath) || /\.(test|spec)\.[cm]?[jt]sx?$/i.test(relPath);
   for (const result of inventory.results) {
     if (result.status !== 'resolved') continue;
+    const rawRequest = result.request as unknown as Record<string, unknown>;
+    const requestPath = typeof rawRequest?.path === 'string'
+      ? rawRequest.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      : undefined;
+    const unitKeys = requestPath ? (unitKeysByPath.get(requestPath) ?? []) : [];
     if (result.span) {
       add({
         kind: 'changed_implementation',
@@ -2219,6 +2350,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: 'snapshot',
         priority: 0,
         reason: 'context broker range result',
+        unitKeys,
       });
     }
     for (const def of result.definitions ?? []) {
@@ -2235,6 +2367,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
           provenance: 'resolved',
           priority: 2,
           reason: `context broker symbol definition for ${def.qualifiedName}`,
+          unitKeys,
         });
       }
     }
@@ -2251,6 +2384,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: ref.provenance,
         priority: isTestPath(ref.path) ? 4 : 3,
         reason: `context broker reference to ${ref.targetId}`,
+        unitKeys,
       });
     }
     if (result.counterpart && result.counterpart.exists && result.counterpart.digest) {
@@ -2265,6 +2399,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: 'snapshot',
         priority: 0,
         reason: `context broker ${result.counterpart.fromSide}->${result.counterpart.side} counterpart`,
+        unitKeys,
       });
     }
     for (const test of result.tests ?? []) {
@@ -2280,6 +2415,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: test.provenance,
         priority: 4,
         reason: `context broker related test: ${test.reason}`,
+        unitKeys,
       });
     }
   }

@@ -1,0 +1,2937 @@
+{
+  "schemaVersion": 1,
+  "caseId": "clean-update-cli",
+  "reviewer": {
+    "id": "qoder-cli",
+    "name": "Qoder CLI (subscription benchmark)",
+    "kind": "external-model",
+    "toolVersion": "1.2.8",
+    "model": "Sonus",
+    "modelVersion": null,
+    "effort": "provider-default",
+    "allowances": {
+      "maxRequests": 10,
+      "maxTokens": 40960,
+      "timeoutMs": 180000,
+      "notes": [
+        "Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.",
+        "Mode correctness budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.",
+        "Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.",
+        "Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.",
+        "Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools \"\"), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.",
+        "An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.",
+        "Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).",
+        "No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails."
+      ]
+    },
+    "promptAccess": [
+      "opaque reviewer id, case requirements, base snapshot files and candidate.patch",
+      "Guard correctness review prompts compiled from the materialized snapshot"
+    ],
+    "toolAccess": [
+      "none (qodercli --tools \"\" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)"
+    ]
+  },
+  "evaluation": {
+    "mode": "correctness",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "33480f3131c404cc233b30bf3cf6a301ba249573c5840925faaa28bebb6fa9bb",
+    "execution": "live-provider",
+    "liveInference": true,
+    "budgets": {
+      "maxInputTokensPerCall": 24000,
+      "maxTotalInputTokens": 100000,
+      "maxOutputTokensPerCall": 4096,
+      "maxTotalOutputTokens": 40960,
+      "maxRequests": 10,
+      "timeoutMs": 180000,
+      "maxParallel": 2
+    },
+    "settings": {
+      "scannerPolicy": "enabled",
+      "contextPolicy": "selective",
+      "verification": "same-model"
+    }
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "d02d3e3e44038b583ba0d6dab3411c35d72cee47",
+    "candidateCommit": "283c9a8b6511c4f7c6ba099f7741552282c37990",
+    "fixtureId": "clean-update-cli",
+    "fixtureSha256": "d6cbfb1791f2ad804dc9486100b0ff8355a1a123c45c1d7e31ac47b8665ad5cd",
+    "baseTreeSha256": "a6a9c85fd57956ed9e93413b159e90a2e5ef358ab63af9e0a5ec9a50dafb16c9",
+    "candidateTreeSha256": "eed263d6d20dbda8c90a98ebff23e56b078035c6f3f743c8b921046308593450",
+    "candidatePatchSha256": "82074746437346fdc7b46e06f65d3e8e48d26ad80f13548065eec77b1f43bd15",
+    "changedPaths": [
+      "CHANGELOG.md",
+      "README.md",
+      "src/cli.ts",
+      "src/update.ts",
+      "tests/update.test.ts"
+    ],
+    "requirements": [
+      "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+    ]
+  },
+  "startedAt": "2026-12-30T19:12:57.199Z",
+  "finishedAt": "2026-12-30T19:15:07.598Z",
+  "durationMs": 130399,
+  "status": "completed",
+  "failure": null,
+  "findings": [
+    {
+      "id": "finding-1",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/update.ts",
+      "lineStart": 25,
+      "lineEnd": 25,
+      "severity": "low",
+      "confidence": null,
+      "message": "Malformed semantic versions pass registry version validation\nTrigger: The registry version callback returns 1.2.3-rc..1 for a global installation currently at 1.2.2.\nExpected: Reject the malformed semantic version and return an error without attempting installation.\nActual: The regular expression permits empty prerelease identifiers, so the version passes validation and is passed to installGlobal.\nImpact: Invalid registry responses can trigger installation attempts instead of the intended invalid-version error.",
+      "evidence": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;",
+      "symbol": null
+    },
+    {
+      "id": "finding-2",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/update.ts",
+      "lineStart": 30,
+      "lineEnd": 30,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Prerelease versions compare equal to stable releases\nTrigger: The installed version is 1.0.0-rc.1 and npm latest is 1.0.0.\nExpected: The stable release has higher semantic-version precedence and should be offered as an update.\nActual: parseVersion discards prerelease identifiers, so compareVersions returns 0 and the updater reports that the installation is already up to date.\nImpact: Users running prerelease builds cannot update to the corresponding stable release through the updater.",
+      "evidence": "  return [Number(match[1]), Number(match[2]), Number(match[3])];",
+      "symbol": null
+    },
+    {
+      "id": "finding-3",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/update.ts",
+      "lineStart": 51,
+      "lineEnd": 51,
+      "severity": "high",
+      "confidence": null,
+      "message": "Nested dependencies under the global npm root are updated as top-level global installs\nTrigger: Invoke an outdated skannr installed at /global/node_modules/other-tool/node_modules/skannr with npm root -g returning /global/node_modules.\nExpected: Avoid automatically installing a separate top-level global copy because the running package is a nested dependency.\nActual: Any descendant of the global root is classified as global, causing runSelfUpdate to execute npm install -g skannr@<version> and report success.\nImpact: The updater modifies an unrelated global installation or creates a new one while leaving the running nested dependency unchanged.",
+      "evidence": "  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';",
+      "symbol": null
+    },
+    {
+      "id": "finding-4",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/update.ts",
+      "lineStart": 52,
+      "lineEnd": 53,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Local installs are misclassified when invoked from a project subdirectory\nTrigger: Run the executable installed at /project/node_modules/skannr from /project/src when a newer release exists.\nExpected: Recognize the project-local installation and recommend npm install skannr@<version>.\nActual: Detection checks only /project/src/node_modules, returns unknown, and consequently recommends a global installation.\nImpact: Following the suggested command updates a different installation while leaving the project dependency outdated.",
+      "evidence": "  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';",
+      "symbol": null
+    },
+    {
+      "id": "finding-5",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/update.ts",
+      "lineStart": 72,
+      "lineEnd": 72,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Registry failures recommend a global install for local and npx users\nTrigger: Run skannr update from a project-local or npx installation while the registry lookup fails.\nExpected: Provide recovery instructions appropriate to the installation mode or suggest retrying without recommending a different installation.\nActual: The registry error handler unconditionally recommends npm install -g skannr@latest before detecting the installation mode.\nImpact: Following the recovery instructions creates or updates a global copy instead of updating the installation the user invoked.",
+      "evidence": "    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');",
+      "symbol": null
+    }
+  ],
+  "usage": {
+    "inputTokens": {
+      "status": "estimated",
+      "value": 19498,
+      "unit": "tokens",
+      "method": "chars/4 prompt estimate from the run harness"
+    },
+    "outputTokens": {
+      "status": "estimated",
+      "value": 3339,
+      "unit": "tokens",
+      "method": "chars/4 response-text estimate from the run harness"
+    },
+    "totalTokens": {
+      "status": "estimated",
+      "value": 22837,
+      "unit": "tokens",
+      "method": "sum of prompt/response token estimates; provider usage incomplete"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 2,
+      "unit": "requests",
+      "source": "run harness: request counter"
+    },
+    "costUsd": {
+      "status": "unavailable",
+      "reason": "no confirmed price schedule is configured for this evaluation"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "No deterministic blocker, but review requires human review: 5 correctness finding(s) require review (2 confirmed, 3 unverified)."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 18,
+    "durationMs": 129447,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "llm",
+    "review": {
+      "profile": "standard",
+      "privacy": "standard",
+      "provider": "qoder-cli",
+      "transport": "subscription",
+      "remoteSourceTransfer": true,
+      "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 19498,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 48.679047,
+        "estimatedOutputTokens": 3339,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      }
+    },
+    "coverage": {
+      "complete": true,
+      "counts": {
+        "totalHunks": 6,
+        "reviewedHunks": 4,
+        "excludedHunks": 2,
+        "incompleteHunks": 0,
+        "totalUnits": 18,
+        "reviewedUnits": 18,
+        "excludedFiles": 2
+      },
+      "hunks": [
+        {
+          "id": "CHANGELOG.md#hunk-1",
+          "file": "CHANGELOG.md",
+          "status": "excluded",
+          "reason": "documentation",
+          "unitIds": []
+        },
+        {
+          "id": "README.md#hunk-1",
+          "file": "README.md",
+          "status": "excluded",
+          "reason": "documentation",
+          "unitIds": []
+        },
+        {
+          "id": "src/cli.ts#hunk-1",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/cli.ts#hunk-2",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/update.ts#hunk-1",
+          "file": "src/update.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/update.ts::symbol:InstallKind#part-1",
+            "src/update.ts::symbol:UpdateDeps#part-1",
+            "src/update.ts::symbol:SEMVER#part-1",
+            "src/update.ts::symbol:parseVersion#part-1",
+            "src/update.ts::symbol:compareVersions#part-1",
+            "src/update.ts::symbol:isInside#part-1",
+            "src/update.ts::symbol:detectInstallKind#part-1",
+            "src/update.ts::symbol:updateCommand#part-1",
+            "src/update.ts::symbol:runSelfUpdate#part-1",
+            "src/update.ts::symbol:createUpdateDeps#part-1",
+            "src/update.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "tests/update.test.ts#hunk-1",
+          "file": "tests/update.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1",
+            "tests/update.test.ts::symbol:harness#part-1",
+            "tests/update.test.ts::file:<file>#part-1",
+            "tests/update.test.ts::file:<file>#part-2",
+            "tests/update.test.ts::file:<file>#part-3",
+            "tests/update.test.ts::file:<file>#part-4"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "file": "CHANGELOG.md",
+          "reason": "documentation",
+          "hunks": 1
+        },
+        {
+          "file": "README.md",
+          "reason": "documentation",
+          "hunks": 1
+        }
+      ],
+      "reviewed": [
+        {
+          "unitId": "src/cli.ts::file:<file>#part-1",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/cli.ts#hunk-1",
+            "src/cli.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:InstallKind#part-1",
+          "file": "src/update.ts",
+          "symbol": "InstallKind",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:UpdateDeps#part-1",
+          "file": "src/update.ts",
+          "symbol": "UpdateDeps",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:SEMVER#part-1",
+          "file": "src/update.ts",
+          "symbol": "SEMVER",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:parseVersion#part-1",
+          "file": "src/update.ts",
+          "symbol": "parseVersion",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:compareVersions#part-1",
+          "file": "src/update.ts",
+          "symbol": "compareVersions",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:isInside#part-1",
+          "file": "src/update.ts",
+          "symbol": "isInside",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:detectInstallKind#part-1",
+          "file": "src/update.ts",
+          "symbol": "detectInstallKind",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:updateCommand#part-1",
+          "file": "src/update.ts",
+          "symbol": "updateCommand",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:runSelfUpdate#part-1",
+          "file": "src/update.ts",
+          "symbol": "runSelfUpdate",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::symbol:createUpdateDeps#part-1",
+          "file": "src/update.ts",
+          "symbol": "createUpdateDeps",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/update.ts::file:<file>#part-1",
+          "file": "src/update.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "src/update.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1",
+          "file": "tests/update.test.ts",
+          "symbol": "GLOBAL_ROOT",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/update.test.ts::symbol:harness#part-1",
+          "file": "tests/update.test.ts",
+          "symbol": "harness",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/update.test.ts::file:<file>#part-1",
+          "file": "tests/update.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 4
+        },
+        {
+          "unitId": "tests/update.test.ts::file:<file>#part-2",
+          "file": "tests/update.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 2,
+          "parts": 4
+        },
+        {
+          "unitId": "tests/update.test.ts::file:<file>#part-3",
+          "file": "tests/update.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 3,
+          "parts": 4
+        },
+        {
+          "unitId": "tests/update.test.ts::file:<file>#part-4",
+          "file": "tests/update.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/update.test.ts#hunk-1"
+          ],
+          "part": 4,
+          "parts": 4
+        }
+      ],
+      "incomplete": []
+    },
+    "report": {
+      "schemaVersion": 1,
+      "version": 1,
+      "kind": "range",
+      "base": {
+        "kind": "commit",
+        "ref": "HEAD~1",
+        "sha": "f87cc4012cb4a0a294406d1271ecb263484259e6",
+        "treeSha": "318a153ca0379b866933f7623d3c3afa03e125bb"
+      },
+      "head": {
+        "kind": "commit",
+        "sha": "8e5633dbac270dda926e887691af46177cdf0bea",
+        "treeSha": "118a781362365c461b066fd5971a0f7946794e4f"
+      },
+      "manifestDigest": "4846266a70b39b2ef5f096a228fbe566dfad16d62381d58c3d78a72c25a1951b",
+      "hunkDispositions": [
+        {
+          "id": "CHANGELOG.md#hunk-1",
+          "file": "CHANGELOG.md",
+          "status": "excluded",
+          "reason": "documentation",
+          "unitIds": []
+        },
+        {
+          "id": "README.md#hunk-1",
+          "file": "README.md",
+          "status": "excluded",
+          "reason": "documentation",
+          "unitIds": []
+        },
+        {
+          "id": "src/cli.ts#hunk-1",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/cli.ts#hunk-2",
+          "file": "src/cli.ts",
+          "oldPath": "src/cli.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/cli.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/update.ts#hunk-1",
+          "file": "src/update.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/update.ts::symbol:InstallKind#part-1",
+            "src/update.ts::symbol:UpdateDeps#part-1",
+            "src/update.ts::symbol:SEMVER#part-1",
+            "src/update.ts::symbol:parseVersion#part-1",
+            "src/update.ts::symbol:compareVersions#part-1",
+            "src/update.ts::symbol:isInside#part-1",
+            "src/update.ts::symbol:detectInstallKind#part-1",
+            "src/update.ts::symbol:updateCommand#part-1",
+            "src/update.ts::symbol:runSelfUpdate#part-1",
+            "src/update.ts::symbol:createUpdateDeps#part-1",
+            "src/update.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "tests/update.test.ts#hunk-1",
+          "file": "tests/update.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1",
+            "tests/update.test.ts::symbol:harness#part-1",
+            "tests/update.test.ts::file:<file>#part-1",
+            "tests/update.test.ts::file:<file>#part-2",
+            "tests/update.test.ts::file:<file>#part-3",
+            "tests/update.test.ts::file:<file>#part-4"
+          ]
+        }
+      ],
+      "excludedFiles": [
+        {
+          "file": "CHANGELOG.md",
+          "reason": "documentation",
+          "hunks": 1
+        },
+        {
+          "file": "README.md",
+          "reason": "documentation",
+          "hunks": 1
+        }
+      ],
+      "completeness": "complete",
+      "completenessReason": "All 18/18 reviewable unit(s) and 4/6 hunk(s) were reviewed (2 excluded hunk(s) do not count as incomplete).",
+      "verdict": "needs_review",
+      "verdictReason": "No deterministic blocker, but review requires human review: 5 correctness finding(s) require review (2 confirmed, 3 unverified).",
+      "findings": [
+        {
+          "id": "correctness-1",
+          "title": "Malformed semantic versions pass registry version validation",
+          "category": "contract_violation",
+          "severity": "low",
+          "trigger": "The registry version callback returns 1.2.3-rc..1 for a global installation currently at 1.2.2.",
+          "expected": "Reject the malformed semantic version and return an error without attempting installation.",
+          "actual": "The regular expression permits empty prerelease identifiers, so the version passes validation and is passed to installGlobal.",
+          "impact": "Invalid registry responses can trigger installation attempts instead of the intended invalid-version error.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/update.ts",
+            "side": "new",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 25,
+            "lineEnd": 25,
+            "excerpt": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "confirmed",
+          "verificationStatus": "confirmed",
+          "attribution": "introduced",
+          "evidenceTier": "static",
+          "verification": {
+            "status": "confirmed",
+            "attribution": "introduced",
+            "evidenceTier": "static",
+            "evidenceTiers": [
+              "quote",
+              "static"
+            ],
+            "rationale": "The prerelease character class permits consecutive periods. Consequently, 1.2.3-rc..1 matches the expression, produces [1,2,3], and bypasses the invalid-version error. This establishes the validation defect, although the subsequent installation call is outside the supplied excerpts. The supplied snapshot identifies this as a new file; its digest could not be independently recomputed.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-1"
+        },
+        {
+          "id": "correctness-2",
+          "title": "Prerelease versions compare equal to stable releases",
+          "category": "wrong_calculation",
+          "severity": "medium",
+          "trigger": "The installed version is 1.0.0-rc.1 and npm latest is 1.0.0.",
+          "expected": "The stable release has higher semantic-version precedence and should be offered as an update.",
+          "actual": "parseVersion discards prerelease identifiers, so compareVersions returns 0 and the updater reports that the installation is already up to date.",
+          "impact": "Users running prerelease builds cannot update to the corresponding stable release through the updater.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/update.ts",
+            "side": "new",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 30,
+            "lineEnd": 30,
+            "excerpt": "  return [Number(match[1]), Number(match[2]), Number(match[3])];"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: Both versions produce identical numeric tuples, and the visible comparison loop cannot distinguish them. However, the supplied snapshot stops before the comparator's equal-core handling. A subsequent prerelease comparison using the original strings could refute the finding. Neither that handling nor the updater's resulting decision is available for verification.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-2"
+        },
+        {
+          "id": "correctness-3",
+          "title": "Nested dependencies under the global npm root are updated as top-level global installs",
+          "category": "contract_violation",
+          "severity": "high",
+          "trigger": "Invoke an outdated skannr installed at /global/node_modules/other-tool/node_modules/skannr with npm root -g returning /global/node_modules.",
+          "expected": "Avoid automatically installing a separate top-level global copy because the running package is a nested dependency.",
+          "actual": "Any descendant of the global root is classified as global, causing runSelfUpdate to execute npm install -g skannr@<version> and report success.",
+          "impact": "The updater modifies an unrelated global installation or creates a new one while leaving the running nested dependency unchanged.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/update.ts",
+            "side": "new",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 51,
+            "lineEnd": 51,
+            "excerpt": "  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: Global classification depends entirely on isInside(globalRoot, packageRoot) after the npx check. The supplied excerpts omit isInside's implementation, so they do not establish whether arbitrary descendants qualify. The installation branch and package-root derivation are also unavailable, preventing confirmation of the claimed global modification.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-3"
+        },
+        {
+          "id": "correctness-4",
+          "title": "Local installs are misclassified when invoked from a project subdirectory",
+          "category": "contract_violation",
+          "severity": "medium",
+          "trigger": "Run the executable installed at /project/node_modules/skannr from /project/src when a newer release exists.",
+          "expected": "Recognize the project-local installation and recommend npm install skannr@<version>.",
+          "actual": "Detection checks only /project/src/node_modules, returns unknown, and consequently recommends a global installation.",
+          "impact": "Following the suggested command updates a different installation while leaving the project dependency outdated.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/update.ts",
+            "side": "new",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 52,
+            "lineEnd": 53,
+            "excerpt": "  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: With the stated cwd, the visible local check constructs /project/src/node_modules rather than /project/node_modules. No ancestor search is visible in detectInstallKind. However, the supplied excerpts omit isInside, the caller's cwd selection, and the command returned for unknown installations. Those omissions prevent verification of the complete misclassification and incorrect recommendation.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-4"
+        },
+        {
+          "id": "correctness-5",
+          "title": "Registry failures recommend a global install for local and npx users",
+          "category": "contract_violation",
+          "severity": "medium",
+          "trigger": "Run skannr update from a project-local or npx installation while the registry lookup fails.",
+          "expected": "Provide recovery instructions appropriate to the installation mode or suggest retrying without recommending a different installation.",
+          "actual": "The registry error handler unconditionally recommends npm install -g skannr@latest before detecting the installation mode.",
+          "impact": "Following the recovery instructions creates or updates a global copy instead of updating the installation the user invoked.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/update.ts",
+            "side": "new",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 72,
+            "lineEnd": 72,
+            "excerpt": "    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "confirmed",
+          "verificationStatus": "confirmed",
+          "attribution": "introduced",
+          "evidenceTier": "static",
+          "verification": {
+            "status": "confirmed",
+            "attribution": "introduced",
+            "evidenceTier": "static",
+            "evidenceTiers": [
+              "quote",
+              "static"
+            ],
+            "rationale": "When latestVersion throws, runSelfUpdate unconditionally logs a global installation command and returns 1 without consulting the installation kind. The separate detection and command-selection functions explicitly distinguish npx and local installations. The retry alternative does not remove the misleading global recommendation. The supplied snapshot identifies this as a new file; its digest could not be independently recomputed.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-5"
+        }
+      ],
+      "rejectedCandidates": [],
+      "deduplicatedCandidates": 0,
+      "scannerResults": {
+        "report": {
+          "ran": [],
+          "skipped": [
+            {
+              "name": "gitleaks",
+              "reason": "not installed"
+            },
+            {
+              "name": "semgrep",
+              "reason": "not installed"
+            }
+          ]
+        },
+        "findings": []
+      },
+      "verification": {
+        "evidence": "snapshot_validated",
+        "semantic": "performed",
+        "note": "Exact snapshot evidence validated; independent semantic verification performed (confirmed=2, probable=0, rejected=0, pre_existing=0, needs_clarification=0, unverified=3). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.",
+        "verifier": {
+          "attempted": true,
+          "completed": true,
+          "requests": 1,
+          "counts": {
+            "confirmed": 2,
+            "probable": 0,
+            "rejected": 0,
+            "pre_existing": 0,
+            "needs_clarification": 0,
+            "unverified": 3
+          },
+          "rejectedResults": [],
+          "limitations": [
+            "Semantic verification is an independent bounded model check; it reduces but does not prove absence of defects.",
+            "Quote/static tiers use immutable snapshot evidence; runtime execution is not performed in R5.",
+            "Reviewer agreement or confidence is not treated as proof."
+          ]
+        }
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 19498,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 48.679047,
+        "estimatedOutputTokens": 3339,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      },
+      "requests": 2,
+      "durationMs": 129446,
+      "model": {
+        "status": "completed"
+      },
+      "review": {
+        "profile": "standard",
+        "privacy": "standard",
+        "provider": "qoder-cli",
+        "transport": "subscription",
+        "remoteSourceTransfer": true,
+        "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+        "budgets": {
+          "maxInputTokensPerCall": 24000,
+          "maxTotalInputTokens": 100000,
+          "maxOutputTokensPerCall": 4096,
+          "maxTotalOutputTokens": 40960,
+          "maxRequests": 10,
+          "timeoutMs": 180000,
+          "maxParallel": 2
+        },
+        "usage": {
+          "requests": 2,
+          "estimatedInputTokens": 19498,
+          "providerUsageAvailable": false,
+          "providerUsageComplete": false,
+          "providerCredits": 48.679047,
+          "estimatedOutputTokens": 3339,
+          "source": "estimated",
+          "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+        }
+      },
+      "retrieval": {
+        "version": "r4-context-plan-v1",
+        "groups": [
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/cli.ts::file:<file>#part-1",
+              "src/update.ts::symbol:InstallKind#part-1",
+              "src/update.ts::symbol:SEMVER#part-1",
+              "src/update.ts::symbol:UpdateDeps#part-1",
+              "src/update.ts::symbol:compareVersions#part-1",
+              "src/update.ts::symbol:createUpdateDeps#part-1",
+              "src/update.ts::symbol:detectInstallKind#part-1",
+              "src/update.ts::symbol:isInside#part-1",
+              "src/update.ts::symbol:parseVersion#part-1",
+              "src/update.ts::symbol:runSelfUpdate#part-1",
+              "src/update.ts::symbol:updateCommand#part-1",
+              "tests/update.test.ts::file:<file>#part-1",
+              "tests/update.test.ts::file:<file>#part-3",
+              "tests/update.test.ts::file:<file>#part-4",
+              "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1",
+              "tests/update.test.ts::symbol:harness#part-1"
+            ],
+            "contractIds": [
+              "src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#SEMVER@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#UpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#compareVersions@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#createUpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#detectInstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#isInside@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#runSelfUpdate@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "src/update.ts#updateCommand@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "tests/update.test.ts#GLOBAL_ROOT@new:118a781362365c461b066fd5971a0f7946794e4f",
+              "tests/update.test.ts#harness@new:118a781362365c461b066fd5971a0f7946794e4f"
+            ],
+            "symbols": [
+              "GLOBAL_ROOT",
+              "InstallKind",
+              "SEMVER",
+              "UpdateDeps",
+              "compareVersions",
+              "createUpdateDeps",
+              "detectInstallKind",
+              "harness",
+              "isInside",
+              "parseVersion",
+              "runSelfUpdate",
+              "updateCommand"
+            ],
+            "changedFiles": [
+              "src/cli.ts",
+              "src/update.ts",
+              "tests/update.test.ts"
+            ],
+            "spanIds": [
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/cli.ts:831-831:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:117-150:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:28-28:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:34-34:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:35-35:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:48-54:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:51-51:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:52-52:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:56-65:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:67-114:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:76-79:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:81-81:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:91-91:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:92-92:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/cli.ts:820-837:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/cli.ts:859-866:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:117-150:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:13-13:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:15-23:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:25-25:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:27-31:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:33-41:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:43-46:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:48-54:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:56-65:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:67-114:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:1-11:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:103-149:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:12-12:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:14-28:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:29-108:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:old:src/cli.ts:820-825:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:old:src/cli.ts:847-852:snapshot",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:117-150:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:13-13:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:15-23:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:25-25:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:27-31:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:33-41:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:43-46:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:48-54:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:56-65:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:67-114:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:tests/update.test.ts:12-12:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:tests/update.test.ts:14-28:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:117-117:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:13-13:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:15-23:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:27-27:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:33-33:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:48-48:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:56-56:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:67-67:resolved",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:4-4:heuristic",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:5-5:heuristic",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:6-6:heuristic",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:7-7:heuristic",
+              "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:8-8:heuristic"
+            ]
+          },
+          {
+            "id": "unit:src/update.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/update.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "src/update.ts"
+            ],
+            "spanIds": [
+              "unit:src/update.ts::file:<file>#part-1:changed_implementation:new:src/update.ts:1-12:snapshot",
+              "unit:src/update.ts::file:<file>#part-1:changed_implementation:new:src/update.ts:115-116:snapshot"
+            ]
+          },
+          {
+            "id": "unit:tests/update.test.ts::file:<file>#part-2",
+            "unitKeys": [
+              "tests/update.test.ts::file:<file>#part-2"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "tests/update.test.ts"
+            ],
+            "spanIds": []
+          }
+        ],
+        "spans": [
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/cli.ts:820-837:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/cli.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/cli.ts",
+            "digest": "f81c8bbd6314f374b65d0f4a555285f158ca5612b7ffa3f024f16869c2c49c33",
+            "lineStart": 820,
+            "lineEnd": 837,
+            "excerpt": "    }\n  });\n\n// ---------------------------------------------------------------------------\n// Update\n// ---------------------------------------------------------------------------\nprogram\n  .command('update')\n  .description('Check npm for a newer skannr and update this installation')\n  .option('--check', 'check for an update without installing it')\n  .action(async (cmdOpts: { check?: boolean }) => {\n    const { createUpdateDeps, runSelfUpdate } = await import('./update');\n    process.exit(runSelfUpdate(createUpdateDeps(VERSION), cmdOpts.check === true));\n  });\n\n// ---------------------------------------------------------------------------\n// Help\n// ---------------------------------------------------------------------------",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 198
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/cli.ts:859-866:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/cli.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/cli.ts",
+            "digest": "f81c8bbd6314f374b65d0f4a555285f158ca5612b7ffa3f024f16869c2c49c33",
+            "lineStart": 859,
+            "lineEnd": 866,
+            "excerpt": "  skannr agent                             Interactive mode\n  skannr cache stats                       Cache hit rate\n  skannr cache clear                       Wipe cache\n  skannr update --check                    Check for a newer release\n  skannr update                            Update a global install\n\nMCP: npx -y skannr --mcp\n`,",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 98
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:old:src/cli.ts:820-825:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/cli.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/cli.ts",
+            "digest": "d7feafabd51cdd8f82a200f2f2a30254b29ff1b23ebdfb5923154e972e059ec3",
+            "lineStart": 820,
+            "lineEnd": 825,
+            "excerpt": "    }\n  });\n\n// ---------------------------------------------------------------------------\n// Help\n// ---------------------------------------------------------------------------",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 59
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:old:src/cli.ts:847-852:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/cli.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/cli.ts",
+            "digest": "d7feafabd51cdd8f82a200f2f2a30254b29ff1b23ebdfb5923154e972e059ec3",
+            "lineStart": 847,
+            "lineEnd": 852,
+            "excerpt": "  skannr agent                             Interactive mode\n  skannr cache stats                       Cache hit rate\n  skannr cache clear                       Wipe cache\n\nMCP: npx -y skannr --mcp\n`,",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 64
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:13-13:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 13,
+            "lineEnd": 13,
+            "excerpt": "export type InstallKind = 'global' | 'npx' | 'local' | 'unknown';",
+            "symbol": "InstallKind",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:15-23:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 15,
+            "lineEnd": 23,
+            "excerpt": "export interface UpdateDeps {\n  currentVersion: string;\n  packageRoot: string;\n  cwd: string;\n  latestVersion: () => string;\n  globalRoot: () => string | null;\n  installGlobal: (version: string) => void;\n  log: (message: string) => void;\n}",
+            "symbol": "UpdateDeps",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 74
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:25-25:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:SEMVER#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 25,
+            "lineEnd": 25,
+            "excerpt": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;",
+            "symbol": "SEMVER",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 35
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:27-31:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 27,
+            "lineEnd": 31,
+            "excerpt": "export function parseVersion(value: string): [number, number, number] | null {\n  const match = SEMVER.exec(value.trim());\n  if (!match) return null;\n  return [Number(match[1]), Number(match[2]), Number(match[3])];\n}",
+            "symbol": "parseVersion",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 68
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:33-41:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 33,
+            "lineEnd": 41,
+            "excerpt": "export function compareVersions(a: string, b: string): number {\n  const left = parseVersion(a);\n  const right = parseVersion(b);\n  if (!left || !right) throw new Error(`Invalid semantic version: ${!left ? a : b}`);\n  for (let i = 0; i < 3; i++) {\n    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;\n  }\n  return 0;\n}",
+            "symbol": "compareVersions",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 97
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:43-46:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:isInside#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 43,
+            "lineEnd": 46,
+            "excerpt": "function isInside(parent: string, child: string): boolean {\n  const rel = path.relative(parent, child);\n  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);\n}",
+            "symbol": "isInside",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 65
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:48-54:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 48,
+            "lineEnd": 54,
+            "excerpt": "export function detectInstallKind(packageRoot: string, cwd: string, globalRoot: string | null): InstallKind {\n  const normalized = packageRoot.split(path.sep).join('/');\n  if (/(^|\\/)_npx(\\/|$)/.test(normalized)) return 'npx';\n  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';\n  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';\n}",
+            "symbol": "detectInstallKind",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 114
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:56-65:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 56,
+            "lineEnd": 65,
+            "excerpt": "export function updateCommand(kind: InstallKind, version: string): string {\n  switch (kind) {\n    case 'npx':\n      return `npx skannr@${version}`;\n    case 'local':\n      return `npm install skannr@${version}`;\n    default:\n      return `npm install -g skannr@${version}`;\n  }\n}",
+            "symbol": "updateCommand",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 84
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:67-114:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 67,
+            "lineEnd": 114,
+            "excerpt": "export function runSelfUpdate(deps: UpdateDeps, checkOnly = false): number {\n  let latest: string;\n  try {\n    latest = deps.latestVersion().trim();\n  } catch {\n    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');\n    return 1;\n  }\n\n  if (!parseVersion(latest)) {\n    deps.log(`The npm registry returned an invalid version: ${latest}`);\n    return 1;\n  }\n\n  const comparison = compareVersions(deps.currentVersion, latest);\n  if (comparison === 0) {\n    deps.log(`skannr ${deps.currentVersion} is already up to date.`);\n    return 0;\n  }\n  if (comparison > 0) {\n    deps.log(`skannr ${deps.currentVersion} is newer than the npm latest (${latest}).`);\n    return 0;\n  }\n\n  const kind = detectInstallKind(deps.packageRoot, deps.cwd, deps.globalRoot());\n  const command = updateCommand(kind, latest);\n  deps.log(`Update available: ${deps.currentVersion} -> ${latest}`);\n\n  if (checkOnly) {\n    deps.log(kind === 'global' ? 'Run `skannr update` to install it.' : `To update, run: ${command}`);\n    return 0;\n  }\n\n  if (kind !== 'global') {\n    deps.log(`To update, run: ${command}`);\n    return 0;\n  }\n\n  try {\n    deps.installGlobal(latest);\n    deps.log(`Updated skannr to ${latest}. Restart your terminal if it still reports the old version.`);\n    return 0;\n  } catch (error) {\n    deps.log(`Update failed: ${error instanceof Error ? error.message : String(error)}`);\n    deps.log(`Run it manually: ${command}`);\n    return 1;\n  }\n}",
+            "symbol": "runSelfUpdate",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 384
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:src/update.ts:117-150:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:createUpdateDeps#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 117,
+            "lineEnd": 150,
+            "excerpt": "export function createUpdateDeps(currentVersion: string): UpdateDeps {\n  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';\n  const useShell = process.platform === 'win32';\n\n  const npmOutput = (args: string[]): string =>\n    execFileSync(npm, args, {\n      encoding: 'utf-8',\n      shell: useShell,\n      stdio: ['ignore', 'pipe', 'pipe'],\n    });\n\n  return {\n    currentVersion,\n    packageRoot: path.resolve(__dirname, '..'),\n    cwd: process.cwd(),\n    latestVersion: () => npmOutput(['view', 'skannr', 'version']),\n    globalRoot: () => {\n      try {\n        return npmOutput(['root', '-g']).trim() || null;\n      } catch {\n        return null;\n      }\n    },\n    installGlobal: (version: string) => {\n      const result = spawnSync(npm, ['install', '-g', `skannr@${version}`], {\n        stdio: 'inherit',\n        shell: useShell,\n      });\n      if (result.error) throw result.error;\n      if (result.status !== 0) throw new Error(`npm exited with code ${result.status ?? 'unknown'}`);\n    },\n    log: (message: string) => console.log(message),\n  };\n}",
+            "symbol": "createUpdateDeps",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 282
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:1-11:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 1,
+            "lineEnd": 11,
+            "excerpt": "import * as path from 'path';\n\nimport {\n  compareVersions,\n  detectInstallKind,\n  runSelfUpdate,\n  updateCommand,\n  type InstallKind,\n  type UpdateDeps,\n} from '../src/update';\n",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 60
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:12-12:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 12,
+            "lineEnd": 12,
+            "excerpt": "const GLOBAL_ROOT = path.resolve('/global/node_modules');",
+            "symbol": "GLOBAL_ROOT",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 30
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:14-28:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::symbol:harness#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 14,
+            "lineEnd": 28,
+            "excerpt": "function harness(overrides: Partial<UpdateDeps> = {}) {\n  const logs: string[] = [];\n  const installed: string[] = [];\n  const deps: UpdateDeps = {\n    currentVersion: '0.3.1',\n    packageRoot: path.join(GLOBAL_ROOT, 'skannr'),\n    cwd: path.resolve('/project'),\n    latestVersion: () => '0.3.1',\n    globalRoot: () => GLOBAL_ROOT,\n    installGlobal: (version) => installed.push(version),\n    log: (message) => logs.push(message),\n    ...overrides,\n  };\n  return { deps, logs, installed };\n}",
+            "symbol": "harness",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 139
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:29-108:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::file:<file>#part-3"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 29,
+            "lineEnd": 108,
+            "excerpt": "\ndescribe('version comparison', () => {\n  it('orders semantic versions', () => {\n    expect(compareVersions('0.3.1', '0.3.2')).toBe(-1);\n    expect(compareVersions('0.3.1', '0.3.1')).toBe(0);\n    expect(compareVersions('1.0.0', '0.9.9')).toBe(1);\n    expect(compareVersions('v0.3.1', '0.3.1')).toBe(0);\n  });\n\n  it('rejects invalid versions', () => {\n    expect(() => compareVersions('0.3', '0.3.1')).toThrow('Invalid semantic version');\n  });\n});\n\ndescribe('install detection', () => {\n  it('recognizes global npm installs', () => {\n    expect(detectInstallKind(path.join(GLOBAL_ROOT, 'skannr'), path.resolve('/project'), GLOBAL_ROOT)).toBe('global');\n  });\n\n  it('recognizes npx cache installs', () => {\n    const root = path.resolve('/home/me/.npm/_npx/abc123/node_modules/skannr');\n    expect(detectInstallKind(root, path.resolve('/project'), GLOBAL_ROOT)).toBe('npx');\n  });\n\n  it('recognizes project-local installs', () => {\n    const cwd = path.resolve('/project');\n    expect(detectInstallKind(path.join(cwd, 'node_modules', 'skannr'), cwd, GLOBAL_ROOT)).toBe('local');\n  });\n\n  it('falls back to unknown for other locations', () => {\n    expect(detectInstallKind(path.resolve('/opt/skannr'), path.resolve('/project'), GLOBAL_ROOT)).toBe('unknown');\n  });\n});\n\ndescribe('updateCommand', () => {\n  const cases: Array<[InstallKind, string]> = [\n    ['global', 'npm install -g skannr@0.3.2'],\n    ['npx', 'npx skannr@0.3.2'],\n    ['local', 'npm install skannr@0.3.2'],\n    ['unknown', 'npm install -g skannr@0.3.2'],\n  ];\n\n  it.each(cases)('prints the right command for %s installs', (kind, expected) => {\n    expect(updateCommand(kind, '0.3.2')).toBe(expected);\n  });\n});\n\ndescribe('runSelfUpdate', () => {\n  it('reports an up-to-date install', () => {\n    const { deps, logs, installed } = harness();\n    expect(runSelfUpdate(deps)).toBe(0);\n    expect(logs.join('\\n')).toContain('already up to date');\n    expect(installed).toEqual([]);\n  });\n\n  it('checks without installing in check mode', () => {\n    const { deps, logs, installed } = harness({ latestVersion: () => '0.3.2' });\n    expect(runSelfUpdate(deps, true)).toBe(0);\n    expect(logs.join('\\n')).toContain('Update available: 0.3.1 -> 0.3.2');\n    expect(logs.join('\\n')).toContain('skannr update');\n    expect(installed).toEqual([]);\n  });\n\n  it('updates a global install to the exact latest version', () => {\n    const { deps, logs, installed } = harness({ latestVersion: () => '0.3.2' });\n    expect(runSelfUpdate(deps)).toBe(0);\n    expect(installed).toEqual(['0.3.2']);\n    expect(logs.join('\\n')).toContain('Updated skannr to 0.3.2');\n  });\n\n  it('prints the npx command instead of changing the npx cache', () => {\n    const npxRoot = path.resolve('/home/me/.npm/_npx/abc/node_modules/skannr');\n    const { deps, logs, installed } = harness({ latestVersion: () => '0.3.2', packageRoot: npxRoot });\n    expect(runSelfUpdate(deps)).toBe(0);\n    expect(installed).toEqual([]);\n    expect(logs.join('\\n')).toContain('npx skannr@0.3.2');\n  });\n\n  it('prints the local install command instead of installing globally', () => {\n    const cwd = path.resolve('/project');",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 800
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:changed_implementation:new:tests/update.test.ts:103-149:snapshot",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::file:<file>#part-4"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 103,
+            "lineEnd": 149,
+            "excerpt": "    expect(installed).toEqual([]);\n    expect(logs.join('\\n')).toContain('npx skannr@0.3.2');\n  });\n\n  it('prints the local install command instead of installing globally', () => {\n    const cwd = path.resolve('/project');\n    const { deps, logs, installed } = harness({\n      latestVersion: () => '0.3.2',\n      cwd,\n      packageRoot: path.join(cwd, 'node_modules', 'skannr'),\n    });\n    expect(runSelfUpdate(deps)).toBe(0);\n    expect(installed).toEqual([]);\n    expect(logs.join('\\n')).toContain('npm install skannr@0.3.2');\n    expect(logs.join('\\n')).not.toContain('npm install -g');\n  });\n\n  it('reports registry failures without installing', () => {\n    const { deps, logs, installed } = harness({\n      latestVersion: () => {\n        throw new Error('offline');\n      },\n    });\n    expect(runSelfUpdate(deps)).toBe(1);\n    expect(logs.join('\\n')).toContain('Could not check the npm registry');\n    expect(installed).toEqual([]);\n  });\n\n  it('rejects an invalid registry version', () => {\n    const { deps, logs, installed } = harness({ latestVersion: () => 'latest' });\n    expect(runSelfUpdate(deps)).toBe(1);\n    expect(logs.join('\\n')).toContain('invalid version');\n    expect(installed).toEqual([]);\n  });\n\n  it('reports a failed global install', () => {\n    const { deps, logs } = harness({\n      latestVersion: () => '0.3.2',\n      installGlobal: () => {\n        throw new Error('permission denied');\n      },\n    });\n    expect(runSelfUpdate(deps)).toBe(1);\n    expect(logs.join('\\n')).toContain('Update failed: permission denied');\n    expect(logs.join('\\n')).toContain('npm install -g skannr@0.3.2');\n  });\n});",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 424
+          },
+          {
+            "id": "unit:src/update.ts::file:<file>#part-1:changed_implementation:new:src/update.ts:1-12:snapshot",
+            "groupId": "unit:src/update.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/update.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 1,
+            "lineEnd": 12,
+            "excerpt": "/**\n * `skannr update`: check the npm registry and update this installation.\n *\n * Global npm installs can be updated in place. npx and project-local installs\n * print the command for that install mode instead of modifying a different\n * copy of the package. The update check is the only network call, and it only\n * runs when the user asks for it.\n */\n\nimport { execFileSync, spawnSync } from 'child_process';\nimport * as path from 'path';\n",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 124
+          },
+          {
+            "id": "unit:src/update.ts::file:<file>#part-1:changed_implementation:new:src/update.ts:115-116:snapshot",
+            "groupId": "unit:src/update.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/update.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 115,
+            "lineEnd": 116,
+            "excerpt": "\n/** Production wiring. Version lookup goes through npm so registry and proxy settings are respected. */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 41
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:13-13:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 13,
+            "lineEnd": 13,
+            "excerpt": "export type InstallKind = 'global' | 'npx' | 'local' | 'unknown';",
+            "symbol": "InstallKind",
+            "definitionId": "src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported TypeAliasDeclaration public contract for InstallKind",
+            "estimatedTokens": 29
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:15-23:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 15,
+            "lineEnd": 23,
+            "excerpt": "export interface UpdateDeps {\n  currentVersion: string;\n  packageRoot: string;\n  cwd: string;\n  latestVersion: () => string;\n  globalRoot: () => string | null;\n  installGlobal: (version: string) => void;\n  log: (message: string) => void;\n}",
+            "symbol": "UpdateDeps",
+            "definitionId": "src/update.ts#UpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported InterfaceDeclaration public contract for UpdateDeps",
+            "estimatedTokens": 72
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:27-27:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 27,
+            "lineEnd": 27,
+            "excerpt": "export function parseVersion(value: string): [number, number, number] | null {",
+            "symbol": "parseVersion",
+            "definitionId": "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for parseVersion",
+            "estimatedTokens": 32
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:33-33:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 33,
+            "lineEnd": 33,
+            "excerpt": "export function compareVersions(a: string, b: string): number {",
+            "symbol": "compareVersions",
+            "definitionId": "src/update.ts#compareVersions@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for compareVersions",
+            "estimatedTokens": 28
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:48-48:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 48,
+            "lineEnd": 48,
+            "excerpt": "export function detectInstallKind(packageRoot: string, cwd: string, globalRoot: string | null): InstallKind {",
+            "symbol": "detectInstallKind",
+            "definitionId": "src/update.ts#detectInstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for detectInstallKind",
+            "estimatedTokens": 40
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:56-56:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 56,
+            "lineEnd": 56,
+            "excerpt": "export function updateCommand(kind: InstallKind, version: string): string {",
+            "symbol": "updateCommand",
+            "definitionId": "src/update.ts#updateCommand@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for updateCommand",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:67-67:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 67,
+            "lineEnd": 67,
+            "excerpt": "export function runSelfUpdate(deps: UpdateDeps, checkOnly = false): number {",
+            "symbol": "runSelfUpdate",
+            "definitionId": "src/update.ts#runSelfUpdate@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for runSelfUpdate",
+            "estimatedTokens": 32
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:public_contract:new:src/update.ts:117-117:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:createUpdateDeps#part-1"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 117,
+            "lineEnd": 117,
+            "excerpt": "export function createUpdateDeps(currentVersion: string): UpdateDeps {",
+            "symbol": "createUpdateDeps",
+            "definitionId": "src/update.ts#createUpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for createUpdateDeps",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:13-13:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 13,
+            "lineEnd": 13,
+            "excerpt": "export type InstallKind = 'global' | 'npx' | 'local' | 'unknown';",
+            "symbol": "InstallKind",
+            "definitionId": "src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved TypeAliasDeclaration declaration for InstallKind",
+            "estimatedTokens": 28
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:15-23:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 15,
+            "lineEnd": 23,
+            "excerpt": "export interface UpdateDeps {\n  currentVersion: string;\n  packageRoot: string;\n  cwd: string;\n  latestVersion: () => string;\n  globalRoot: () => string | null;\n  installGlobal: (version: string) => void;\n  log: (message: string) => void;\n}",
+            "symbol": "UpdateDeps",
+            "definitionId": "src/update.ts#UpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for UpdateDeps",
+            "estimatedTokens": 71
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:25-25:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:SEMVER#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 25,
+            "lineEnd": 25,
+            "excerpt": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;",
+            "symbol": "SEMVER",
+            "definitionId": "src/update.ts#SEMVER@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved VariableDeclaration declaration for SEMVER",
+            "estimatedTokens": 32
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:27-31:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 27,
+            "lineEnd": 31,
+            "excerpt": "export function parseVersion(value: string): [number, number, number] | null {\n  const match = SEMVER.exec(value.trim());\n  if (!match) return null;\n  return [Number(match[1]), Number(match[2]), Number(match[3])];\n}",
+            "symbol": "parseVersion",
+            "definitionId": "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for parseVersion",
+            "estimatedTokens": 65
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:33-41:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 33,
+            "lineEnd": 41,
+            "excerpt": "export function compareVersions(a: string, b: string): number {\n  const left = parseVersion(a);\n  const right = parseVersion(b);\n  if (!left || !right) throw new Error(`Invalid semantic version: ${!left ? a : b}`);\n  for (let i = 0; i < 3; i++) {\n    if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;\n  }\n  return 0;\n}",
+            "symbol": "compareVersions",
+            "definitionId": "src/update.ts#compareVersions@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for compareVersions",
+            "estimatedTokens": 94
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:43-46:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:isInside#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 43,
+            "lineEnd": 46,
+            "excerpt": "function isInside(parent: string, child: string): boolean {\n  const rel = path.relative(parent, child);\n  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);\n}",
+            "symbol": "isInside",
+            "definitionId": "src/update.ts#isInside@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for isInside",
+            "estimatedTokens": 62
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:48-54:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 48,
+            "lineEnd": 54,
+            "excerpt": "export function detectInstallKind(packageRoot: string, cwd: string, globalRoot: string | null): InstallKind {\n  const normalized = packageRoot.split(path.sep).join('/');\n  if (/(^|\\/)_npx(\\/|$)/.test(normalized)) return 'npx';\n  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';\n  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';\n}",
+            "symbol": "detectInstallKind",
+            "definitionId": "src/update.ts#detectInstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for detectInstallKind",
+            "estimatedTokens": 111
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:56-65:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 56,
+            "lineEnd": 65,
+            "excerpt": "export function updateCommand(kind: InstallKind, version: string): string {\n  switch (kind) {\n    case 'npx':\n      return `npx skannr@${version}`;\n    case 'local':\n      return `npm install skannr@${version}`;\n    default:\n      return `npm install -g skannr@${version}`;\n  }\n}",
+            "symbol": "updateCommand",
+            "definitionId": "src/update.ts#updateCommand@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for updateCommand",
+            "estimatedTokens": 81
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:67-114:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 67,
+            "lineEnd": 114,
+            "excerpt": "export function runSelfUpdate(deps: UpdateDeps, checkOnly = false): number {\n  let latest: string;\n  try {\n    latest = deps.latestVersion().trim();\n  } catch {\n    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');\n    return 1;\n  }\n\n  if (!parseVersion(latest)) {\n    deps.log(`The npm registry returned an invalid version: ${latest}`);\n    return 1;\n  }\n\n  const comparison = compareVersions(deps.currentVersion, latest);\n  if (comparison === 0) {\n    deps.log(`skannr ${deps.currentVersion} is already up to date.`);\n    return 0;\n  }\n  if (comparison > 0) {\n    deps.log(`skannr ${deps.currentVersion} is newer than the npm latest (${latest}).`);\n    return 0;\n  }\n\n  const kind = detectInstallKind(deps.packageRoot, deps.cwd, deps.globalRoot());\n  const command = updateCommand(kind, latest);\n  deps.log(`Update available: ${deps.currentVersion} -> ${latest}`);\n\n  if (checkOnly) {\n    deps.log(kind === 'global' ? 'Run `skannr update` to install it.' : `To update, run: ${command}`);\n    return 0;\n  }\n\n  if (kind !== 'global') {\n    deps.log(`To update, run: ${command}`);\n    return 0;\n  }\n\n  try {\n    deps.installGlobal(latest);\n    deps.log(`Updated skannr to ${latest}. Restart your terminal if it still reports the old version.`);\n    return 0;\n  } catch (error) {\n    deps.log(`Update failed: ${error instanceof Error ? error.message : String(error)}`);\n    deps.log(`Run it manually: ${command}`);\n    return 1;\n  }\n}",
+            "symbol": "runSelfUpdate",
+            "definitionId": "src/update.ts#runSelfUpdate@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for runSelfUpdate",
+            "estimatedTokens": 381
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:src/update.ts:117-150:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:createUpdateDeps#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 117,
+            "lineEnd": 150,
+            "excerpt": "export function createUpdateDeps(currentVersion: string): UpdateDeps {\n  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';\n  const useShell = process.platform === 'win32';\n\n  const npmOutput = (args: string[]): string =>\n    execFileSync(npm, args, {\n      encoding: 'utf-8',\n      shell: useShell,\n      stdio: ['ignore', 'pipe', 'pipe'],\n    });\n\n  return {\n    currentVersion,\n    packageRoot: path.resolve(__dirname, '..'),\n    cwd: process.cwd(),\n    latestVersion: () => npmOutput(['view', 'skannr', 'version']),\n    globalRoot: () => {\n      try {\n        return npmOutput(['root', '-g']).trim() || null;\n      } catch {\n        return null;\n      }\n    },\n    installGlobal: (version: string) => {\n      const result = spawnSync(npm, ['install', '-g', `skannr@${version}`], {\n        stdio: 'inherit',\n        shell: useShell,\n      });\n      if (result.error) throw result.error;\n      if (result.status !== 0) throw new Error(`npm exited with code ${result.status ?? 'unknown'}`);\n    },\n    log: (message: string) => console.log(message),\n  };\n}",
+            "symbol": "createUpdateDeps",
+            "definitionId": "src/update.ts#createUpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for createUpdateDeps",
+            "estimatedTokens": 279
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:tests/update.test.ts:12-12:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::symbol:GLOBAL_ROOT#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 12,
+            "lineEnd": 12,
+            "excerpt": "const GLOBAL_ROOT = path.resolve('/global/node_modules');",
+            "symbol": "GLOBAL_ROOT",
+            "definitionId": "tests/update.test.ts#GLOBAL_ROOT@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved VariableDeclaration declaration for GLOBAL_ROOT",
+            "estimatedTokens": 27
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:definition:new:tests/update.test.ts:14-28:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "tests/update.test.ts::symbol:harness#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 14,
+            "lineEnd": 28,
+            "excerpt": "function harness(overrides: Partial<UpdateDeps> = {}) {\n  const logs: string[] = [];\n  const installed: string[] = [];\n  const deps: UpdateDeps = {\n    currentVersion: '0.3.1',\n    packageRoot: path.join(GLOBAL_ROOT, 'skannr'),\n    cwd: path.resolve('/project'),\n    latestVersion: () => '0.3.1',\n    globalRoot: () => GLOBAL_ROOT,\n    installGlobal: (version) => installed.push(version),\n    log: (message) => logs.push(message),\n    ...overrides,\n  };\n  return { deps, logs, installed };\n}",
+            "symbol": "harness",
+            "definitionId": "tests/update.test.ts#harness@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for harness",
+            "estimatedTokens": 136
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/cli.ts:831-831:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:createUpdateDeps#part-1",
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/cli.ts",
+            "digest": "f81c8bbd6314f374b65d0f4a555285f158ca5612b7ffa3f024f16869c2c49c33",
+            "lineStart": 831,
+            "lineEnd": 831,
+            "excerpt": "    const { createUpdateDeps, runSelfUpdate } = await import('./update');",
+            "symbol": "createUpdateDeps",
+            "definitionId": "src/update.ts#createUpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::createUpdateDeps from { createUpdateDeps, runSelfUpdate }",
+            "estimatedTokens": 29
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:28-28:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:SEMVER#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 28,
+            "lineEnd": 28,
+            "excerpt": "  const match = SEMVER.exec(value.trim());",
+            "symbol": "SEMVER",
+            "definitionId": "src/update.ts#SEMVER@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::SEMVER from match",
+            "estimatedTokens": 22
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:34-34:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 34,
+            "lineEnd": 34,
+            "excerpt": "  const left = parseVersion(a);",
+            "symbol": "parseVersion",
+            "definitionId": "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::parseVersion from left",
+            "estimatedTokens": 19
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:35-35:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 35,
+            "lineEnd": 35,
+            "excerpt": "  const right = parseVersion(b);",
+            "symbol": "parseVersion",
+            "definitionId": "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::parseVersion from right",
+            "estimatedTokens": 19
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:48-54:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 48,
+            "lineEnd": 54,
+            "excerpt": "export function detectInstallKind(packageRoot: string, cwd: string, globalRoot: string | null): InstallKind {\n  const normalized = packageRoot.split(path.sep).join('/');\n  if (/(^|\\/)_npx(\\/|$)/.test(normalized)) return 'npx';\n  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';\n  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';\n}",
+            "symbol": "InstallKind",
+            "definitionId": "src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/update.ts::InstallKind from detectInstallKind",
+            "estimatedTokens": 110
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:51-51:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:isInside#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 51,
+            "lineEnd": 51,
+            "excerpt": "  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';",
+            "symbol": "isInside",
+            "definitionId": "src/update.ts#isInside@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::isInside from detectInstallKind",
+            "estimatedTokens": 29
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:52-52:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:isInside#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 52,
+            "lineEnd": 52,
+            "excerpt": "  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';",
+            "symbol": "isInside",
+            "definitionId": "src/update.ts#isInside@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::isInside from detectInstallKind",
+            "estimatedTokens": 30
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:56-65:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 56,
+            "lineEnd": 65,
+            "excerpt": "export function updateCommand(kind: InstallKind, version: string): string {\n  switch (kind) {\n    case 'npx':\n      return `npx skannr@${version}`;\n    case 'local':\n      return `npm install skannr@${version}`;\n    default:\n      return `npm install -g skannr@${version}`;\n  }\n}",
+            "symbol": "InstallKind",
+            "definitionId": "src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/update.ts::InstallKind from updateCommand",
+            "estimatedTokens": 81
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:67-114:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 67,
+            "lineEnd": 114,
+            "excerpt": "export function runSelfUpdate(deps: UpdateDeps, checkOnly = false): number {\n  let latest: string;\n  try {\n    latest = deps.latestVersion().trim();\n  } catch {\n    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');\n    return 1;\n  }\n\n  if (!parseVersion(latest)) {\n    deps.log(`The npm registry returned an invalid version: ${latest}`);\n    return 1;\n  }\n\n  const comparison = compareVersions(deps.currentVersion, latest);\n  if (comparison === 0) {\n    deps.log(`skannr ${deps.currentVersion} is already up to date.`);\n    return 0;\n  }\n  if (comparison > 0) {\n    deps.log(`skannr ${deps.currentVersion} is newer than the npm latest (${latest}).`);\n    return 0;\n  }\n\n  const kind = detectInstallKind(deps.packageRoot, deps.cwd, deps.globalRoot());\n  const command = updateCommand(kind, latest);\n  deps.log(`Update available: ${deps.currentVersion} -> ${latest}`);\n\n  if (checkOnly) {\n    deps.log(kind === 'global' ? 'Run `skannr update` to install it.' : `To update, run: ${command}`);\n    return 0;\n  }\n\n  if (kind !== 'global') {\n    deps.log(`To update, run: ${command}`);\n    return 0;\n  }\n\n  try {\n    deps.installGlobal(latest);\n    deps.log(`Updated skannr to ${latest}. Restart your terminal if it still reports the old version.`);\n    return 0;\n  } catch (error) {\n    deps.log(`Update failed: ${error instanceof Error ? error.message : String(error)}`);\n    deps.log(`Run it manually: ${command}`);\n    return 1;\n  }\n}",
+            "symbol": "UpdateDeps",
+            "definitionId": "src/update.ts#UpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/update.ts::UpdateDeps from runSelfUpdate",
+            "estimatedTokens": 381
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:76-79:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:parseVersion#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 76,
+            "lineEnd": 79,
+            "excerpt": "  if (!parseVersion(latest)) {\n    deps.log(`The npm registry returned an invalid version: ${latest}`);\n    return 1;\n  }",
+            "symbol": "parseVersion",
+            "definitionId": "src/update.ts#parseVersion@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::parseVersion from runSelfUpdate",
+            "estimatedTokens": 41
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:81-81:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 81,
+            "lineEnd": 81,
+            "excerpt": "  const comparison = compareVersions(deps.currentVersion, latest);",
+            "symbol": "compareVersions",
+            "definitionId": "src/update.ts#compareVersions@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::compareVersions from comparison",
+            "estimatedTokens": 28
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:91-91:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 91,
+            "lineEnd": 91,
+            "excerpt": "  const kind = detectInstallKind(deps.packageRoot, deps.cwd, deps.globalRoot());",
+            "symbol": "detectInstallKind",
+            "definitionId": "src/update.ts#detectInstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::detectInstallKind from kind",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:92-92:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 92,
+            "lineEnd": 92,
+            "excerpt": "  const command = updateCommand(kind, latest);",
+            "symbol": "updateCommand",
+            "definitionId": "src/update.ts#updateCommand@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/update.ts::updateCommand from command",
+            "estimatedTokens": 23
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:call_site:new:src/update.ts:117-150:resolved",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/update.ts",
+            "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+            "lineStart": 117,
+            "lineEnd": 150,
+            "excerpt": "export function createUpdateDeps(currentVersion: string): UpdateDeps {\n  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';\n  const useShell = process.platform === 'win32';\n\n  const npmOutput = (args: string[]): string =>\n    execFileSync(npm, args, {\n      encoding: 'utf-8',\n      shell: useShell,\n      stdio: ['ignore', 'pipe', 'pipe'],\n    });\n\n  return {\n    currentVersion,\n    packageRoot: path.resolve(__dirname, '..'),\n    cwd: process.cwd(),\n    latestVersion: () => npmOutput(['view', 'skannr', 'version']),\n    globalRoot: () => {\n      try {\n        return npmOutput(['root', '-g']).trim() || null;\n      } catch {\n        return null;\n      }\n    },\n    installGlobal: (version: string) => {\n      const result = spawnSync(npm, ['install', '-g', `skannr@${version}`], {\n        stdio: 'inherit',\n        shell: useShell,\n      });\n      if (result.error) throw result.error;\n      if (result.status !== 0) throw new Error(`npm exited with code ${result.status ?? 'unknown'}`);\n    },\n    log: (message: string) => console.log(message),\n  };\n}",
+            "symbol": "UpdateDeps",
+            "definitionId": "src/update.ts#UpdateDeps@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream type_reference reference to src/update.ts::UpdateDeps from createUpdateDeps",
+            "estimatedTokens": 279
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:4-4:heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ],
+            "kind": "test",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 4,
+            "lineEnd": 4,
+            "excerpt": "  compareVersions,",
+            "symbol": "compareVersions",
+            "provenance": "heuristic",
+            "priority": 4,
+            "reason": "heuristic file-graph test reference to compareVersions",
+            "estimatedTokens": 16
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:5-5:heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ],
+            "kind": "test",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 5,
+            "lineEnd": 5,
+            "excerpt": "  detectInstallKind,",
+            "symbol": "detectInstallKind",
+            "provenance": "heuristic",
+            "priority": 4,
+            "reason": "heuristic file-graph test reference to detectInstallKind",
+            "estimatedTokens": 16
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:6-6:heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ],
+            "kind": "test",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 6,
+            "lineEnd": 6,
+            "excerpt": "  runSelfUpdate,",
+            "symbol": "runSelfUpdate",
+            "provenance": "heuristic",
+            "priority": 4,
+            "reason": "heuristic file-graph test reference to runSelfUpdate",
+            "estimatedTokens": 15
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:7-7:heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ],
+            "kind": "test",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 7,
+            "lineEnd": 7,
+            "excerpt": "  updateCommand,",
+            "symbol": "updateCommand",
+            "provenance": "heuristic",
+            "priority": 4,
+            "reason": "heuristic file-graph test reference to updateCommand",
+            "estimatedTokens": 15
+          },
+          {
+            "id": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f:test:new:tests/update.test.ts:8-8:heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ],
+            "kind": "test",
+            "side": "new",
+            "path": "tests/update.test.ts",
+            "digest": "8259b8b052a19cdc77de8b067d23e008790e06c887d84f88465781f097c478d1",
+            "lineStart": 8,
+            "lineEnd": 8,
+            "excerpt": "  type InstallKind,",
+            "symbol": "InstallKind",
+            "provenance": "heuristic",
+            "priority": 4,
+            "reason": "heuristic file-graph test reference to InstallKind",
+            "estimatedTokens": 16
+          }
+        ],
+        "unresolved": [
+          {
+            "kind": "budget",
+            "target": {
+              "file": ""
+            },
+            "reason": "budget",
+            "detail": "Context budget maxTokens=12000, maxSpans=60, maxSpansPerGroup=60 retained 60 span(s) and dropped 41 span(s)."
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "compareVersions"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:compareVersions#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "detectInstallKind"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:detectInstallKind#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "InstallKind"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:InstallKind#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "runSelfUpdate"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:runSelfUpdate#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "updateCommand"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:updateCommand#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/update.ts",
+              "symbol": "UpdateDeps"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/update.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/update.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/update.ts#InstallKind@new:118a781362365c461b066fd5971a0f7946794e4f",
+            "unitKeys": [
+              "src/update.ts::symbol:UpdateDeps#part-1"
+            ]
+          }
+        ],
+        "budget": {
+          "maxTokens": 12000,
+          "usedTokens": 6133,
+          "changedTokens": 3271,
+          "spansRequested": 101,
+          "spansRetrieved": 60,
+          "droppedSpans": 41,
+          "droppedTokens": 1391,
+          "truncated": true,
+          "dropped": [
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 9,
+              "lineEnd": 9,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 16,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 14,
+              "lineEnd": 14,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 26,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 14,
+              "lineEnd": 28,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 134,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 17,
+              "lineEnd": 17,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 19,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 17,
+              "lineEnd": 26,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 95,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 32,
+              "lineEnd": 32,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 26,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 32,
+              "lineEnd": 32,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 25,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 33,
+              "lineEnd": 33,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 25,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 33,
+              "lineEnd": 33,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 25,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 34,
+              "lineEnd": 34,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 25,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 35,
+              "lineEnd": 35,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 25,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 39,
+              "lineEnd": 39,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 33,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 45,
+              "lineEnd": 45,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 41,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 45,
+              "lineEnd": 45,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 41,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 50,
+              "lineEnd": 50,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 34,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 50,
+              "lineEnd": 50,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 33,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 55,
+              "lineEnd": 55,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 38,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 59,
+              "lineEnd": 59,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 40,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 63,
+              "lineEnd": 63,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 20,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 64,
+              "lineEnd": 64,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 24,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 64,
+              "lineEnd": 69,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 67,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 72,
+              "lineEnd": 72,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 26,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 72,
+              "lineEnd": 72,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 26,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 76,
+              "lineEnd": 76,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 20,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 78,
+              "lineEnd": 78,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 24,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 79,
+              "lineEnd": 79,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 79,
+              "lineEnd": 79,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 85,
+              "lineEnd": 85,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 32,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 86,
+              "lineEnd": 86,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 23,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 93,
+              "lineEnd": 93,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 32,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 94,
+              "lineEnd": 94,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 101,
+              "lineEnd": 101,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 38,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 102,
+              "lineEnd": 102,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 109,
+              "lineEnd": 113,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 53,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 114,
+              "lineEnd": 114,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 121,
+              "lineEnd": 125,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 44,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 126,
+              "lineEnd": 126,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 132,
+              "lineEnd": 132,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 32,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 133,
+              "lineEnd": 133,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 139,
+              "lineEnd": 144,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 53,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/update.test.ts",
+              "side": "new",
+              "lineStart": 145,
+              "lineEnd": 145,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            }
+          ]
+        },
+        "index": [
+          {
+            "side": "new",
+            "indexedFiles": 3,
+            "indexedBytes": 44119,
+            "skippedFiles": [],
+            "skippedCount": 0,
+            "truncated": false,
+            "cache": {
+              "key": "c4ba4dbe50706c018ee73d02413285f97a16d47894649b329a0b1af198b621fc",
+              "hit": false,
+              "snapshotId": "new:118a781362365c461b066fd5971a0f7946794e4f:4846266a70b39b2ef5f096a228fbe566dfad16d62381d58c3d78a72c25a1951b",
+              "dependencyDigest": "b0b9d453874bd32f0966066aef57adb23dcefb2915f1d901233646e53c90621c",
+              "configDigest": "ef4c3453980475db173549e0f4733eb57d296be038f4fbd7d580eea46d33da3b",
+              "parserVersion": "ts-morph-21-symbolrefs-v1",
+              "typescriptVersion": "5.3.2"
+            }
+          }
+        ],
+        "fileGraph": {
+          "files": 4,
+          "edges": 1,
+          "truncated": false,
+          "skipped": 0
+        },
+        "prompt": {
+          "batches": 1,
+          "spansDelivered": 60,
+          "tokensDelivered": 6133,
+          "maxTokensPerBatch": 6133
+        }
+      },
+      "clusters": [
+        {
+          "id": "cluster-1",
+          "causalBehavior": "contract_violation: The registry version callback returns 1.2.3-rc..1 for a global installation currently at 1.2.2.",
+          "trigger": "The registry version callback returns 1.2.3-rc..1 for a global installation currently at 1.2.2.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-1"
+          ],
+          "evidence": [
+            {
+              "path": "src/update.ts",
+              "side": "new",
+              "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+              "lineStart": 25,
+              "lineEnd": 25,
+              "excerpt": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;"
+            }
+          ],
+          "statuses": [
+            "confirmed"
+          ]
+        },
+        {
+          "id": "cluster-2",
+          "causalBehavior": "wrong_calculation: The installed version is 1.0.0-rc.1 and npm latest is 1.0.0.",
+          "trigger": "The installed version is 1.0.0-rc.1 and npm latest is 1.0.0.",
+          "category": "wrong_calculation",
+          "findingIds": [
+            "correctness-2"
+          ],
+          "evidence": [
+            {
+              "path": "src/update.ts",
+              "side": "new",
+              "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+              "lineStart": 30,
+              "lineEnd": 30,
+              "excerpt": "  return [Number(match[1]), Number(match[2]), Number(match[3])];"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-3",
+          "causalBehavior": "contract_violation: Invoke an outdated skannr installed at /global/node_modules/other-tool/node_modules/skannr with npm root -g returning /global/node_modules.",
+          "trigger": "Invoke an outdated skannr installed at /global/node_modules/other-tool/node_modules/skannr with npm root -g returning /global/node_modules.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-3"
+          ],
+          "evidence": [
+            {
+              "path": "src/update.ts",
+              "side": "new",
+              "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+              "lineStart": 51,
+              "lineEnd": 51,
+              "excerpt": "  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-4",
+          "causalBehavior": "contract_violation: Run the executable installed at /project/node_modules/skannr from /project/src when a newer release exists.",
+          "trigger": "Run the executable installed at /project/node_modules/skannr from /project/src when a newer release exists.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-4"
+          ],
+          "evidence": [
+            {
+              "path": "src/update.ts",
+              "side": "new",
+              "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+              "lineStart": 52,
+              "lineEnd": 53,
+              "excerpt": "  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-5",
+          "causalBehavior": "contract_violation: Run skannr update from a project-local or npx installation while the registry lookup fails.",
+          "trigger": "Run skannr update from a project-local or npx installation while the registry lookup fails.",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-5"
+          ],
+          "evidence": [
+            {
+              "path": "src/update.ts",
+              "side": "new",
+              "digest": "e2eaeabbc21bdf2e8886e721598c2dfac1e748a4e63d2969ffe7f47a58bf80d3",
+              "lineStart": 72,
+              "lineEnd": 72,
+              "excerpt": "    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');"
+            }
+          ],
+          "statuses": [
+            "confirmed"
+          ]
+        }
+      ]
+    }
+  }
+}

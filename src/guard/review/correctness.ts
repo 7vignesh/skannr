@@ -301,10 +301,83 @@ function normalizeText(value: string): string {
   return value.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+const CAUSAL_STOPWORDS = new Set([
+  'the', 'a', 'an', 'is', 'are', 'be', 'been', 'being', 'of', 'to', 'for', 'and', 'or', 'so',
+  'that', 'this', 'it', 'as', 'at', 'in', 'on', 'with', 'from', 'by', 'can', 'will', 'should',
+  'would', 'must', 'then', 'when', 'if', 'not', 'no', 'into', 'after', 'before', 'while', 'where',
+  'which', 'who', 'has', 'have', 'had', 'do', 'does', 'did', 'but', 'also', 'only', 'such', 'than',
+  'its', 'their', 'these', 'those',
+  'function', 'method', 'return', 'returns', 'returned', 'value', 'values',
+  'code', 'line', 'lines', 'bug', 'issue', 'problem', 'condition',
+]);
+
+const CAUSAL_SIMILARITY_THRESHOLD = 0.42;
+const CAUSAL_TITLE_OVERLAP_THRESHOLD = 0.8;
+const CAUSAL_TITLE_ACTUAL_FLOOR = 0.2;
+
+function causalTokens(text: string): Set<string> {
+  const canonical = text
+    .toLowerCase()
+    .replace(/`[^`]*`/g, ' <code> ')
+    .replace(/\b(?:[a-z0-9_.-]+)?[\\/][^\s,.;:)]+/gi, ' <path> ')
+    .replace(/\b[a-z0-9_.-]+\.(?:ts|tsx|js|jsx|json|md|bak)\b/gi, ' <path> ')
+    .replace(/\b\d+(?:\.\d+)?\b/g, ' <num> ')
+    .replace(/[^a-z<>_]+/g, ' ');
+  return new Set(
+    canonical
+      .split(/\s+/)
+      .filter((token) => token.length > 1 && !CAUSAL_STOPWORDS.has(token))
+      .map((token) => token.replace(/s$/, '')),
+  );
+}
+
+function sharedTokenCount(a: Set<string>, b: Set<string>): number {
+  let intersection = 0;
+  for (const token of a) if (b.has(token)) intersection += 1;
+  return intersection;
+}
+
+function tokenOverlap(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  return sharedTokenCount(a, b) / Math.min(a.size, b.size);
+}
+
+function rangesOverlap(a: CorrectnessCandidate, b: CorrectnessCandidate): boolean {
+  return a.snapshot.lineStart <= b.snapshot.lineEnd && b.snapshot.lineStart <= a.snapshot.lineEnd;
+}
+
+/**
+ * True only when two findings at the same snapshot location describe the same
+ * causal behavior. Identical excerpts, categories or line ranges alone are not
+ * sufficient; paraphrased cross-pass duplicates are matched by normalized
+ * causal-claim overlap after canonicalizing code/path literals.
+ */
+export function causallyEquivalentFindings(a: CorrectnessCandidate, b: CorrectnessCandidate): boolean {
+  if (normalizeRelPath(a.snapshot.path) !== normalizeRelPath(b.snapshot.path)) return false;
+  if (a.snapshot.digest !== b.snapshot.digest) return false;
+  if (!rangesOverlap(a, b)) return false;
+  if (
+    normalizeText(a.trigger) === normalizeText(b.trigger)
+    && normalizeText(a.expected) === normalizeText(b.expected)
+    && normalizeText(a.actual) === normalizeText(b.actual)
+  ) {
+    return true;
+  }
+  const actualA = causalTokens(a.actual);
+  const actualB = causalTokens(b.actual);
+  const sharedActual = sharedTokenCount(actualA, actualB);
+  const actualOverlap = tokenOverlap(actualA, actualB);
+  if (sharedActual >= 2 && actualOverlap >= CAUSAL_SIMILARITY_THRESHOLD) return true;
+  const titleOverlap = tokenOverlap(causalTokens(a.title), causalTokens(b.title));
+  return titleOverlap >= CAUSAL_TITLE_OVERLAP_THRESHOLD
+    && sharedActual >= 1
+    && actualOverlap >= CAUSAL_TITLE_ACTUAL_FLOOR;
+}
+
 /**
  * Deterministic ordering and deduplication of snapshot-validated candidates.
- * Exact duplicates and overlapping claims with the same file/side/category are
- * collapsed; findings with a different category or non-overlapping range are kept.
+ * Exact duplicates and causally equivalent overlapping claims are collapsed;
+ * findings with different causal claims or non-overlapping ranges are kept.
  */
 export function finalizeCorrectnessFindings(
   accepted: ValidatedCorrectnessCandidate[],
@@ -327,7 +400,7 @@ export function finalizeCorrectnessFindings(
     );
   });
 
-  const kept: ValidatedCorrectnessCandidate[] = [];
+  const clusters: ValidatedCorrectnessCandidate[][] = [];
   const exactKeys = new Set<string>();
   let deduplicated = 0;
 
@@ -355,28 +428,22 @@ export function finalizeCorrectnessFindings(
       continue;
     }
 
-    const sameCausalBehavior = (a: CorrectnessCandidate, b: CorrectnessCandidate): boolean =>
-      normalizeText(a.trigger) === normalizeText(b.trigger)
-      && normalizeText(a.expected) === normalizeText(b.expected)
-      && normalizeText(a.actual) === normalizeText(b.actual);
-
-    const overlapDuplicate = kept.some((other) => {
-      const o = other.candidate;
-      if (normalizeRelPath(o.snapshot.path) !== path) return false;
-      if (other.side !== item.side) return false;
-      if (o.category !== c.category) return false;
-      if (!sameCausalBehavior(o, c)) return false;
-      return c.snapshot.lineStart <= o.snapshot.lineEnd && o.snapshot.lineStart <= c.snapshot.lineEnd;
-    });
-    if (overlapDuplicate) {
+    const matchingCluster = clusters.find((cluster) =>
+      cluster.some((other) =>
+        other.side === item.side && causallyEquivalentFindings(other.candidate, c),
+      ),
+    );
+    if (matchingCluster) {
+      matchingCluster.push(item);
       deduplicated += 1;
       continue;
     }
 
     exactKeys.add(exactKey);
-    kept.push(item);
+    clusters.push([item]);
   }
 
+  const kept = clusters.map((cluster) => cluster[0]);
   const findings: CorrectnessFinding[] = kept.map((item, i) => ({
     id: `correctness-${i + 1}`,
     title: item.candidate.title,

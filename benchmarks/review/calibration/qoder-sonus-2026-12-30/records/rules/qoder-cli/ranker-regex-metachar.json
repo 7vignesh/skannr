@@ -1,0 +1,690 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ranker-regex-metachar",
+  "reviewer": {
+    "id": "qoder-cli",
+    "name": "Qoder CLI (subscription benchmark)",
+    "kind": "external-model",
+    "toolVersion": "1.2.8",
+    "model": "Sonus",
+    "modelVersion": null,
+    "effort": "provider-default",
+    "allowances": {
+      "maxRequests": 10,
+      "maxTokens": 40960,
+      "timeoutMs": 180000,
+      "notes": [
+        "Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.",
+        "Mode rules budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.",
+        "Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.",
+        "Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.",
+        "Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools \"\"), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.",
+        "An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.",
+        "Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).",
+        "No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails."
+      ]
+    },
+    "promptAccess": [
+      "opaque reviewer id, case requirements, base snapshot files and candidate.patch",
+      "Guard rules review prompts compiled from the materialized snapshot"
+    ],
+    "toolAccess": [
+      "none (qodercli --tools \"\" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)"
+    ]
+  },
+  "evaluation": {
+    "mode": "rules",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "33480f3131c404cc233b30bf3cf6a301ba249573c5840925faaa28bebb6fa9bb",
+    "execution": "live-provider",
+    "liveInference": true,
+    "budgets": {
+      "maxInputTokensPerCall": 24000,
+      "maxTotalInputTokens": 100000,
+      "maxOutputTokensPerCall": 4096,
+      "maxTotalOutputTokens": 40960,
+      "maxRequests": 10,
+      "timeoutMs": 180000,
+      "maxParallel": 2
+    },
+    "settings": {
+      "scannerPolicy": "enabled",
+      "contextPolicy": "none",
+      "verification": "none"
+    }
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "18b1c0777394194667c0bd8274de68bbf6ebca4f",
+    "candidateCommit": "e1d73a5fc529c026f82c6fa9f94fe06d64a11e55",
+    "fixtureId": "ranker-regex-metachar",
+    "fixtureSha256": "60a80d3ee1b84522f000472754113557b61b1925707b7f98f058b1c8d10f1940",
+    "baseTreeSha256": "321b72b3ce5de9b27707d063932f029855eb013937c45843163ade8117339e3c",
+    "candidateTreeSha256": "8dcb29a32eb1ba685e1dabda3681480b96c1e9bb98d254ffdfa521e32b5970b2",
+    "candidatePatchSha256": "09ee7efb8ba16de11ccd4ddd5d12085c1f55d42064c74c84f62f07412710ed6b",
+    "changedPaths": [
+      "src/benchmark.ts",
+      "src/ranker-enhanced.ts",
+      "tests/benchmark.test.ts",
+      "tests/ranker-enhanced.test.ts"
+    ],
+    "requirements": [
+      "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+    ]
+  },
+  "startedAt": "2026-12-30T17:53:23.622Z",
+  "finishedAt": "2026-12-30T17:54:00.336Z",
+  "durationMs": 36714,
+  "status": "completed",
+  "failure": null,
+  "findings": [
+    {
+      "id": "finding-1",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/benchmark.ts",
+      "lineStart": 62,
+      "lineEnd": 103,
+      "severity": "medium",
+      "confidence": 0.85,
+      "message": "The function spans 42 lines, exceeding the approximate 40-line limit. Extract individual ranking metric calculations into helpers.",
+      "evidence": "function computeRankingQuality(\n  files: { path: string; skeleton: string }[],\n  query: string\n): {\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n} {",
+      "symbol": "computeRankingQuality"
+    },
+    {
+      "id": "finding-2",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/benchmark.ts",
+      "lineStart": 274,
+      "lineEnd": 279,
+      "severity": "medium",
+      "confidence": 0.98,
+      "message": "The modified function exceeds 40 lines and combines result formatting with aggregate metric calculations. Extract the aggregate calculations into a helper.",
+      "evidence": "  const avgTop1Coverage =\n    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;\n  const avgTopKCoverage =\n    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;\n  const avgPathIntentMatch =\n    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;",
+      "symbol": "formatResults"
+    },
+    {
+      "id": "finding-3",
+      "source": "llm",
+      "ruleId": "function-complexity",
+      "file": "src/ranker-enhanced.ts",
+      "lineStart": 420,
+      "lineEnd": 509,
+      "severity": "medium",
+      "confidence": 1,
+      "message": "The function exceeds 90 lines and performs four distinct ranking passes. Extract base scoring, dependency scoring, normalization, and reranking into separate helpers.",
+      "evidence": "  // Fourth pass: cross-rerank on top candidates.\n  records.sort((a, b) => b.file.score - a.file.score || a.file.path.localeCompare(b.file.path));\n  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);\n    if (rerank > 0.2) {\n      record.file.reasons.push(`Cross-rerank relevance: ${(rerank * 100).toFixed(0)}%`);\n    }\n  }",
+      "symbol": "rankFilesEnhanced"
+    }
+  ],
+  "usage": {
+    "inputTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "provider usage metadata"
+    },
+    "outputTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "provider usage metadata"
+    },
+    "totalTokens": {
+      "status": "reported",
+      "value": 0,
+      "unit": "tokens",
+      "source": "sum of provider-reported input and output tokens"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 1,
+      "unit": "requests",
+      "source": "run harness: request counter"
+    },
+    "costUsd": {
+      "status": "unavailable",
+      "reason": "no confirmed price schedule is configured for this evaluation"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [
+        {
+          "rule_id": "function-complexity",
+          "file": "src/benchmark.ts",
+          "symbol": "computeRankingQuality",
+          "line_start": 62,
+          "line_end": 103,
+          "severity": "medium",
+          "confidence": 0.85,
+          "fixable": false,
+          "message": "The function spans 42 lines, exceeding the approximate 40-line limit. Extract individual ranking metric calculations into helpers.",
+          "evidence": "function computeRankingQuality(\n  files: { path: string; skeleton: string }[],\n  query: string\n): {\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n} {",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/benchmark.ts",
+          "symbol": "formatResults",
+          "line_start": 274,
+          "line_end": 279,
+          "severity": "medium",
+          "confidence": 0.98,
+          "fixable": false,
+          "message": "The modified function exceeds 40 lines and combines result formatting with aggregate metric calculations. Extract the aggregate calculations into a helper.",
+          "evidence": "  const avgTop1Coverage =\n    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;\n  const avgTopKCoverage =\n    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;\n  const avgPathIntentMatch =\n    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;",
+          "evidence_verified": true,
+          "source": "llm"
+        },
+        {
+          "rule_id": "function-complexity",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "rankFilesEnhanced",
+          "line_start": 420,
+          "line_end": 509,
+          "severity": "medium",
+          "confidence": 1,
+          "fixable": false,
+          "message": "The function exceeds 90 lines and performs four distinct ranking passes. Extract base scoring, dependency scoring, normalization, and reranking into separate helpers.",
+          "evidence": "  // Fourth pass: cross-rerank on top candidates.\n  records.sort((a, b) => b.file.score - a.file.score || a.file.path.localeCompare(b.file.path));\n  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);\n    if (rerank > 0.2) {\n      record.file.reasons.push(`Cross-rerank relevance: ${(rerank * 100).toFixed(0)}%`);\n    }\n  }",
+          "evidence_verified": true,
+          "source": "llm"
+        }
+      ],
+      "status": "pass",
+      "summary": "3 violation(s) found across 21 symbol(s)."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 21,
+    "durationMs": 36111,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "llm",
+    "review": {
+      "profile": "standard",
+      "privacy": "standard",
+      "provider": "qoder-cli",
+      "transport": "subscription",
+      "remoteSourceTransfer": true,
+      "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      },
+      "usage": {
+        "requests": 1,
+        "estimatedInputTokens": 6660,
+        "providerUsageAvailable": true,
+        "providerUsageComplete": true,
+        "providerInputTokens": 0,
+        "providerOutputTokens": 0,
+        "providerCredits": 12.295043,
+        "source": "provider",
+        "note": "Input tokens estimated for budget enforcement; provider reported usage for every request."
+      }
+    },
+    "coverage": {
+      "complete": true,
+      "counts": {
+        "totalHunks": 12,
+        "reviewedHunks": 12,
+        "excludedHunks": 0,
+        "incompleteHunks": 0,
+        "totalUnits": 21,
+        "reviewedUnits": 21,
+        "excludedFiles": 0
+      },
+      "hunks": [
+        {
+          "id": "src/benchmark.ts#hunk-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-2",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:extractQueryTerms#part-1",
+            "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+            "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+            "src/benchmark.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-3",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-4",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-5",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-6",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-7",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-8",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:saveResults#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1",
+            "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+            "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+            "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+            "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+            "src/ranker-enhanced.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-2",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+          ]
+        },
+        {
+          "id": "tests/benchmark.test.ts#hunk-1",
+          "file": "tests/benchmark.test.ts",
+          "oldPath": "tests/benchmark.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/benchmark.test.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "tests/ranker-enhanced.test.ts#hunk-1",
+          "file": "tests/ranker-enhanced.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/ranker-enhanced.test.ts::file:<file>#part-1"
+          ]
+        }
+      ],
+      "excluded": [],
+      "reviewed": [
+        {
+          "unitId": "src/benchmark.ts::symbol:BenchmarkResult#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "BenchmarkResult",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:extractQueryTerms#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "extractQueryTerms",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "computeKeywordCoverage",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "computeRankingQuality",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:benchmarkProject#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "benchmarkProject",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-3",
+            "src/benchmark.ts#hunk-4"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:formatResults#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "formatResults",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-5",
+            "src/benchmark.ts#hunk-6",
+            "src/benchmark.ts#hunk-7"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:saveResults#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "saveResults",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-8"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::file:<file>#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "HybridScoreBreakdown",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "PreRankRecord",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "splitIdentifierTokens",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "expandQueryTerms",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "normalizeToUnit",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateLexicalScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateStructuralScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateCrossRerankScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "rankFilesEnhanced",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 2
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "rankFilesEnhanced",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-2"
+          ],
+          "part": 2,
+          "parts": 2
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::file:<file>#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/benchmark.test.ts::file:<file>#part-1",
+          "file": "tests/benchmark.test.ts",
+          "oldPath": "tests/benchmark.test.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "tests/benchmark.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/ranker-enhanced.test.ts::file:<file>#part-1",
+          "file": "tests/ranker-enhanced.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/ranker-enhanced.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        }
+      ],
+      "incomplete": []
+    }
+  }
+}

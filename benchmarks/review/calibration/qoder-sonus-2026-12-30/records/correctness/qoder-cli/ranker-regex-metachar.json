@@ -1,0 +1,2931 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ranker-regex-metachar",
+  "reviewer": {
+    "id": "qoder-cli",
+    "name": "Qoder CLI (subscription benchmark)",
+    "kind": "external-model",
+    "toolVersion": "1.2.8",
+    "model": "Sonus",
+    "modelVersion": null,
+    "effort": "provider-default",
+    "allowances": {
+      "maxRequests": 10,
+      "maxTokens": 40960,
+      "timeoutMs": 180000,
+      "notes": [
+        "Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.",
+        "Mode correctness budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.",
+        "Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.",
+        "Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.",
+        "Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools \"\"), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.",
+        "An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.",
+        "Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).",
+        "No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails."
+      ]
+    },
+    "promptAccess": [
+      "opaque reviewer id, case requirements, base snapshot files and candidate.patch",
+      "Guard correctness review prompts compiled from the materialized snapshot"
+    ],
+    "toolAccess": [
+      "none (qodercli --tools \"\" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)"
+    ]
+  },
+  "evaluation": {
+    "mode": "correctness",
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "protocolSha256": "33480f3131c404cc233b30bf3cf6a301ba249573c5840925faaa28bebb6fa9bb",
+    "execution": "live-provider",
+    "liveInference": true,
+    "budgets": {
+      "maxInputTokensPerCall": 24000,
+      "maxTotalInputTokens": 100000,
+      "maxOutputTokensPerCall": 4096,
+      "maxTotalOutputTokens": 40960,
+      "maxRequests": 10,
+      "timeoutMs": 180000,
+      "maxParallel": 2
+    },
+    "settings": {
+      "scannerPolicy": "enabled",
+      "contextPolicy": "selective",
+      "verification": "same-model"
+    }
+  },
+  "snapshot": {
+    "baselineCommit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
+    "baseCommit": "18b1c0777394194667c0bd8274de68bbf6ebca4f",
+    "candidateCommit": "e1d73a5fc529c026f82c6fa9f94fe06d64a11e55",
+    "fixtureId": "ranker-regex-metachar",
+    "fixtureSha256": "60a80d3ee1b84522f000472754113557b61b1925707b7f98f058b1c8d10f1940",
+    "baseTreeSha256": "321b72b3ce5de9b27707d063932f029855eb013937c45843163ade8117339e3c",
+    "candidateTreeSha256": "8dcb29a32eb1ba685e1dabda3681480b96c1e9bb98d254ffdfa521e32b5970b2",
+    "candidatePatchSha256": "09ee7efb8ba16de11ccd4ddd5d12085c1f55d42064c74c84f62f07412710ed6b",
+    "changedPaths": [
+      "src/benchmark.ts",
+      "src/ranker-enhanced.ts",
+      "tests/benchmark.test.ts",
+      "tests/ranker-enhanced.test.ts"
+    ],
+    "requirements": [
+      "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+    ]
+  },
+  "startedAt": "2026-12-30T19:18:55.174Z",
+  "finishedAt": "2026-12-30T19:21:11.978Z",
+  "durationMs": 136804,
+  "status": "completed",
+  "failure": null,
+  "findings": [
+    {
+      "id": "finding-1",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/benchmark.ts",
+      "lineStart": 92,
+      "lineEnd": 95,
+      "severity": "low",
+      "confidence": null,
+      "message": "Directory diversity merges distinct case-sensitive directories\nTrigger: Benchmark two ranked files located in distinct directories src/API/a.ts and src/api/b.ts on a case-sensitive filesystem.\nExpected: Both directories should count separately, producing directory diversity of 1.\nActual: Lowercasing both directory paths produces the same Set key, resulting in directory diversity of 0.5.\nImpact: The benchmark understates directory diversity for repositories containing directories distinguished by letter case.",
+      "evidence": "  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;",
+      "symbol": null
+    },
+    {
+      "id": "finding-2",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/ranker-enhanced.ts",
+      "lineStart": 62,
+      "lineEnd": 64,
+      "severity": "high",
+      "confidence": null,
+      "message": "Query expansion throws for the term constructor\nTrigger: Call rankFilesEnhanced with a query such as \"where is the constructor defined?\".\nExpected: Treat constructor as an ordinary query term without aliases and return ranked files.\nActual: The expansions object inherits constructor from Object.prototype. The lookup returns the Object constructor function, which passes the truthiness check but is not iterable, causing a TypeError.\nImpact: A valid code-search query aborts ranking instead of returning results.",
+      "evidence": "    const aliases = expansions[term];\n    if (!aliases) continue;\n    for (const alias of aliases) {",
+      "symbol": null
+    },
+    {
+      "id": "finding-3",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/ranker-enhanced.ts",
+      "lineStart": 475,
+      "lineEnd": 476,
+      "severity": "medium",
+      "confidence": null,
+      "message": "Files with no incoming dependencies receive a false centrality boost\nTrigger: Rank one or more files with no imports between them, making every raw dependency score zero.\nExpected: Files with no incoming dependency contributions should not receive a dependency boost or a reason claiming one.\nActual: normalizeToUnit converts the all-zero dependency scores to 0.5. Every file receives a 0.075 contribution to its combined score and a \"Dependency centrality boost: 50%\" reason.\nImpact: Returned relevance scores and explanations attribute importance to dependencies that do not exist.",
+      "evidence": "\n  const normalizedDependencyScores = normalizeToUnit(dependencyScores);",
+      "symbol": null
+    },
+    {
+      "id": "finding-4",
+      "source": "model",
+      "ruleId": null,
+      "file": "src/ranker-enhanced.ts",
+      "lineStart": 491,
+      "lineEnd": 495,
+      "severity": "high",
+      "confidence": null,
+      "message": "Candidates outside the reranking window retain incomparable scores\nTrigger: Rank 21 files with identical base scores, no dependencies, and no query matches using limit 1. The reranking window contains 20 files.\nExpected: Equally relevant files should remain tied and be ordered by the path tie-breaker.\nActual: All files initially score 0.5. The first 20 receive a rerank score of zero and drop to 0.375, while the last file retains 0.5 and wins the final sort.\nImpact: A file excluded from reranking becomes the top result solely because it was outside the window, displacing equally or more relevant candidates.",
+      "evidence": "  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);",
+      "symbol": null
+    }
+  ],
+  "usage": {
+    "inputTokens": {
+      "status": "estimated",
+      "value": 26540,
+      "unit": "tokens",
+      "method": "chars/4 prompt estimate from the run harness"
+    },
+    "outputTokens": {
+      "status": "estimated",
+      "value": 2272,
+      "unit": "tokens",
+      "method": "chars/4 response-text estimate from the run harness"
+    },
+    "totalTokens": {
+      "status": "estimated",
+      "value": 28812,
+      "unit": "tokens",
+      "method": "sum of prompt/response token estimates; provider usage incomplete"
+    },
+    "requests": {
+      "status": "reported",
+      "value": 2,
+      "unit": "requests",
+      "source": "run harness: request counter"
+    },
+    "costUsd": {
+      "status": "unavailable",
+      "reason": "no confirmed price schedule is configured for this evaluation"
+    }
+  },
+  "rawOutput": {
+    "response": {
+      "violations": [],
+      "status": "pass",
+      "summary": "No deterministic blocker, but review requires human review: 4 correctness finding(s) require review (1 probable, 3 unverified)."
+    },
+    "rulesUsed": [
+      {
+        "id": "no-any-type",
+        "description": "Do not use the `any` type in TypeScript; use explicit types or `unknown`.",
+        "severity": "high",
+        "fixable": true,
+        "category": "type-safety"
+      },
+      {
+        "id": "no-console-log",
+        "description": "Remove console.log statements before committing; use a proper logger in production code.",
+        "severity": "medium",
+        "fixable": true,
+        "category": "code-quality"
+      },
+      {
+        "id": "error-handling",
+        "description": "Async functions that can throw should have error handling (try/catch or .catch()).",
+        "severity": "high",
+        "fixable": false,
+        "category": "reliability"
+      },
+      {
+        "id": "no-hardcoded-secrets",
+        "description": "Do not hardcode API keys, passwords, tokens, or connection strings. Use environment variables.",
+        "severity": "critical",
+        "fixable": false,
+        "category": "security"
+      },
+      {
+        "id": "function-complexity",
+        "description": "Functions should not exceed ~40 lines. Extract helper functions for complex logic.",
+        "severity": "medium",
+        "fixable": false,
+        "category": "maintainability"
+      },
+      {
+        "id": "unused-imports",
+        "description": "Remove unused imports.",
+        "severity": "low",
+        "fixable": true,
+        "category": "code-quality"
+      }
+    ],
+    "symbolsReviewed": 21,
+    "durationMs": 135909,
+    "scanners": {
+      "ran": [],
+      "skipped": [
+        {
+          "name": "gitleaks",
+          "reason": "not installed"
+        },
+        {
+          "name": "semgrep",
+          "reason": "not installed"
+        }
+      ]
+    },
+    "reviewMode": "llm",
+    "review": {
+      "profile": "standard",
+      "privacy": "standard",
+      "provider": "qoder-cli",
+      "transport": "subscription",
+      "remoteSourceTransfer": true,
+      "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+      "budgets": {
+        "maxInputTokensPerCall": 24000,
+        "maxTotalInputTokens": 100000,
+        "maxOutputTokensPerCall": 4096,
+        "maxTotalOutputTokens": 40960,
+        "maxRequests": 10,
+        "timeoutMs": 180000,
+        "maxParallel": 2
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 26540,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 50.915309,
+        "estimatedOutputTokens": 2272,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      }
+    },
+    "coverage": {
+      "complete": true,
+      "counts": {
+        "totalHunks": 12,
+        "reviewedHunks": 12,
+        "excludedHunks": 0,
+        "incompleteHunks": 0,
+        "totalUnits": 21,
+        "reviewedUnits": 21,
+        "excludedFiles": 0
+      },
+      "hunks": [
+        {
+          "id": "src/benchmark.ts#hunk-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-2",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:extractQueryTerms#part-1",
+            "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+            "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+            "src/benchmark.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-3",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-4",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-5",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-6",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-7",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-8",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:saveResults#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1",
+            "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+            "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+            "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+            "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+            "src/ranker-enhanced.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-2",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+          ]
+        },
+        {
+          "id": "tests/benchmark.test.ts#hunk-1",
+          "file": "tests/benchmark.test.ts",
+          "oldPath": "tests/benchmark.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/benchmark.test.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "tests/ranker-enhanced.test.ts#hunk-1",
+          "file": "tests/ranker-enhanced.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/ranker-enhanced.test.ts::file:<file>#part-1"
+          ]
+        }
+      ],
+      "excluded": [],
+      "reviewed": [
+        {
+          "unitId": "src/benchmark.ts::symbol:BenchmarkResult#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "BenchmarkResult",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:extractQueryTerms#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "extractQueryTerms",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "computeKeywordCoverage",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+          "file": "src/benchmark.ts",
+          "symbol": "computeRankingQuality",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:benchmarkProject#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "benchmarkProject",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-3",
+            "src/benchmark.ts#hunk-4"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:formatResults#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "formatResults",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-5",
+            "src/benchmark.ts#hunk-6",
+            "src/benchmark.ts#hunk-7"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::symbol:saveResults#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "saveResults",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-8"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/benchmark.ts::file:<file>#part-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/benchmark.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "HybridScoreBreakdown",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "PreRankRecord",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "splitIdentifierTokens",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "expandQueryTerms",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "normalizeToUnit",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateLexicalScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateStructuralScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "symbol": "calculateCrossRerankScore",
+          "changeType": "added",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "rankFilesEnhanced",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-2"
+          ],
+          "part": 1,
+          "parts": 2
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "rankFilesEnhanced",
+          "changeType": "modified",
+          "kind": "symbol",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-2"
+          ],
+          "part": 2,
+          "parts": 2
+        },
+        {
+          "unitId": "src/ranker-enhanced.ts::file:<file>#part-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "src/ranker-enhanced.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/benchmark.test.ts::file:<file>#part-1",
+          "file": "tests/benchmark.test.ts",
+          "oldPath": "tests/benchmark.test.ts",
+          "symbol": "<file>",
+          "changeType": "modified",
+          "kind": "file",
+          "hunkIds": [
+            "tests/benchmark.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        },
+        {
+          "unitId": "tests/ranker-enhanced.test.ts::file:<file>#part-1",
+          "file": "tests/ranker-enhanced.test.ts",
+          "symbol": "<file>",
+          "changeType": "added",
+          "kind": "file",
+          "hunkIds": [
+            "tests/ranker-enhanced.test.ts#hunk-1"
+          ],
+          "part": 1,
+          "parts": 1
+        }
+      ],
+      "incomplete": []
+    },
+    "report": {
+      "schemaVersion": 1,
+      "version": 1,
+      "kind": "range",
+      "base": {
+        "kind": "commit",
+        "ref": "HEAD~1",
+        "sha": "2766039a476f8154305cbd642e7ca2fca6bebcd4",
+        "treeSha": "81bf7c7356558a4e78282adb8f41f48a7a8ca47d"
+      },
+      "head": {
+        "kind": "commit",
+        "sha": "df154b3561d59a06ab9471136e93d02936ad5a9d",
+        "treeSha": "81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab"
+      },
+      "manifestDigest": "2e57031329c04c8e670f9fade96f407d295cfc8374cfed411443bd889e64c0d6",
+      "hunkDispositions": [
+        {
+          "id": "src/benchmark.ts#hunk-1",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-2",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:extractQueryTerms#part-1",
+            "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+            "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+            "src/benchmark.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-3",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-4",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:benchmarkProject#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-5",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-6",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-7",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:formatResults#part-1"
+          ]
+        },
+        {
+          "id": "src/benchmark.ts#hunk-8",
+          "file": "src/benchmark.ts",
+          "oldPath": "src/benchmark.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/benchmark.ts::symbol:saveResults#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-1",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1",
+            "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+            "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+            "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+            "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+            "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+            "src/ranker-enhanced.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "src/ranker-enhanced.ts#hunk-2",
+          "file": "src/ranker-enhanced.ts",
+          "oldPath": "src/ranker-enhanced.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+            "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+          ]
+        },
+        {
+          "id": "tests/benchmark.test.ts#hunk-1",
+          "file": "tests/benchmark.test.ts",
+          "oldPath": "tests/benchmark.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/benchmark.test.ts::file:<file>#part-1"
+          ]
+        },
+        {
+          "id": "tests/ranker-enhanced.test.ts#hunk-1",
+          "file": "tests/ranker-enhanced.test.ts",
+          "status": "reviewed",
+          "unitIds": [
+            "tests/ranker-enhanced.test.ts::file:<file>#part-1"
+          ]
+        }
+      ],
+      "excludedFiles": [],
+      "completeness": "complete",
+      "completenessReason": "All 21/21 reviewable unit(s) and 12/12 hunk(s) were reviewed (0 excluded hunk(s) do not count as incomplete).",
+      "verdict": "needs_review",
+      "verdictReason": "No deterministic blocker, but review requires human review: 4 correctness finding(s) require review (1 probable, 3 unverified).",
+      "findings": [
+        {
+          "id": "correctness-1",
+          "title": "Directory diversity merges distinct case-sensitive directories",
+          "category": "wrong_calculation",
+          "severity": "low",
+          "trigger": "Benchmark two ranked files located in distinct directories src/API/a.ts and src/api/b.ts on a case-sensitive filesystem.",
+          "expected": "Both directories should count separately, producing directory diversity of 1.",
+          "actual": "Lowercasing both directory paths produces the same Set key, resulting in directory diversity of 0.5.",
+          "impact": "The benchmark understates directory diversity for repositories containing directories distinguished by letter case.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/benchmark.ts",
+            "side": "new",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 92,
+            "lineEnd": 95,
+            "excerpt": "  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "probable",
+          "verificationStatus": "probable",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "probable",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "For the supplied two-file topK, both directory names become src/api after lowercasing. The Set therefore contains one entry, and the calculation returns 1/2 rather than 2/2. The supplied excerpt establishes this calculation directly, although caller behavior and snapshot digests could not be independently checked.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-1"
+        },
+        {
+          "id": "correctness-2",
+          "title": "Query expansion throws for the term constructor",
+          "category": "contract_violation",
+          "severity": "high",
+          "trigger": "Call rankFilesEnhanced with a query such as \"where is the constructor defined?\".",
+          "expected": "Treat constructor as an ordinary query term without aliases and return ranked files.",
+          "actual": "The expansions object inherits constructor from Object.prototype. The lookup returns the Object constructor function, which passes the truthiness check but is not iterable, causing a TypeError.",
+          "impact": "A valid code-search query aborts ranking instead of returning results.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/ranker-enhanced.ts",
+            "side": "new",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 62,
+            "lineEnd": 64,
+            "excerpt": "    const aliases = expansions[term];\n    if (!aliases) continue;\n    for (const alias of aliases) {"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: The lookup and iteration would throw for an inherited Object constructor. However, the supplied excerpt does not establish the expansions object's prototype or whether query preprocessing permits constructor to reach this loop. Repository access was unavailable to verify those conditions or the previous behavior.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-4"
+        },
+        {
+          "id": "correctness-3",
+          "title": "Files with no incoming dependencies receive a false centrality boost",
+          "category": "wrong_calculation",
+          "severity": "medium",
+          "trigger": "Rank one or more files with no imports between them, making every raw dependency score zero.",
+          "expected": "Files with no incoming dependency contributions should not receive a dependency boost or a reason claiming one.",
+          "actual": "normalizeToUnit converts the all-zero dependency scores to 0.5. Every file receives a 0.075 contribution to its combined score and a \"Dependency centrality boost: 50%\" reason.",
+          "impact": "Returned relevance scores and explanations attribute importance to dependencies that do not exist.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/ranker-enhanced.ts",
+            "side": "new",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 475,
+            "lineEnd": 476,
+            "excerpt": "\n  const normalizedDependencyScores = normalizeToUnit(dependencyScores);"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: The supplied code confirms that normalized dependency scores contribute 15% of the combined score. It does not show normalizeToUnit's handling of all-zero inputs or the condition that emits the dependency explanation. Consequently, neither the claimed 0.075 contribution nor the misleading explanation can be independently established.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-2"
+        },
+        {
+          "id": "correctness-4",
+          "title": "Candidates outside the reranking window retain incomparable scores",
+          "category": "wrong_calculation",
+          "severity": "high",
+          "trigger": "Rank 21 files with identical base scores, no dependencies, and no query matches using limit 1. The reranking window contains 20 files.",
+          "expected": "Equally relevant files should remain tied and be ordered by the path tie-breaker.",
+          "actual": "All files initially score 0.5. The first 20 receive a rerank score of zero and drop to 0.375, while the last file retains 0.5 and wins the final sort.",
+          "impact": "A file excluded from reranking becomes the top result solely because it was outside the window, displacing equally or more relevant candidates.",
+          "contractRefs": [],
+          "snapshot": {
+            "path": "src/ranker-enhanced.ts",
+            "side": "new",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 491,
+            "lineEnd": 495,
+            "excerpt": "  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);"
+          },
+          "source": "model",
+          "evidenceStatus": "snapshot_validated",
+          "semanticConfirmation": "unverified",
+          "verificationStatus": "unverified",
+          "attribution": "unknown",
+          "evidenceTier": "quote",
+          "verification": {
+            "status": "unverified",
+            "attribution": "unknown",
+            "evidenceTier": "quote",
+            "evidenceTiers": [
+              "quote"
+            ],
+            "rationale": "Verifier could not confirm or refute: The excerpt confirms that limit 1 selects a 20-record reranking window and that a zero rerank value reduces a selected score of 0.5 to 0.375. However, the final candidate selection, subsequent sorting, normalization behavior and cross-rerank implementation are omitted. The evidence therefore cannot establish that the untouched twenty-first record actually wins.",
+            "verifier": "independent",
+            "evidenceValid": true,
+            "limitations": []
+          },
+          "clusterId": "cluster-3"
+        }
+      ],
+      "rejectedCandidates": [],
+      "deduplicatedCandidates": 0,
+      "scannerResults": {
+        "report": {
+          "ran": [],
+          "skipped": [
+            {
+              "name": "gitleaks",
+              "reason": "not installed"
+            },
+            {
+              "name": "semgrep",
+              "reason": "not installed"
+            }
+          ]
+        },
+        "findings": []
+      },
+      "verification": {
+        "evidence": "snapshot_validated",
+        "semantic": "performed",
+        "note": "Exact snapshot evidence validated; independent semantic verification performed (confirmed=0, probable=1, rejected=0, pre_existing=0, needs_clarification=0, unverified=3). Reviewer agreement/confidence is not proof; only confirmed consequential introduced/worsened high/critical regressions block.",
+        "verifier": {
+          "attempted": true,
+          "completed": true,
+          "requests": 1,
+          "counts": {
+            "confirmed": 0,
+            "probable": 1,
+            "rejected": 0,
+            "pre_existing": 0,
+            "needs_clarification": 0,
+            "unverified": 3
+          },
+          "rejectedResults": [],
+          "limitations": [
+            "Semantic verification is an independent bounded model check; it reduces but does not prove absence of defects.",
+            "Quote/static tiers use immutable snapshot evidence; runtime execution is not performed in R5.",
+            "Reviewer agreement or confidence is not treated as proof."
+          ]
+        }
+      },
+      "usage": {
+        "requests": 2,
+        "estimatedInputTokens": 26540,
+        "providerUsageAvailable": false,
+        "providerUsageComplete": false,
+        "providerCredits": 50.915309,
+        "estimatedOutputTokens": 2272,
+        "source": "estimated",
+        "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+      },
+      "requests": 2,
+      "durationMs": 135908,
+      "model": {
+        "status": "completed"
+      },
+      "review": {
+        "profile": "standard",
+        "privacy": "standard",
+        "provider": "qoder-cli",
+        "transport": "subscription",
+        "remoteSourceTransfer": true,
+        "privacyDisclosure": "Remote source transfer: provider \"qoder-cli\" is a subscription CLI using your existing login; changed source and context are sent to its remote service.",
+        "budgets": {
+          "maxInputTokensPerCall": 24000,
+          "maxTotalInputTokens": 100000,
+          "maxOutputTokensPerCall": 4096,
+          "maxTotalOutputTokens": 40960,
+          "maxRequests": 10,
+          "timeoutMs": 180000,
+          "maxParallel": 2
+        },
+        "usage": {
+          "requests": 2,
+          "estimatedInputTokens": 26540,
+          "providerUsageAvailable": false,
+          "providerUsageComplete": false,
+          "providerCredits": 50.915309,
+          "estimatedOutputTokens": 2272,
+          "source": "estimated",
+          "note": "Input tokens estimated from prompt size (chars/4); provider did not report usage."
+        }
+      },
+      "retrieval": {
+        "version": "r4-context-plan-v1",
+        "groups": [
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1",
+              "src/benchmark.ts::symbol:computeKeywordCoverage#part-1",
+              "src/benchmark.ts::symbol:computeRankingQuality#part-1",
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ],
+            "contractIds": [
+              "src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#benchmarkProject@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+              "src/benchmark.ts#computeKeywordCoverage@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#computeRankingQuality@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#extractQueryTerms@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab"
+            ],
+            "symbols": [
+              "benchmarkProject",
+              "computeKeywordCoverage",
+              "computeRankingQuality",
+              "extractQueryTerms"
+            ],
+            "changedFiles": [
+              "src/benchmark.ts"
+            ],
+            "spanIds": [
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:call_site:new:src/benchmark.ts:80-80:resolved",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:144-224:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:48-53:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:55-60:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:62-103:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:41-43:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:44-45:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:83-154:snapshot",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:144-224:resolved",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:48-53:resolved",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:55-60:resolved",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:62-103:resolved",
+              "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:83-154:resolved"
+            ]
+          },
+          {
+            "id": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+            ],
+            "contractIds": [
+              "src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#BenchmarkResult@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d"
+            ],
+            "symbols": [
+              "BenchmarkResult"
+            ],
+            "changedFiles": [
+              "src/benchmark.ts"
+            ],
+            "spanIds": [
+              "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:20-46:snapshot",
+              "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:20-42:snapshot",
+              "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:20-46:resolved",
+              "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:20-42:resolved"
+            ]
+          },
+          {
+            "id": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:formatResults#part-1"
+            ],
+            "contractIds": [
+              "src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#formatResults@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d"
+            ],
+            "symbols": [
+              "formatResults"
+            ],
+            "changedFiles": [
+              "src/benchmark.ts"
+            ],
+            "spanIds": [
+              "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:229-295:snapshot",
+              "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:159-212:snapshot",
+              "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:229-295:resolved",
+              "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:159-212:resolved"
+            ]
+          },
+          {
+            "id": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:saveResults#part-1"
+            ],
+            "contractIds": [
+              "src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/benchmark.ts#saveResults@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d"
+            ],
+            "symbols": [
+              "saveResults"
+            ],
+            "changedFiles": [
+              "src/benchmark.ts"
+            ],
+            "spanIds": [
+              "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:300-322:snapshot",
+              "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:217-233:snapshot",
+              "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:300-322:resolved"
+            ]
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1"
+            ],
+            "contractIds": [
+              "src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab"
+            ],
+            "symbols": [
+              "HybridScoreBreakdown"
+            ],
+            "changedFiles": [
+              "src/ranker-enhanced.ts"
+            ],
+            "spanIds": [
+              "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:25-31:snapshot",
+              "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:22-24:snapshot",
+              "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/ranker-enhanced.ts:25-31:resolved"
+            ]
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1",
+              "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1",
+              "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1",
+              "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1",
+              "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1",
+              "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2",
+              "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1",
+              "tests/ranker-enhanced.test.ts::file:<file>#part-1"
+            ],
+            "contractIds": [
+              "src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#calculateCrossRerankScore@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#calculateLexicalScore@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#calculateStructuralScore@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#expandQueryTerms@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#normalizeToUnit@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#rankFilesEnhanced@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+              "src/ranker-enhanced.ts#rankFilesEnhanced@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+              "src/ranker-enhanced.ts#splitIdentifierTokens@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab"
+            ],
+            "symbols": [
+              "PreRankRecord",
+              "calculateCrossRerankScore",
+              "calculateLexicalScore",
+              "calculateStructuralScore",
+              "expandQueryTerms",
+              "normalizeToUnit",
+              "rankFilesEnhanced",
+              "splitIdentifierTokens"
+            ],
+            "changedFiles": [
+              "src/ranker-enhanced.ts",
+              "tests/ranker-enhanced.test.ts"
+            ],
+            "spanIds": [
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:104-141:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:143-171:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:33-38:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:40-46:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:413-510:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:48-69:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:71-79:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:81-102:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:tests/ranker-enhanced.test.ts:1-68:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:25-26:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:265-322:snapshot",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:public_contract:new:src/ranker-enhanced.ts:413-418:resolved",
+              "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:public_contract:old:src/ranker-enhanced.ts:265-270:resolved"
+            ]
+          },
+          {
+            "id": "unit:src/benchmark.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/benchmark.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "src/benchmark.ts"
+            ],
+            "spanIds": [
+              "unit:src/benchmark.ts::file:<file>#part-1:changed_implementation:new:src/benchmark.ts:104-107:snapshot",
+              "unit:src/benchmark.ts::file:<file>#part-1:changed_implementation:old:src/benchmark.ts:44-46:snapshot"
+            ]
+          },
+          {
+            "id": "unit:src/ranker-enhanced.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "src/ranker-enhanced.ts"
+            ],
+            "spanIds": [
+              "unit:src/ranker-enhanced.ts::file:<file>#part-1:changed_implementation:new:src/ranker-enhanced.ts:172-175:snapshot",
+              "unit:src/ranker-enhanced.ts::file:<file>#part-1:changed_implementation:old:src/ranker-enhanced.ts:25-27:snapshot"
+            ]
+          },
+          {
+            "id": "unit:tests/benchmark.test.ts::file:<file>#part-1",
+            "unitKeys": [
+              "tests/benchmark.test.ts::file:<file>#part-1"
+            ],
+            "contractIds": [],
+            "symbols": [],
+            "changedFiles": [
+              "tests/benchmark.test.ts"
+            ],
+            "spanIds": [
+              "unit:tests/benchmark.test.ts::file:<file>#part-1:changed_implementation:new:tests/benchmark.test.ts:25-38:snapshot",
+              "unit:tests/benchmark.test.ts::file:<file>#part-1:changed_implementation:old:tests/benchmark.test.ts:25-29:snapshot"
+            ]
+          }
+        ],
+        "spans": [
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:48-53:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 48,
+            "lineEnd": 53,
+            "excerpt": "function extractQueryTerms(query: string): string[] {\n  return query\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter(term => term.length > 2);\n}",
+            "symbol": "extractQueryTerms",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 53
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:55-60:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeKeywordCoverage#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 55,
+            "lineEnd": 60,
+            "excerpt": "function computeKeywordCoverage(pathValue: string, skeleton: string, terms: string[]): number {\n  if (terms.length === 0) return 0;\n  const haystack = `${pathValue} ${skeleton}`.toLowerCase();\n  const hits = terms.filter(term => haystack.includes(term)).length;\n  return hits / terms.length;\n}",
+            "symbol": "computeKeywordCoverage",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 88
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:62-103:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeRankingQuality#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 62,
+            "lineEnd": 103,
+            "excerpt": "function computeRankingQuality(\n  files: { path: string; skeleton: string }[],\n  query: string\n): {\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n} {\n  if (files.length === 0) {\n    return {\n      top1KeywordCoverage: 0,\n      avgTopKKeywordCoverage: 0,\n      pathIntentMatchRate: 0,\n      directoryDiversity: 0,\n    };\n  }\n\n  const terms = extractQueryTerms(query);\n  const topK = files.slice(0, Math.min(5, files.length));\n  const coverages = topK.map(file => computeKeywordCoverage(file.path, file.skeleton, terms));\n\n  const top1KeywordCoverage = coverages[0] ?? 0;\n  const avgTopKKeywordCoverage = coverages.reduce((sum, value) => sum + value, 0) / topK.length;\n\n  const pathIntentMatches = topK.filter(file =>\n    terms.some(term => file.path.toLowerCase().includes(term))\n  ).length;\n  const pathIntentMatchRate = pathIntentMatches / topK.length;\n\n  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;\n\n  return {\n    top1KeywordCoverage,\n    avgTopKKeywordCoverage,\n    pathIntentMatchRate,\n    directoryDiversity,\n  };\n}",
+            "symbol": "computeRankingQuality",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 318
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:144-224:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 144,
+            "lineEnd": 224,
+            "excerpt": "async function benchmarkProject(\n  appRoot: string,\n  moduleKey: string,\n  projectName: string,\n  query: string,\n  options: { limit?: number; enhancedRanking?: boolean } = {}\n): Promise<BenchmarkResult> {\n  const limit = options.limit ?? 10;\n  const moduleConfig = ROCKET_CHAT_SCOPE_CONFIG.modules.find(m => m.key === moduleKey);\n  if (!moduleConfig) throw new Error(`Unknown module: ${moduleKey}`);\n  \n  const moduleFullPath = path.join(resolveMeteorAppRoot(appRoot), moduleConfig.relativePath);\n\n  // Baseline: estimate full-module token cost (what we are comparing against)\n  const baseline = sampleDirectoryTokens(moduleFullPath, 200);\n\n  const start = Date.now();\n  const result = await analyzeProject({\n    root: appRoot,\n    question: query,\n    limit,\n    enhancedRanking: options.enhancedRanking ?? true,\n    moduleKeys: [moduleKey],\n    strictRocketChatScope: true,\n    generateMapping: false,\n  });\n  const executionTimeMs = Date.now() - start;\n\n  let analyzedOriginal = 0;\n  let analyzedSkeleton = 0;\n\n  const topFiles = result.files.map(f => {\n    analyzedOriginal += f.originalTokenCount;\n    analyzedSkeleton += f.skeletonTokenCount;\n    return {\n      path: f.path,\n      score: f.score,\n      originalTokens: f.originalTokenCount,\n      skeletonTokens: f.skeletonTokenCount,\n      reductionPct:\n        f.originalTokenCount > 0\n          ? ((f.originalTokenCount - f.skeletonTokenCount) / f.originalTokenCount) * 100\n          : 0,\n    };\n  });\n\n  const tokenReductionVsFullScan =\n    baseline.totalTokens > 0\n      ? ((baseline.totalTokens - analyzedSkeleton) / baseline.totalTokens) * 100\n      : 0;\n\n  const tokenReductionVsTopN =\n    analyzedOriginal > 0\n      ? ((analyzedOriginal - analyzedSkeleton) / analyzedOriginal) * 100\n      : 0;\n\n  const rankingQuality = computeRankingQuality(\n    result.files.map(file => ({ path: file.path, skeleton: file.skeleton })),\n    query\n  );\n\n  return {\n    projectName,\n    projectRoot: moduleFullPath,\n    query,\n    allFilesCount: baseline.fileCount,\n    allFilesTotalTokens: baseline.totalTokens,\n    analyzedFileCount: result.files.length,\n    analyzedOriginalTokens: analyzedOriginal,\n    analyzedSkeletonTokens: analyzedSkeleton,\n    tokenReductionVsFullScan,\n    tokenReductionVsTopN,\n    top1KeywordCoverage: rankingQuality.top1KeywordCoverage,\n    avgTopKKeywordCoverage: rankingQuality.avgTopKKeywordCoverage,\n    pathIntentMatchRate: rankingQuality.pathIntentMatchRate,\n    directoryDiversity: rankingQuality.directoryDiversity,\n    enhancedRanking: options.enhancedRanking ?? true,\n    executionTimeMs,\n    topFiles,\n  };\n}",
+            "symbol": "benchmarkProject",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 665
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:41-43:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 41,
+            "lineEnd": 43,
+            "excerpt": "  }[];\n}\n",
+            "symbol": "extractQueryTerms",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 17
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:44-45:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeRankingQuality#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 44,
+            "lineEnd": 45,
+            "excerpt": "export const BENCHMARK_SCENARIOS: BenchmarkScenario[] = [\n  { moduleKey: 'lib-server-functions', query: 'send message to room', limit: 10 },",
+            "symbol": "computeRankingQuality",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 50
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:83-154:snapshot",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 83,
+            "lineEnd": 154,
+            "excerpt": "async function benchmarkProject(\n  appRoot: string,\n  moduleKey: string,\n  projectName: string,\n  query: string,\n  options: { limit?: number; enhancedRanking?: boolean } = {}\n): Promise<BenchmarkResult> {\n  const limit = options.limit ?? 10;\n  const moduleConfig = ROCKET_CHAT_SCOPE_CONFIG.modules.find(m => m.key === moduleKey);\n  if (!moduleConfig) throw new Error(`Unknown module: ${moduleKey}`);\n  \n  const moduleFullPath = path.join(resolveMeteorAppRoot(appRoot), moduleConfig.relativePath);\n\n  // Baseline: estimate full-module token cost (what we are comparing against)\n  const baseline = sampleDirectoryTokens(moduleFullPath, 200);\n\n  const start = Date.now();\n  const result = await analyzeProject({\n    root: appRoot,\n    question: query,\n    limit,\n    enhancedRanking: options.enhancedRanking ?? true,\n    moduleKeys: [moduleKey],\n    strictRocketChatScope: true,\n    generateMapping: false,\n  });\n  const executionTimeMs = Date.now() - start;\n\n  let analyzedOriginal = 0;\n  let analyzedSkeleton = 0;\n\n  const topFiles = result.files.map(f => {\n    analyzedOriginal += f.originalTokenCount;\n    analyzedSkeleton += f.skeletonTokenCount;\n    return {\n      path: f.path,\n      score: f.score,\n      originalTokens: f.originalTokenCount,\n      skeletonTokens: f.skeletonTokenCount,\n      reductionPct:\n        f.originalTokenCount > 0\n          ? ((f.originalTokenCount - f.skeletonTokenCount) / f.originalTokenCount) * 100\n          : 0,\n    };\n  });\n\n  const tokenReductionVsFullScan =\n    baseline.totalTokens > 0\n      ? ((baseline.totalTokens - analyzedSkeleton) / baseline.totalTokens) * 100\n      : 0;\n\n  const tokenReductionVsTopN =\n    analyzedOriginal > 0\n      ? ((analyzedOriginal - analyzedSkeleton) / analyzedOriginal) * 100\n      : 0;\n\n  return {\n    projectName,\n    projectRoot: moduleFullPath,\n    query,\n    allFilesCount: baseline.fileCount,\n    allFilesTotalTokens: baseline.totalTokens,\n    analyzedFileCount: result.files.length,\n    analyzedOriginalTokens: analyzedOriginal,\n    analyzedSkeletonTokens: analyzedSkeleton,\n    tokenReductionVsFullScan,\n    tokenReductionVsTopN,\n    enhancedRanking: options.enhancedRanking ?? true,\n    executionTimeMs,\n    topFiles,\n  };\n}",
+            "symbol": "benchmarkProject",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 567
+          },
+          {
+            "id": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:20-46:snapshot",
+            "groupId": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 20,
+            "lineEnd": 46,
+            "excerpt": "interface BenchmarkResult {\n  projectName: string;\n  projectRoot: string;\n  query: string;\n  // Baseline: what an LLM would consume reading ALL files\n  allFilesCount: number;\n  allFilesTotalTokens: number;\n  // Our tool output\n  analyzedFileCount: number;\n  analyzedOriginalTokens: number;\n  analyzedSkeletonTokens: number;\n  tokenReductionVsFullScan: number;   // skeleton vs full-repo scan\n  tokenReductionVsTopN: number;       // skeleton vs top-N original files\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n  enhancedRanking: boolean;\n  executionTimeMs: number;\n  topFiles: {\n    path: string;\n    score: number;\n    originalTokens: number;\n    skeletonTokens: number;\n    reductionPct: number;\n  }[];\n}",
+            "symbol": "BenchmarkResult",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 212
+          },
+          {
+            "id": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:20-42:snapshot",
+            "groupId": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 20,
+            "lineEnd": 42,
+            "excerpt": "interface BenchmarkResult {\n  projectName: string;\n  projectRoot: string;\n  query: string;\n  // Baseline: what an LLM would consume reading ALL files\n  allFilesCount: number;\n  allFilesTotalTokens: number;\n  // Our tool output\n  analyzedFileCount: number;\n  analyzedOriginalTokens: number;\n  analyzedSkeletonTokens: number;\n  tokenReductionVsFullScan: number;   // skeleton vs full-repo scan\n  tokenReductionVsTopN: number;       // skeleton vs top-N original files\n  enhancedRanking: boolean;\n  executionTimeMs: number;\n  topFiles: {\n    path: string;\n    score: number;\n    originalTokens: number;\n    skeletonTokens: number;\n    reductionPct: number;\n  }[];\n}",
+            "symbol": "BenchmarkResult",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 181
+          },
+          {
+            "id": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:229-295:snapshot",
+            "groupId": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:formatResults#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 229,
+            "lineEnd": 295,
+            "excerpt": "function formatResults(results: BenchmarkResult[]): string {\n  const lines: string[] = [];\n\n  lines.push('═══════════════════════════════════════════════════════════════════════');\n  lines.push('          CODE ANALYZER BENCHMARK — Rocket.Chat Monorepo');\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  for (const r of results) {\n    lines.push(`\\n📊  ${r.projectName}`);\n    lines.push(`    Query: \"${r.query}\"`);\n    lines.push('');\n    lines.push(`    🗂  Repository Baseline (naive full-scan):`);\n    lines.push(`        Total .ts/.tsx files : ${r.allFilesCount.toLocaleString()}`);\n    lines.push(`        Estimated tokens     : ${r.allFilesTotalTokens.toLocaleString()}`);\n    lines.push('');\n    lines.push(`    ⚙️  Our Tool (top ${r.analyzedFileCount} files, enhanced ranking: ${r.enhancedRanking ? '✓' : '✗'}):`);\n    lines.push(`        Original tokens sent : ${r.analyzedOriginalTokens.toLocaleString()}`);\n    lines.push(`        Skeleton tokens sent : ${r.analyzedSkeletonTokens.toLocaleString()}`);\n    lines.push(`        Reduction vs full scan  : ${r.tokenReductionVsFullScan.toFixed(1)}% ⬇️`);\n    lines.push(`        Reduction vs top-N raw  : ${r.tokenReductionVsTopN.toFixed(1)}% ⬇️`);\n    lines.push(`        Top-1 keyword coverage  : ${(r.top1KeywordCoverage * 100).toFixed(1)}%`);\n    lines.push(`        Avg top-K coverage      : ${(r.avgTopKKeywordCoverage * 100).toFixed(1)}%`);\n    lines.push(`        Path intent match rate  : ${(r.pathIntentMatchRate * 100).toFixed(1)}%`);\n    lines.push(`        Directory diversity     : ${(r.directoryDiversity * 100).toFixed(1)}%`);\n    lines.push(`        Execution time          : ${r.executionTimeMs}ms`);\n    lines.push('');\n    lines.push(`    📁  Top Ranked Files:`);\n    for (let i = 0; i < Math.min(5, r.topFiles.length); i++) {\n      const f = r.topFiles[i];\n      lines.push(\n        `        ${i + 1}. ${f.path}`\n      );\n      lines.push(\n        `           Score: ${f.score.toFixed(3)}  |  ${f.originalTokens} → ${f.skeletonTokens} tokens  (${f.reductionPct.toFixed(1)}% ⬇️)`\n      );\n    }\n    lines.push('');\n    lines.push('───────────────────────────────────────────────────────────────────────');\n  }\n\n  // Summary\n  const avgReductionFullScan =\n    results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length;\n  const avgReductionTopN =\n    results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length;\n  const avgTop1Coverage =\n    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;\n  const avgTopKCoverage =\n    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;\n  const avgPathIntentMatch =\n    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;\n  const avgTime =\n    results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length;\n\n  lines.push('\\n📊  SUMMARY');\n  lines.push('───────────────────────────────────────────────────────────────────────');\n  lines.push(`    Benchmarks run               : ${results.length}`);\n  lines.push(`    Avg reduction vs full scan   : ${avgReductionFullScan.toFixed(1)}%`);\n  lines.push(`    Avg reduction vs top-N raw   : ${avgReductionTopN.toFixed(1)}%`);\n  lines.push(`    Avg top-1 coverage           : ${(avgTop1Coverage * 100).toFixed(1)}%`);\n  lines.push(`    Avg top-K coverage           : ${(avgTopKCoverage * 100).toFixed(1)}%`);\n  lines.push(`    Avg path intent match rate   : ${(avgPathIntentMatch * 100).toFixed(1)}%`);\n  lines.push(`    Avg execution time           : ${avgTime.toFixed(0)}ms`);\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  return lines.join('\\n');\n}",
+            "symbol": "formatResults",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 942
+          },
+          {
+            "id": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:159-212:snapshot",
+            "groupId": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:formatResults#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 159,
+            "lineEnd": 212,
+            "excerpt": "function formatResults(results: BenchmarkResult[]): string {\n  const lines: string[] = [];\n\n  lines.push('═══════════════════════════════════════════════════════════════════════');\n  lines.push('          CODE ANALYZER BENCHMARK — Rocket.Chat Monorepo');\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  for (const r of results) {\n    lines.push(`\\n📊  ${r.projectName}`);\n    lines.push(`    Query: \"${r.query}\"`);\n    lines.push('');\n    lines.push(`    🗂  Repository Baseline (naive full-scan):`);\n    lines.push(`        Total .ts/.tsx files : ${r.allFilesCount.toLocaleString()}`);\n    lines.push(`        Estimated tokens     : ${r.allFilesTotalTokens.toLocaleString()}`);\n    lines.push('');\n    lines.push(`    ⚙️  Our Tool (top ${r.analyzedFileCount} files, enhanced ranking: ${r.enhancedRanking ? '✓' : '✗'}):`);\n    lines.push(`        Original tokens sent : ${r.analyzedOriginalTokens.toLocaleString()}`);\n    lines.push(`        Skeleton tokens sent : ${r.analyzedSkeletonTokens.toLocaleString()}`);\n    lines.push(`        Reduction vs full scan  : ${r.tokenReductionVsFullScan.toFixed(1)}% ⬇️`);\n    lines.push(`        Reduction vs top-N raw  : ${r.tokenReductionVsTopN.toFixed(1)}% ⬇️`);\n    lines.push(`        Execution time          : ${r.executionTimeMs}ms`);\n    lines.push('');\n    lines.push(`    📁  Top Ranked Files:`);\n    for (let i = 0; i < Math.min(5, r.topFiles.length); i++) {\n      const f = r.topFiles[i];\n      lines.push(\n        `        ${i + 1}. ${f.path}`\n      );\n      lines.push(\n        `           Score: ${f.score.toFixed(3)}  |  ${f.originalTokens} → ${f.skeletonTokens} tokens  (${f.reductionPct.toFixed(1)}% ⬇️)`\n      );\n    }\n    lines.push('');\n    lines.push('───────────────────────────────────────────────────────────────────────');\n  }\n\n  // Summary\n  const avgReductionFullScan =\n    results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length;\n  const avgReductionTopN =\n    results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length;\n  const avgTime =\n    results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length;\n\n  lines.push('\\n📊  SUMMARY');\n  lines.push('───────────────────────────────────────────────────────────────────────');\n  lines.push(`    Benchmarks run               : ${results.length}`);\n  lines.push(`    Avg reduction vs full scan   : ${avgReductionFullScan.toFixed(1)}%`);\n  lines.push(`    Avg reduction vs top-N raw   : ${avgReductionTopN.toFixed(1)}%`);\n  lines.push(`    Avg execution time           : ${avgTime.toFixed(0)}ms`);\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  return lines.join('\\n');\n}",
+            "symbol": "formatResults",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 696
+          },
+          {
+            "id": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/benchmark.ts:300-322:snapshot",
+            "groupId": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:saveResults#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 300,
+            "lineEnd": 322,
+            "excerpt": "function saveResults(results: BenchmarkResult[], outputPath: string): void {\n  const out = {\n    generatedAt: new Date().toISOString(),\n    rocketChatRoot: results[0]?.projectRoot ?? '',\n    summary: {\n      avgReductionVsFullScan:\n        results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length,\n      avgReductionVsTopN:\n        results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length,\n      avgTop1KeywordCoverage:\n        results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length,\n      avgTopKKeywordCoverage:\n        results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length,\n      avgPathIntentMatchRate:\n        results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length,\n      avgExecutionTimeMs:\n        results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length,\n    },\n    benchmarks: results,\n  };\n  fs.writeFileSync(outputPath, JSON.stringify(out, null, 2), 'utf-8');\n  console.log(`\\n✅  Results saved → ${outputPath}`);\n}",
+            "symbol": "saveResults",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 272
+          },
+          {
+            "id": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/benchmark.ts:217-233:snapshot",
+            "groupId": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:saveResults#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 217,
+            "lineEnd": 233,
+            "excerpt": "function saveResults(results: BenchmarkResult[], outputPath: string): void {\n  const out = {\n    generatedAt: new Date().toISOString(),\n    rocketChatRoot: results[0]?.projectRoot ?? '',\n    summary: {\n      avgReductionVsFullScan:\n        results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length,\n      avgReductionVsTopN:\n        results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length,\n      avgExecutionTimeMs:\n        results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length,\n    },\n    benchmarks: results,\n  };\n  fs.writeFileSync(outputPath, JSON.stringify(out, null, 2), 'utf-8');\n  console.log(`\\n✅  Results saved → ${outputPath}`);\n}",
+            "symbol": "saveResults",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 188
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:25-31:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 25,
+            "lineEnd": 31,
+            "excerpt": "interface HybridScoreBreakdown {\n  lexical: number;\n  enhanced: number;\n  structural: number;\n  dependency: number;\n  rerank: number;\n}",
+            "symbol": "HybridScoreBreakdown",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 50
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:22-24:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "1b4a3c2d7f6bcb0910fa060edf1e402d439b1151ce8c770e2554e2321fbd16e7",
+            "lineStart": 22,
+            "lineEnd": 24,
+            "excerpt": "  linesOfCode: number;\n}\n",
+            "symbol": "HybridScoreBreakdown",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 23
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:33-38:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 33,
+            "lineEnd": 38,
+            "excerpt": "interface PreRankRecord {\n  file: EnhancedRankedFile;\n  metadata: FileMetadata | null;\n  content: string;\n  baseScore: number;\n}",
+            "symbol": "PreRankRecord",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 49
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:40-46:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 40,
+            "lineEnd": 46,
+            "excerpt": "function splitIdentifierTokens(input: string): string[] {\n  return input\n    .replace(/([a-z])([A-Z])/g, '$1 $2')\n    .split(/[^a-zA-Z0-9]+/)\n    .map(token => token.toLowerCase())\n    .filter(token => token.length > 2);\n}",
+            "symbol": "splitIdentifierTokens",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 72
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:48-69:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 48,
+            "lineEnd": 69,
+            "excerpt": "function expandQueryTerms(question: string): string[] {\n  const baseTerms = splitIdentifierTokens(question);\n  const expansions: Record<string, string[]> = {\n    auth: ['authentication', 'authorize', 'permission', 'access'],\n    authentication: ['auth', 'login', 'permission', 'session'],\n    permission: ['authorization', 'role', 'policy', 'access'],\n    message: ['messages', 'chat', 'room', 'send'],\n    upload: ['file', 'media', 'attachment', 'storage'],\n    endpoint: ['route', 'api', 'controller', 'handler'],\n    encryption: ['crypto', 'key', 'cipher', 'secure'],\n  };\n\n  const out = new Set<string>(baseTerms);\n  for (const term of baseTerms) {\n    const aliases = expansions[term];\n    if (!aliases) continue;\n    for (const alias of aliases) {\n      out.add(alias);\n    }\n  }\n  return Array.from(out);\n}",
+            "symbol": "expandQueryTerms",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 220
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:71-79:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 71,
+            "lineEnd": 79,
+            "excerpt": "function normalizeToUnit(values: number[]): number[] {\n  if (values.length === 0) return [];\n  const min = Math.min(...values);\n  const max = Math.max(...values);\n  if (max === min) {\n    return values.map(() => 0.5);\n  }\n  return values.map(value => (value - min) / (max - min));\n}",
+            "symbol": "normalizeToUnit",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 87
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:81-102:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 81,
+            "lineEnd": 102,
+            "excerpt": "function calculateLexicalScore(filePath: string, fileContent: string, terms: string[]): number {\n  if (terms.length === 0) return 0.5;\n\n  const pathTokens = splitIdentifierTokens(filePath);\n  const contentTokens = splitIdentifierTokens(fileContent);\n\n  let raw = 0;\n  for (const term of terms) {\n    const pathMatches = pathTokens.filter(token => token.includes(term)).length;\n    const contentMatches = contentTokens.filter(token => token === term).length;\n\n    if (pathMatches > 0) {\n      raw += Math.min(pathMatches * 2, 6);\n    }\n\n    if (contentMatches > 0) {\n      raw += Math.min(Math.sqrt(contentMatches), 4);\n    }\n  }\n\n  return Math.min(raw / (terms.length * 5), 1);\n}",
+            "symbol": "calculateLexicalScore",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 187
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:104-141:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 104,
+            "lineEnd": 141,
+            "excerpt": "function calculateStructuralScore(\n  filePath: string,\n  question: string,\n  metadata: FileMetadata | null,\n  terms: string[]\n): number {\n  if (!metadata) return 0;\n\n  let score = 0;\n  const q = question.toLowerCase();\n\n  const exportHits = metadata.exports.filter(exp =>\n    terms.some(term => exp.toLowerCase().includes(term))\n  ).length;\n  score += Math.min(exportHits * 0.2, 0.5);\n\n  const importHits = metadata.imports.filter(imp =>\n    terms.some(term => imp.toLowerCase().includes(term))\n  ).length;\n  score += Math.min(importHits * 0.05, 0.2);\n\n  const density = metadata.linesOfCode > 0\n    ? metadata.symbolCount / Math.max(metadata.linesOfCode / 100, 1)\n    : 0;\n  score += Math.min(density * 0.05, 0.2);\n\n  if ((q.includes('where') || q.includes('entry') || q.includes('flow')) && filePath.includes('index')) {\n    score += 0.1;\n  }\n  if ((q.includes('permission') || q.includes('auth')) && filePath.includes('auth')) {\n    score += 0.15;\n  }\n  if ((q.includes('message') || q.includes('send')) && (filePath.includes('message') || filePath.includes('room'))) {\n    score += 0.15;\n  }\n\n  return Math.min(score, 1);\n}",
+            "symbol": "calculateStructuralScore",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 299
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:143-171:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 143,
+            "lineEnd": 171,
+            "excerpt": "function calculateCrossRerankScore(filePath: string, content: string, question: string, terms: string[]): number {\n  const q = question.toLowerCase();\n  const contentLower = content.toLowerCase();\n  const pathLower = filePath.toLowerCase();\n\n  let score = 0;\n  for (const term of terms) {\n    if (pathLower.includes(term)) {\n      score += 0.1;\n    }\n    const termRegex = new RegExp(`\\\\b${term}\\\\b`, 'g');\n    const occurrences = (contentLower.match(termRegex) || []).length;\n    if (occurrences > 0) {\n      score += Math.min(occurrences * 0.03, 0.2);\n    }\n  }\n\n  // Phrase and intent matches get a strong rerank boost.\n  if (contentLower.includes(q) || pathLower.includes(q)) {\n    score += 0.25;\n  }\n\n  const hasVerbIntent = /(how|where|why|send|check|validate|authorize|upload)/.test(q);\n  if (hasVerbIntent && /(function|class|return|export)/.test(contentLower)) {\n    score += 0.1;\n  }\n\n  return Math.min(score, 1);\n}",
+            "symbol": "calculateCrossRerankScore",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed added implementation on new snapshot side",
+            "estimatedTokens": 248
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:src/ranker-enhanced.ts:413-510:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 413,
+            "lineEnd": 510,
+            "excerpt": "export function rankFilesEnhanced(\n  filePaths: string[],\n  question: string,\n  limit: number = 10,\n  rootPath?: string\n): EnhancedRankedFile[] {\n  const resolvedRoot = rootPath || process.cwd();\n  const expandedTerms = expandQueryTerms(question);\n  const records: PreRankRecord[] = [];\n\n  // First pass: collect raw component scores.\n  for (const filePath of filePaths) {\n    const content = readFileContent(filePath) || '';\n    const metadata = extractFileMetadata(filePath);\n    const enhancedScore = calculateEnhancedScore(filePath, content, question, metadata || undefined);\n    const lexicalScore = calculateLexicalScore(filePath, content, expandedTerms);\n    const structuralScore = calculateStructuralScore(filePath, question, metadata, expandedTerms);\n    const reasons = [...enhancedScore.reasons];\n\n    const baseScore = (\n      lexicalScore * 0.5 +\n      enhancedScore.score * 0.3 +\n      structuralScore * 0.2\n    );\n\n    records.push({\n      file: {\n        path: filePath,\n        score: 0,\n        reasons,\n        symbolCount: metadata?.symbolCount,\n        dependencies: metadata?.imports,\n      },\n      metadata,\n      content,\n      baseScore,\n    });\n  }\n\n  if (records.length === 0) {\n    return [];\n  }\n\n  // Second pass: dependency-aware score contribution.\n  const dependencyMap = analyzeDependencyGraph(filePaths, resolvedRoot);\n  const dependencyScores: number[] = [];\n\n  for (const record of records) {\n    const relativePath = path.relative(resolvedRoot, record.file.path);\n    let dependencyBoost = 0;\n\n    for (const otherRecord of records) {\n      if (otherRecord.file.path === record.file.path) continue;\n      const otherRelPath = path.relative(resolvedRoot, otherRecord.file.path);\n      const otherDeps = dependencyMap.get(otherRelPath) || [];\n      if (otherDeps.some(dep => dep.includes(path.basename(relativePath, '.ts')))) {\n        dependencyBoost += Math.max(otherRecord.baseScore, 0) * 0.15;\n      }\n    }\n\n    dependencyScores.push(dependencyBoost);\n  }\n\n  const normalizedDependencyScores = normalizeToUnit(dependencyScores);\n\n  // Third pass: normalize and combine hybrid components.\n  const normalizedBaseScores = normalizeToUnit(records.map(record => record.baseScore));\n  records.forEach((record, index) => {\n    const combined = normalizedBaseScores[index] * 0.85 + normalizedDependencyScores[index] * 0.15;\n    record.file.score = combined;\n\n    if (normalizedDependencyScores[index] > 0.2) {\n      record.file.reasons.push(`Dependency centrality boost: ${(normalizedDependencyScores[index] * 100).toFixed(0)}%`);\n    }\n  });\n\n  // Fourth pass: cross-rerank on top candidates.\n  records.sort((a, b) => b.file.score - a.file.score || a.file.path.localeCompare(b.file.path));\n  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);\n    if (rerank > 0.2) {\n      record.file.reasons.push(`Cross-rerank relevance: ${(rerank * 100).toFixed(0)}%`);\n    }\n  }\n\n  // Sort by score descending\n  records.sort((a, b) => {\n    if (b.file.score !== a.file.score) {\n      return b.file.score - a.file.score;\n    }\n    return a.file.path.localeCompare(b.file.path);\n  });\n\n  return records.slice(0, limit).map(record => record.file);\n}",
+            "symbol": "rankFilesEnhanced",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on new snapshot side",
+            "estimatedTokens": 883
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:25-26:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "1b4a3c2d7f6bcb0910fa060edf1e402d439b1151ce8c770e2554e2321fbd16e7",
+            "lineStart": 25,
+            "lineEnd": 26,
+            "excerpt": "/**\n * Enhanced relevance scoring with multiple factors",
+            "symbol": "calculateCrossRerankScore",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 30
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:old:src/ranker-enhanced.ts:265-322:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "1b4a3c2d7f6bcb0910fa060edf1e402d439b1151ce8c770e2554e2321fbd16e7",
+            "lineStart": 265,
+            "lineEnd": 322,
+            "excerpt": "export function rankFilesEnhanced(\n  filePaths: string[],\n  question: string,\n  limit: number = 10,\n  rootPath?: string\n): EnhancedRankedFile[] {\n  const resolvedRoot = rootPath || process.cwd();\n  const rankedFiles: EnhancedRankedFile[] = [];\n\n  // First pass: Calculate base scores with metadata\n  for (const filePath of filePaths) {\n    const content = readFileContent(filePath);\n    const metadata = extractFileMetadata(filePath);\n    const { score, reasons } = calculateEnhancedScore(filePath, content, question, metadata || undefined);\n\n    rankedFiles.push({\n      path: filePath,\n      score,\n      reasons,\n      symbolCount: metadata?.symbolCount,\n      dependencies: metadata?.imports,\n    });\n  }\n\n  // Second pass: Boost scores based on dependencies\n  const dependencyMap = analyzeDependencyGraph(filePaths, resolvedRoot);\n  \n  for (const file of rankedFiles) {\n    const relativePath = path.relative(resolvedRoot, file.path);\n    const deps = dependencyMap.get(relativePath) || [];\n    \n    // Boost score if this file is imported by highly-ranked files\n    let dependencyBoost = 0;\n    for (const otherFile of rankedFiles) {\n      const otherRelPath = path.relative(resolvedRoot, otherFile.path);\n      const otherDeps = dependencyMap.get(otherRelPath) || [];\n      \n      if (otherDeps.some(dep => dep.includes(path.basename(relativePath, '.ts')))) {\n        dependencyBoost += otherFile.score * 0.1;\n      }\n    }\n\n    if (dependencyBoost > 0) {\n      file.score += dependencyBoost;\n      file.reasons.push(`Imported by ${Math.round(dependencyBoost * 100)} highly relevant files`);\n    }\n  }\n\n  // Sort by score descending\n  rankedFiles.sort((a, b) => {\n    if (b.score !== a.score) {\n      return b.score - a.score;\n    }\n    return a.path.localeCompare(b.path);\n  });\n\n  return rankedFiles.slice(0, limit);\n}",
+            "symbol": "rankFilesEnhanced",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed modified implementation on old snapshot side",
+            "estimatedTokens": 474
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:changed_implementation:new:tests/ranker-enhanced.test.ts:1-68:snapshot",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "tests/ranker-enhanced.test.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/ranker-enhanced.test.ts",
+            "digest": "62550a88bcc12da2866194ff22953bcc23b22b5f540e1987273c59cd343caaf6",
+            "lineStart": 1,
+            "lineEnd": 68,
+            "excerpt": "import * as fs from 'fs';\nimport * as os from 'os';\nimport * as path from 'path';\nimport { rankFilesEnhanced } from '../src/ranker-enhanced';\n\ndescribe('rankFilesEnhanced hybrid retrieval', () => {\n  let tempDir: string;\n\n  beforeEach(() => {\n    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ranker-enhanced-'));\n  });\n\n  afterEach(() => {\n    if (fs.existsSync(tempDir)) {\n      fs.rmSync(tempDir, { recursive: true, force: true });\n    }\n  });\n\n  it('prioritizes files aligned with auth intent', () => {\n    const authFile = path.join(tempDir, 'auth-permissions.ts');\n    const genericFile = path.join(tempDir, 'utility.ts');\n\n    fs.writeFileSync(\n      authFile,\n      [\n        'export class AuthorizationService {',\n        '  checkPermission(user: string, action: string): boolean {',\n        '    return !!user && !!action;',\n        '  }',\n        '}',\n      ].join('\\n'),\n      'utf-8'\n    );\n\n    fs.writeFileSync(\n      genericFile,\n      [\n        'export function sum(a: number, b: number): number {',\n        '  return a + b;',\n        '}',\n      ].join('\\n'),\n      'utf-8'\n    );\n\n    const ranked = rankFilesEnhanced(\n      [authFile, genericFile],\n      'how are permissions validated for users?',\n      2,\n      tempDir\n    );\n\n    expect(ranked.length).toBe(2);\n    expect(path.basename(ranked[0].path)).toBe('auth-permissions.ts');\n  });\n\n  it('returns deterministic ordering for equal scores', () => {\n    const aFile = path.join(tempDir, 'a.ts');\n    const bFile = path.join(tempDir, 'b.ts');\n\n    fs.writeFileSync(aFile, 'export const a = 1;', 'utf-8');\n    fs.writeFileSync(bFile, 'export const b = 2;', 'utf-8');\n\n    const ranked = rankFilesEnhanced([bFile, aFile], 'zzzz-unmatched-term', 2, tempDir);\n\n    expect(ranked.length).toBe(2);\n    expect(ranked[0].path <= ranked[1].path).toBe(true);\n  });\n});",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 477
+          },
+          {
+            "id": "unit:src/benchmark.ts::file:<file>#part-1:changed_implementation:new:src/benchmark.ts:104-107:snapshot",
+            "groupId": "unit:src/benchmark.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/benchmark.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 104,
+            "lineEnd": 107,
+            "excerpt": "\nexport const BENCHMARK_SCENARIOS: BenchmarkScenario[] = [\n  { moduleKey: 'lib-server-functions', query: 'send message to room', limit: 10 },\n  { moduleKey: 'authorization', query: 'user permissions and access control', limit: 10 },",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 74
+          },
+          {
+            "id": "unit:src/benchmark.ts::file:<file>#part-1:changed_implementation:old:src/benchmark.ts:44-46:snapshot",
+            "groupId": "unit:src/benchmark.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/benchmark.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 44,
+            "lineEnd": 46,
+            "excerpt": "export const BENCHMARK_SCENARIOS: BenchmarkScenario[] = [\n  { moduleKey: 'lib-server-functions', query: 'send message to room', limit: 10 },\n  { moduleKey: 'authorization', query: 'user permissions and access control', limit: 10 },",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 73
+          },
+          {
+            "id": "unit:src/ranker-enhanced.ts::file:<file>#part-1:changed_implementation:new:src/ranker-enhanced.ts:172-175:snapshot",
+            "groupId": "unit:src/ranker-enhanced.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 172,
+            "lineEnd": 175,
+            "excerpt": "\n/**\n * Enhanced relevance scoring with multiple factors\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 32
+          },
+          {
+            "id": "unit:src/ranker-enhanced.ts::file:<file>#part-1:changed_implementation:old:src/ranker-enhanced.ts:25-27:snapshot",
+            "groupId": "unit:src/ranker-enhanced.ts::file:<file>#part-1",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "1b4a3c2d7f6bcb0910fa060edf1e402d439b1151ce8c770e2554e2321fbd16e7",
+            "lineStart": 25,
+            "lineEnd": 27,
+            "excerpt": "/**\n * Enhanced relevance scoring with multiple factors\n */",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 31
+          },
+          {
+            "id": "unit:tests/benchmark.test.ts::file:<file>#part-1:changed_implementation:new:tests/benchmark.test.ts:25-38:snapshot",
+            "groupId": "unit:tests/benchmark.test.ts::file:<file>#part-1",
+            "unitKeys": [
+              "tests/benchmark.test.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "new",
+            "path": "tests/benchmark.test.ts",
+            "digest": "c2b43cb1c8d73ef4d3edced74ce68463e4aaaf9d6ffa894240840ea6ec79d2aa",
+            "lineStart": 25,
+            "lineEnd": 38,
+            "excerpt": "    // Verify that the project root matches the expected module path\n    const expectedPath = path.join(rcMeteorRoot, 'app/lib/server/functions');\n    expect(benchmarkResult.projectRoot).toBe(expectedPath);\n\n    expect(benchmarkResult.top1KeywordCoverage).toBeGreaterThanOrEqual(0);\n    expect(benchmarkResult.top1KeywordCoverage).toBeLessThanOrEqual(1);\n    expect(benchmarkResult.avgTopKKeywordCoverage).toBeGreaterThanOrEqual(0);\n    expect(benchmarkResult.avgTopKKeywordCoverage).toBeLessThanOrEqual(1);\n    expect(benchmarkResult.pathIntentMatchRate).toBeGreaterThanOrEqual(0);\n    expect(benchmarkResult.pathIntentMatchRate).toBeLessThanOrEqual(1);\n    expect(benchmarkResult.directoryDiversity).toBeGreaterThanOrEqual(0);\n    expect(benchmarkResult.directoryDiversity).toBeLessThanOrEqual(1);\n  });\n});",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on new snapshot side",
+            "estimatedTokens": 219
+          },
+          {
+            "id": "unit:tests/benchmark.test.ts::file:<file>#part-1:changed_implementation:old:tests/benchmark.test.ts:25-29:snapshot",
+            "groupId": "unit:tests/benchmark.test.ts::file:<file>#part-1",
+            "unitKeys": [
+              "tests/benchmark.test.ts::file:<file>#part-1"
+            ],
+            "kind": "changed_implementation",
+            "side": "old",
+            "path": "tests/benchmark.test.ts",
+            "digest": "bb344ed9f342a4b012c39f691e22675d80064cb95a41b19b625b1d0c1171722a",
+            "lineStart": 25,
+            "lineEnd": 29,
+            "excerpt": "    // Verify that the project root matches the expected module path\n    const expectedPath = path.join(rcMeteorRoot, 'app/lib/server/functions');\n    expect(benchmarkResult.projectRoot).toBe(expectedPath);\n  });\n});",
+            "provenance": "snapshot",
+            "priority": 0,
+            "reason": "changed hunk on old snapshot side",
+            "estimatedTokens": 71
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:public_contract:new:src/ranker-enhanced.ts:413-418:resolved",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+            ],
+            "kind": "public_contract",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 413,
+            "lineEnd": 418,
+            "excerpt": "export function rankFilesEnhanced(\n  filePaths: string[],\n  question: string,\n  limit: number = 10,\n  rootPath?: string\n): EnhancedRankedFile[] {",
+            "symbol": "rankFilesEnhanced",
+            "definitionId": "src/ranker-enhanced.ts#rankFilesEnhanced@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for rankFilesEnhanced",
+            "estimatedTokens": 52
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:public_contract:old:src/ranker-enhanced.ts:265-270:resolved",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1",
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-2"
+            ],
+            "kind": "public_contract",
+            "side": "old",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "1b4a3c2d7f6bcb0910fa060edf1e402d439b1151ce8c770e2554e2321fbd16e7",
+            "lineStart": 265,
+            "lineEnd": 270,
+            "excerpt": "export function rankFilesEnhanced(\n  filePaths: string[],\n  question: string,\n  limit: number = 10,\n  rootPath?: string\n): EnhancedRankedFile[] {",
+            "symbol": "rankFilesEnhanced",
+            "definitionId": "src/ranker-enhanced.ts#rankFilesEnhanced@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+            "provenance": "resolved",
+            "priority": 1,
+            "reason": "exported FunctionDeclaration public contract for rankFilesEnhanced",
+            "estimatedTokens": 52
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:48-53:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 48,
+            "lineEnd": 53,
+            "excerpt": "function extractQueryTerms(query: string): string[] {\n  return query\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter(term => term.length > 2);\n}",
+            "symbol": "extractQueryTerms",
+            "definitionId": "src/benchmark.ts#extractQueryTerms@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for extractQueryTerms",
+            "estimatedTokens": 50
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:55-60:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeKeywordCoverage#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 55,
+            "lineEnd": 60,
+            "excerpt": "function computeKeywordCoverage(pathValue: string, skeleton: string, terms: string[]): number {\n  if (terms.length === 0) return 0;\n  const haystack = `${pathValue} ${skeleton}`.toLowerCase();\n  const hits = terms.filter(term => haystack.includes(term)).length;\n  return hits / terms.length;\n}",
+            "symbol": "computeKeywordCoverage",
+            "definitionId": "src/benchmark.ts#computeKeywordCoverage@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for computeKeywordCoverage",
+            "estimatedTokens": 85
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:62-103:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeRankingQuality#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 62,
+            "lineEnd": 103,
+            "excerpt": "function computeRankingQuality(\n  files: { path: string; skeleton: string }[],\n  query: string\n): {\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n} {\n  if (files.length === 0) {\n    return {\n      top1KeywordCoverage: 0,\n      avgTopKKeywordCoverage: 0,\n      pathIntentMatchRate: 0,\n      directoryDiversity: 0,\n    };\n  }\n\n  const terms = extractQueryTerms(query);\n  const topK = files.slice(0, Math.min(5, files.length));\n  const coverages = topK.map(file => computeKeywordCoverage(file.path, file.skeleton, terms));\n\n  const top1KeywordCoverage = coverages[0] ?? 0;\n  const avgTopKKeywordCoverage = coverages.reduce((sum, value) => sum + value, 0) / topK.length;\n\n  const pathIntentMatches = topK.filter(file =>\n    terms.some(term => file.path.toLowerCase().includes(term))\n  ).length;\n  const pathIntentMatchRate = pathIntentMatches / topK.length;\n\n  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;\n\n  return {\n    top1KeywordCoverage,\n    avgTopKKeywordCoverage,\n    pathIntentMatchRate,\n    directoryDiversity,\n  };\n}",
+            "symbol": "computeRankingQuality",
+            "definitionId": "src/benchmark.ts#computeRankingQuality@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for computeRankingQuality",
+            "estimatedTokens": 315
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:144-224:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 144,
+            "lineEnd": 224,
+            "excerpt": "async function benchmarkProject(\n  appRoot: string,\n  moduleKey: string,\n  projectName: string,\n  query: string,\n  options: { limit?: number; enhancedRanking?: boolean } = {}\n): Promise<BenchmarkResult> {\n  const limit = options.limit ?? 10;\n  const moduleConfig = ROCKET_CHAT_SCOPE_CONFIG.modules.find(m => m.key === moduleKey);\n  if (!moduleConfig) throw new Error(`Unknown module: ${moduleKey}`);\n  \n  const moduleFullPath = path.join(resolveMeteorAppRoot(appRoot), moduleConfig.relativePath);\n\n  // Baseline: estimate full-module token cost (what we are comparing against)\n  const baseline = sampleDirectoryTokens(moduleFullPath, 200);\n\n  const start = Date.now();\n  const result = await analyzeProject({\n    root: appRoot,\n    question: query,\n    limit,\n    enhancedRanking: options.enhancedRanking ?? true,\n    moduleKeys: [moduleKey],\n    strictRocketChatScope: true,\n    generateMapping: false,\n  });\n  const executionTimeMs = Date.now() - start;\n\n  let analyzedOriginal = 0;\n  let analyzedSkeleton = 0;\n\n  const topFiles = result.files.map(f => {\n    analyzedOriginal += f.originalTokenCount;\n    analyzedSkeleton += f.skeletonTokenCount;\n    return {\n      path: f.path,\n      score: f.score,\n      originalTokens: f.originalTokenCount,\n      skeletonTokens: f.skeletonTokenCount,\n      reductionPct:\n        f.originalTokenCount > 0\n          ? ((f.originalTokenCount - f.skeletonTokenCount) / f.originalTokenCount) * 100\n          : 0,\n    };\n  });\n\n  const tokenReductionVsFullScan =\n    baseline.totalTokens > 0\n      ? ((baseline.totalTokens - analyzedSkeleton) / baseline.totalTokens) * 100\n      : 0;\n\n  const tokenReductionVsTopN =\n    analyzedOriginal > 0\n      ? ((analyzedOriginal - analyzedSkeleton) / analyzedOriginal) * 100\n      : 0;\n\n  const rankingQuality = computeRankingQuality(\n    result.files.map(file => ({ path: file.path, skeleton: file.skeleton })),\n    query\n  );\n\n  return {\n    projectName,\n    projectRoot: moduleFullPath,\n    query,\n    allFilesCount: baseline.fileCount,\n    allFilesTotalTokens: baseline.totalTokens,\n    analyzedFileCount: result.files.length,\n    analyzedOriginalTokens: analyzedOriginal,\n    analyzedSkeletonTokens: analyzedSkeleton,\n    tokenReductionVsFullScan,\n    tokenReductionVsTopN,\n    top1KeywordCoverage: rankingQuality.top1KeywordCoverage,\n    avgTopKKeywordCoverage: rankingQuality.avgTopKKeywordCoverage,\n    pathIntentMatchRate: rankingQuality.pathIntentMatchRate,\n    directoryDiversity: rankingQuality.directoryDiversity,\n    enhancedRanking: options.enhancedRanking ?? true,\n    executionTimeMs,\n    topFiles,\n  };\n}",
+            "symbol": "benchmarkProject",
+            "definitionId": "src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for benchmarkProject",
+            "estimatedTokens": 662
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:83-154:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 83,
+            "lineEnd": 154,
+            "excerpt": "async function benchmarkProject(\n  appRoot: string,\n  moduleKey: string,\n  projectName: string,\n  query: string,\n  options: { limit?: number; enhancedRanking?: boolean } = {}\n): Promise<BenchmarkResult> {\n  const limit = options.limit ?? 10;\n  const moduleConfig = ROCKET_CHAT_SCOPE_CONFIG.modules.find(m => m.key === moduleKey);\n  if (!moduleConfig) throw new Error(`Unknown module: ${moduleKey}`);\n  \n  const moduleFullPath = path.join(resolveMeteorAppRoot(appRoot), moduleConfig.relativePath);\n\n  // Baseline: estimate full-module token cost (what we are comparing against)\n  const baseline = sampleDirectoryTokens(moduleFullPath, 200);\n\n  const start = Date.now();\n  const result = await analyzeProject({\n    root: appRoot,\n    question: query,\n    limit,\n    enhancedRanking: options.enhancedRanking ?? true,\n    moduleKeys: [moduleKey],\n    strictRocketChatScope: true,\n    generateMapping: false,\n  });\n  const executionTimeMs = Date.now() - start;\n\n  let analyzedOriginal = 0;\n  let analyzedSkeleton = 0;\n\n  const topFiles = result.files.map(f => {\n    analyzedOriginal += f.originalTokenCount;\n    analyzedSkeleton += f.skeletonTokenCount;\n    return {\n      path: f.path,\n      score: f.score,\n      originalTokens: f.originalTokenCount,\n      skeletonTokens: f.skeletonTokenCount,\n      reductionPct:\n        f.originalTokenCount > 0\n          ? ((f.originalTokenCount - f.skeletonTokenCount) / f.originalTokenCount) * 100\n          : 0,\n    };\n  });\n\n  const tokenReductionVsFullScan =\n    baseline.totalTokens > 0\n      ? ((baseline.totalTokens - analyzedSkeleton) / baseline.totalTokens) * 100\n      : 0;\n\n  const tokenReductionVsTopN =\n    analyzedOriginal > 0\n      ? ((analyzedOriginal - analyzedSkeleton) / analyzedOriginal) * 100\n      : 0;\n\n  return {\n    projectName,\n    projectRoot: moduleFullPath,\n    query,\n    allFilesCount: baseline.fileCount,\n    allFilesTotalTokens: baseline.totalTokens,\n    analyzedFileCount: result.files.length,\n    analyzedOriginalTokens: analyzedOriginal,\n    analyzedSkeletonTokens: analyzedSkeleton,\n    tokenReductionVsFullScan,\n    tokenReductionVsTopN,\n    enhancedRanking: options.enhancedRanking ?? true,\n    executionTimeMs,\n    topFiles,\n  };\n}",
+            "symbol": "benchmarkProject",
+            "definitionId": "src/benchmark.ts#benchmarkProject@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for benchmarkProject",
+            "estimatedTokens": 564
+          },
+          {
+            "id": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:20-46:resolved",
+            "groupId": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 20,
+            "lineEnd": 46,
+            "excerpt": "interface BenchmarkResult {\n  projectName: string;\n  projectRoot: string;\n  query: string;\n  // Baseline: what an LLM would consume reading ALL files\n  allFilesCount: number;\n  allFilesTotalTokens: number;\n  // Our tool output\n  analyzedFileCount: number;\n  analyzedOriginalTokens: number;\n  analyzedSkeletonTokens: number;\n  tokenReductionVsFullScan: number;   // skeleton vs full-repo scan\n  tokenReductionVsTopN: number;       // skeleton vs top-N original files\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n  enhancedRanking: boolean;\n  executionTimeMs: number;\n  topFiles: {\n    path: string;\n    score: number;\n    originalTokens: number;\n    skeletonTokens: number;\n    reductionPct: number;\n  }[];\n}",
+            "symbol": "BenchmarkResult",
+            "definitionId": "src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for BenchmarkResult",
+            "estimatedTokens": 209
+          },
+          {
+            "id": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:20-42:resolved",
+            "groupId": "contract:src/benchmark.ts#BenchmarkResult@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:BenchmarkResult#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 20,
+            "lineEnd": 42,
+            "excerpt": "interface BenchmarkResult {\n  projectName: string;\n  projectRoot: string;\n  query: string;\n  // Baseline: what an LLM would consume reading ALL files\n  allFilesCount: number;\n  allFilesTotalTokens: number;\n  // Our tool output\n  analyzedFileCount: number;\n  analyzedOriginalTokens: number;\n  analyzedSkeletonTokens: number;\n  tokenReductionVsFullScan: number;   // skeleton vs full-repo scan\n  tokenReductionVsTopN: number;       // skeleton vs top-N original files\n  enhancedRanking: boolean;\n  executionTimeMs: number;\n  topFiles: {\n    path: string;\n    score: number;\n    originalTokens: number;\n    skeletonTokens: number;\n    reductionPct: number;\n  }[];\n}",
+            "symbol": "BenchmarkResult",
+            "definitionId": "src/benchmark.ts#BenchmarkResult@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for BenchmarkResult",
+            "estimatedTokens": 178
+          },
+          {
+            "id": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:229-295:resolved",
+            "groupId": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:formatResults#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 229,
+            "lineEnd": 295,
+            "excerpt": "function formatResults(results: BenchmarkResult[]): string {\n  const lines: string[] = [];\n\n  lines.push('═══════════════════════════════════════════════════════════════════════');\n  lines.push('          CODE ANALYZER BENCHMARK — Rocket.Chat Monorepo');\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  for (const r of results) {\n    lines.push(`\\n📊  ${r.projectName}`);\n    lines.push(`    Query: \"${r.query}\"`);\n    lines.push('');\n    lines.push(`    🗂  Repository Baseline (naive full-scan):`);\n    lines.push(`        Total .ts/.tsx files : ${r.allFilesCount.toLocaleString()}`);\n    lines.push(`        Estimated tokens     : ${r.allFilesTotalTokens.toLocaleString()}`);\n    lines.push('');\n    lines.push(`    ⚙️  Our Tool (top ${r.analyzedFileCount} files, enhanced ranking: ${r.enhancedRanking ? '✓' : '✗'}):`);\n    lines.push(`        Original tokens sent : ${r.analyzedOriginalTokens.toLocaleString()}`);\n    lines.push(`        Skeleton tokens sent : ${r.analyzedSkeletonTokens.toLocaleString()}`);\n    lines.push(`        Reduction vs full scan  : ${r.tokenReductionVsFullScan.toFixed(1)}% ⬇️`);\n    lines.push(`        Reduction vs top-N raw  : ${r.tokenReductionVsTopN.toFixed(1)}% ⬇️`);\n    lines.push(`        Top-1 keyword coverage  : ${(r.top1KeywordCoverage * 100).toFixed(1)}%`);\n    lines.push(`        Avg top-K coverage      : ${(r.avgTopKKeywordCoverage * 100).toFixed(1)}%`);\n    lines.push(`        Path intent match rate  : ${(r.pathIntentMatchRate * 100).toFixed(1)}%`);\n    lines.push(`        Directory diversity     : ${(r.directoryDiversity * 100).toFixed(1)}%`);\n    lines.push(`        Execution time          : ${r.executionTimeMs}ms`);\n    lines.push('');\n    lines.push(`    📁  Top Ranked Files:`);\n    for (let i = 0; i < Math.min(5, r.topFiles.length); i++) {\n      const f = r.topFiles[i];\n      lines.push(\n        `        ${i + 1}. ${f.path}`\n      );\n      lines.push(\n        `           Score: ${f.score.toFixed(3)}  |  ${f.originalTokens} → ${f.skeletonTokens} tokens  (${f.reductionPct.toFixed(1)}% ⬇️)`\n      );\n    }\n    lines.push('');\n    lines.push('───────────────────────────────────────────────────────────────────────');\n  }\n\n  // Summary\n  const avgReductionFullScan =\n    results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length;\n  const avgReductionTopN =\n    results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length;\n  const avgTop1Coverage =\n    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;\n  const avgTopKCoverage =\n    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;\n  const avgPathIntentMatch =\n    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;\n  const avgTime =\n    results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length;\n\n  lines.push('\\n📊  SUMMARY');\n  lines.push('───────────────────────────────────────────────────────────────────────');\n  lines.push(`    Benchmarks run               : ${results.length}`);\n  lines.push(`    Avg reduction vs full scan   : ${avgReductionFullScan.toFixed(1)}%`);\n  lines.push(`    Avg reduction vs top-N raw   : ${avgReductionTopN.toFixed(1)}%`);\n  lines.push(`    Avg top-1 coverage           : ${(avgTop1Coverage * 100).toFixed(1)}%`);\n  lines.push(`    Avg top-K coverage           : ${(avgTopKCoverage * 100).toFixed(1)}%`);\n  lines.push(`    Avg path intent match rate   : ${(avgPathIntentMatch * 100).toFixed(1)}%`);\n  lines.push(`    Avg execution time           : ${avgTime.toFixed(0)}ms`);\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  return lines.join('\\n');\n}",
+            "symbol": "formatResults",
+            "definitionId": "src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for formatResults",
+            "estimatedTokens": 939
+          },
+          {
+            "id": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:old:src/benchmark.ts:159-212:resolved",
+            "groupId": "contract:src/benchmark.ts#formatResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:formatResults#part-1"
+            ],
+            "kind": "definition",
+            "side": "old",
+            "path": "src/benchmark.ts",
+            "digest": "82743e29d4a9a7a72d533166dd10fb6f0a0ffdfa35cd78954c4946a42a3f5138",
+            "lineStart": 159,
+            "lineEnd": 212,
+            "excerpt": "function formatResults(results: BenchmarkResult[]): string {\n  const lines: string[] = [];\n\n  lines.push('═══════════════════════════════════════════════════════════════════════');\n  lines.push('          CODE ANALYZER BENCHMARK — Rocket.Chat Monorepo');\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  for (const r of results) {\n    lines.push(`\\n📊  ${r.projectName}`);\n    lines.push(`    Query: \"${r.query}\"`);\n    lines.push('');\n    lines.push(`    🗂  Repository Baseline (naive full-scan):`);\n    lines.push(`        Total .ts/.tsx files : ${r.allFilesCount.toLocaleString()}`);\n    lines.push(`        Estimated tokens     : ${r.allFilesTotalTokens.toLocaleString()}`);\n    lines.push('');\n    lines.push(`    ⚙️  Our Tool (top ${r.analyzedFileCount} files, enhanced ranking: ${r.enhancedRanking ? '✓' : '✗'}):`);\n    lines.push(`        Original tokens sent : ${r.analyzedOriginalTokens.toLocaleString()}`);\n    lines.push(`        Skeleton tokens sent : ${r.analyzedSkeletonTokens.toLocaleString()}`);\n    lines.push(`        Reduction vs full scan  : ${r.tokenReductionVsFullScan.toFixed(1)}% ⬇️`);\n    lines.push(`        Reduction vs top-N raw  : ${r.tokenReductionVsTopN.toFixed(1)}% ⬇️`);\n    lines.push(`        Execution time          : ${r.executionTimeMs}ms`);\n    lines.push('');\n    lines.push(`    📁  Top Ranked Files:`);\n    for (let i = 0; i < Math.min(5, r.topFiles.length); i++) {\n      const f = r.topFiles[i];\n      lines.push(\n        `        ${i + 1}. ${f.path}`\n      );\n      lines.push(\n        `           Score: ${f.score.toFixed(3)}  |  ${f.originalTokens} → ${f.skeletonTokens} tokens  (${f.reductionPct.toFixed(1)}% ⬇️)`\n      );\n    }\n    lines.push('');\n    lines.push('───────────────────────────────────────────────────────────────────────');\n  }\n\n  // Summary\n  const avgReductionFullScan =\n    results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length;\n  const avgReductionTopN =\n    results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length;\n  const avgTime =\n    results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length;\n\n  lines.push('\\n📊  SUMMARY');\n  lines.push('───────────────────────────────────────────────────────────────────────');\n  lines.push(`    Benchmarks run               : ${results.length}`);\n  lines.push(`    Avg reduction vs full scan   : ${avgReductionFullScan.toFixed(1)}%`);\n  lines.push(`    Avg reduction vs top-N raw   : ${avgReductionTopN.toFixed(1)}%`);\n  lines.push(`    Avg execution time           : ${avgTime.toFixed(0)}ms`);\n  lines.push('═══════════════════════════════════════════════════════════════════════\\n');\n\n  return lines.join('\\n');\n}",
+            "symbol": "formatResults",
+            "definitionId": "src/benchmark.ts#formatResults@old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for formatResults",
+            "estimatedTokens": 693
+          },
+          {
+            "id": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/benchmark.ts:300-322:resolved",
+            "groupId": "contract:src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:saveResults#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 300,
+            "lineEnd": 322,
+            "excerpt": "function saveResults(results: BenchmarkResult[], outputPath: string): void {\n  const out = {\n    generatedAt: new Date().toISOString(),\n    rocketChatRoot: results[0]?.projectRoot ?? '',\n    summary: {\n      avgReductionVsFullScan:\n        results.reduce((s, r) => s + r.tokenReductionVsFullScan, 0) / results.length,\n      avgReductionVsTopN:\n        results.reduce((s, r) => s + r.tokenReductionVsTopN, 0) / results.length,\n      avgTop1KeywordCoverage:\n        results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length,\n      avgTopKKeywordCoverage:\n        results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length,\n      avgPathIntentMatchRate:\n        results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length,\n      avgExecutionTimeMs:\n        results.reduce((s, r) => s + r.executionTimeMs, 0) / results.length,\n    },\n    benchmarks: results,\n  };\n  fs.writeFileSync(outputPath, JSON.stringify(out, null, 2), 'utf-8');\n  console.log(`\\n✅  Results saved → ${outputPath}`);\n}",
+            "symbol": "saveResults",
+            "definitionId": "src/benchmark.ts#saveResults@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved FunctionDeclaration declaration for saveResults",
+            "estimatedTokens": 269
+          },
+          {
+            "id": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:definition:new:src/ranker-enhanced.ts:25-31:resolved",
+            "groupId": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1"
+            ],
+            "kind": "definition",
+            "side": "new",
+            "path": "src/ranker-enhanced.ts",
+            "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+            "lineStart": 25,
+            "lineEnd": 31,
+            "excerpt": "interface HybridScoreBreakdown {\n  lexical: number;\n  enhanced: number;\n  structural: number;\n  dependency: number;\n  rerank: number;\n}",
+            "symbol": "HybridScoreBreakdown",
+            "definitionId": "src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 2,
+            "reason": "resolved InterfaceDeclaration declaration for HybridScoreBreakdown",
+            "estimatedTokens": 47
+          },
+          {
+            "id": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:call_site:new:src/benchmark.ts:80-80:resolved",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ],
+            "kind": "call_site",
+            "side": "new",
+            "path": "src/benchmark.ts",
+            "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+            "lineStart": 80,
+            "lineEnd": 80,
+            "excerpt": "  const terms = extractQueryTerms(query);",
+            "symbol": "extractQueryTerms",
+            "definitionId": "src/benchmark.ts#extractQueryTerms@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "provenance": "resolved",
+            "priority": 3,
+            "reason": "downstream call_site reference to src/benchmark.ts::extractQueryTerms from terms",
+            "estimatedTokens": 22
+          }
+        ],
+        "unresolved": [
+          {
+            "kind": "budget",
+            "target": {
+              "file": ""
+            },
+            "reason": "budget",
+            "detail": "Context budget maxTokens=12000, maxSpans=72, maxSpansPerGroup=60 retained 46 span(s) and dropped 43 span(s)."
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/benchmark.ts",
+              "symbol": "benchmarkProject"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/benchmark.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/benchmark.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:benchmarkProject#part-1"
+            ]
+          },
+          {
+            "kind": "context_source",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "rankFilesEnhanced"
+            },
+            "reason": "heuristic_fallback",
+            "detail": "Test context in tests/ranker-enhanced.test.ts was located via the heuristic snapshot file graph rather than symbol resolution.",
+            "file": "tests/ranker-enhanced.test.ts",
+            "provenance": "heuristic",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:rankFilesEnhanced#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/benchmark.ts",
+              "symbol": "computeKeywordCoverage"
+            },
+            "reason": "not-found",
+            "detail": "Symbol computeKeywordCoverage was not found in src/benchmark.ts on the captured old snapshot side.",
+            "file": "src/benchmark.ts",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeKeywordCoverage#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/benchmark.ts",
+              "symbol": "computeRankingQuality"
+            },
+            "reason": "not-found",
+            "detail": "Symbol computeRankingQuality was not found in src/benchmark.ts on the captured old snapshot side.",
+            "file": "src/benchmark.ts",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:computeRankingQuality#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/benchmark.ts",
+              "symbol": "extractQueryTerms"
+            },
+            "reason": "not-found",
+            "detail": "Symbol extractQueryTerms was not found in src/benchmark.ts on the captured old snapshot side.",
+            "file": "src/benchmark.ts",
+            "groupId": "contract:src/benchmark.ts#benchmarkProject@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/benchmark.ts::symbol:extractQueryTerms#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "calculateCrossRerankScore"
+            },
+            "reason": "not-found",
+            "detail": "Symbol calculateCrossRerankScore was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateCrossRerankScore#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "calculateLexicalScore"
+            },
+            "reason": "not-found",
+            "detail": "Symbol calculateLexicalScore was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateLexicalScore#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "calculateStructuralScore"
+            },
+            "reason": "not-found",
+            "detail": "Symbol calculateStructuralScore was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:calculateStructuralScore#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "expandQueryTerms"
+            },
+            "reason": "not-found",
+            "detail": "Symbol expandQueryTerms was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:expandQueryTerms#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "HybridScoreBreakdown"
+            },
+            "reason": "not-found",
+            "detail": "Symbol HybridScoreBreakdown was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#HybridScoreBreakdown@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:HybridScoreBreakdown#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "normalizeToUnit"
+            },
+            "reason": "not-found",
+            "detail": "Symbol normalizeToUnit was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:normalizeToUnit#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "PreRankRecord"
+            },
+            "reason": "not-found",
+            "detail": "Symbol PreRankRecord was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:PreRankRecord#part-1"
+            ]
+          },
+          {
+            "kind": "symbol_reference",
+            "target": {
+              "file": "src/ranker-enhanced.ts",
+              "symbol": "splitIdentifierTokens"
+            },
+            "reason": "not-found",
+            "detail": "Symbol splitIdentifierTokens was not found in src/ranker-enhanced.ts on the captured old snapshot side.",
+            "file": "src/ranker-enhanced.ts",
+            "groupId": "contract:src/ranker-enhanced.ts#PreRankRecord@new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab",
+            "unitKeys": [
+              "src/ranker-enhanced.ts::symbol:splitIdentifierTokens#part-1"
+            ]
+          }
+        ],
+        "budget": {
+          "maxTokens": 12000,
+          "usedTokens": 11985,
+          "changedTokens": 7848,
+          "spansRequested": 89,
+          "spansRetrieved": 46,
+          "droppedSpans": 43,
+          "droppedTokens": 6931,
+          "truncated": true,
+          "dropped": [
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 217,
+              "lineEnd": 233,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 185,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 33,
+              "lineEnd": 38,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 46,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 40,
+              "lineEnd": 46,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 69,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 48,
+              "lineEnd": 69,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 217,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 71,
+              "lineEnd": 79,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 84,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 81,
+              "lineEnd": 102,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 184,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 104,
+              "lineEnd": 141,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 296,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 143,
+              "lineEnd": 171,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 245,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 413,
+              "lineEnd": 510,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 880,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "old",
+              "lineStart": 265,
+              "lineEnd": 322,
+              "kind": "definition",
+              "provenance": "resolved",
+              "estimatedTokens": 471,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 82,
+              "lineEnd": 82,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 35,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 200,
+              "lineEnd": 203,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 47,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 351,
+              "lineEnd": 357,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 66,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 262,
+              "lineEnd": 268,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 66,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 144,
+              "lineEnd": 224,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 661,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 229,
+              "lineEnd": 295,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 939,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 300,
+              "lineEnd": 322,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 269,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 346,
+              "lineEnd": 346,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 83,
+              "lineEnd": 154,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 564,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 159,
+              "lineEnd": 212,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 692,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 217,
+              "lineEnd": 233,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 185,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 257,
+              "lineEnd": 257,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "lineStart": 363,
+              "lineEnd": 363,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "src/benchmark.ts",
+              "side": "old",
+              "lineStart": 274,
+              "lineEnd": 274,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 22,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 49,
+              "lineEnd": 49,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 26,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 84,
+              "lineEnd": 84,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 27,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 85,
+              "lineEnd": 85,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 28,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 420,
+              "lineEnd": 420,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 27,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 421,
+              "lineEnd": 421,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 23,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 428,
+              "lineEnd": 428,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 34,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 429,
+              "lineEnd": 429,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 38,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 476,
+              "lineEnd": 476,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 32,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 479,
+              "lineEnd": 479,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 36,
+              "reason": "budget"
+            },
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "lineStart": 494,
+              "lineEnd": 494,
+              "kind": "call_site",
+              "provenance": "resolved",
+              "estimatedTokens": 40,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/benchmark.test.ts",
+              "side": "new",
+              "lineStart": 23,
+              "lineEnd": 23,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 40,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/benchmark.test.ts",
+              "side": "new",
+              "lineStart": 23,
+              "lineEnd": 23,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 39,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/benchmark.test.ts",
+              "side": "old",
+              "lineStart": 23,
+              "lineEnd": 23,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 40,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/benchmark.test.ts",
+              "side": "old",
+              "lineStart": 23,
+              "lineEnd": 23,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 39,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/ranker-enhanced.test.ts",
+              "side": "new",
+              "lineStart": 6,
+              "lineEnd": 6,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 27,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/ranker-enhanced.test.ts",
+              "side": "new",
+              "lineStart": 45,
+              "lineEnd": 45,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 23,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/ranker-enhanced.test.ts",
+              "side": "new",
+              "lineStart": 45,
+              "lineEnd": 50,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 51,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/ranker-enhanced.test.ts",
+              "side": "new",
+              "lineStart": 63,
+              "lineEnd": 63,
+              "kind": "test",
+              "provenance": "heuristic",
+              "estimatedTokens": 36,
+              "reason": "budget"
+            },
+            {
+              "path": "tests/ranker-enhanced.test.ts",
+              "side": "new",
+              "lineStart": 63,
+              "lineEnd": 63,
+              "kind": "test",
+              "provenance": "resolved",
+              "estimatedTokens": 36,
+              "reason": "budget"
+            }
+          ]
+        },
+        "index": [
+          {
+            "side": "old",
+            "indexedFiles": 3,
+            "indexedBytes": 22615,
+            "skippedFiles": [],
+            "skippedCount": 0,
+            "truncated": false,
+            "cache": {
+              "key": "71f87b5f36acac7e810d3f4f44fcfb3d9b727ac0dec0123b2238e4d91efdabe4",
+              "hit": false,
+              "snapshotId": "old:81bf7c7356558a4e78282adb8f41f48a7a8ca47d:2e57031329c04c8e670f9fade96f407d295cfc8374cfed411443bd889e64c0d6",
+              "dependencyDigest": "267364ee28e5d46c63ee1f8f98cffd1f700142fd7a1c36810d13646aa5966811",
+              "configDigest": "ef4c3453980475db173549e0f4733eb57d296be038f4fbd7d580eea46d33da3b",
+              "parserVersion": "ts-morph-21-symbolrefs-v1",
+              "typescriptVersion": "5.3.2"
+            }
+          },
+          {
+            "side": "new",
+            "indexedFiles": 4,
+            "indexedBytes": 34507,
+            "skippedFiles": [],
+            "skippedCount": 0,
+            "truncated": false,
+            "cache": {
+              "key": "bdfd678a2a6f1042e4d2599f73a9b8ba7cc893d94284059e2cefe85ed68eeb4d",
+              "hit": false,
+              "snapshotId": "new:81a370bd0ac7e3b1596d586f89a5cfd6b89c97ab:2e57031329c04c8e670f9fade96f407d295cfc8374cfed411443bd889e64c0d6",
+              "dependencyDigest": "23703834cab81069c7dc1dc4b1e3770a72b0178979b477fd8de16b3fa443f9e9",
+              "configDigest": "ef4c3453980475db173549e0f4733eb57d296be038f4fbd7d580eea46d33da3b",
+              "parserVersion": "ts-morph-21-symbolrefs-v1",
+              "typescriptVersion": "5.3.2"
+            }
+          }
+        ],
+        "fileGraph": {
+          "files": 7,
+          "edges": 3,
+          "truncated": false,
+          "skipped": 0
+        },
+        "prompt": {
+          "batches": 1,
+          "spansDelivered": 43,
+          "tokensDelivered": 11647,
+          "maxTokensPerBatch": 11647
+        }
+      },
+      "clusters": [
+        {
+          "id": "cluster-1",
+          "causalBehavior": "wrong_calculation: Benchmark two ranked files located in distinct directories src/API/a.ts and src/api/b.ts on a case-sensitive filesystem.",
+          "trigger": "Benchmark two ranked files located in distinct directories src/API/a.ts and src/api/b.ts on a case-sensitive filesystem.",
+          "category": "wrong_calculation",
+          "findingIds": [
+            "correctness-1"
+          ],
+          "evidence": [
+            {
+              "path": "src/benchmark.ts",
+              "side": "new",
+              "digest": "0ef79cf5077f8e932f50f3adff5a33172f0faa167b9b3adb5d5219759b4da486",
+              "lineStart": 92,
+              "lineEnd": 95,
+              "excerpt": "  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;"
+            }
+          ],
+          "statuses": [
+            "probable"
+          ]
+        },
+        {
+          "id": "cluster-2",
+          "causalBehavior": "wrong_calculation: Rank one or more files with no imports between them, making every raw dependency score zero.",
+          "trigger": "Rank one or more files with no imports between them, making every raw dependency score zero.",
+          "category": "wrong_calculation",
+          "findingIds": [
+            "correctness-3"
+          ],
+          "evidence": [
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+              "lineStart": 475,
+              "lineEnd": 476,
+              "excerpt": "\n  const normalizedDependencyScores = normalizeToUnit(dependencyScores);"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-3",
+          "causalBehavior": "wrong_calculation: Rank 21 files with identical base scores, no dependencies, and no query matches using limit 1. The reranking window contains 20 files.",
+          "trigger": "Rank 21 files with identical base scores, no dependencies, and no query matches using limit 1. The reranking window contains 20 files.",
+          "category": "wrong_calculation",
+          "findingIds": [
+            "correctness-4"
+          ],
+          "evidence": [
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+              "lineStart": 491,
+              "lineEnd": 495,
+              "excerpt": "  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        },
+        {
+          "id": "cluster-4",
+          "causalBehavior": "contract_violation: Call rankFilesEnhanced with a query such as \"where is the constructor defined?\".",
+          "trigger": "Call rankFilesEnhanced with a query such as \"where is the constructor defined?\".",
+          "category": "contract_violation",
+          "findingIds": [
+            "correctness-2"
+          ],
+          "evidence": [
+            {
+              "path": "src/ranker-enhanced.ts",
+              "side": "new",
+              "digest": "16d1f99bc93e5462b2e1a895356a5da204194a9c4a3582acbeb5b2c0033cac6d",
+              "lineStart": 62,
+              "lineEnd": 64,
+              "excerpt": "    const aliases = expansions[term];\n    if (!aliases) continue;\n    for (const alias of aliases) {"
+            }
+          ],
+          "statuses": [
+            "unverified"
+          ]
+        }
+      ]
+    }
+  }
+}

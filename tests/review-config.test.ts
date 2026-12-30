@@ -224,6 +224,47 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(cfg.privacyDisclosure).toMatch(/does not leave this machine/i);
   });
 
+  it('resolves tunable correctness batching defaults with file, env and flag precedence', () => {
+    const root = temp({
+      provider: 'ollama',
+      correctnessMaxUnitsPerBatch: 4,
+      correctnessTargetInputTokensPerBatch: 8000,
+      correctnessPerBatchTimeoutMs: 15000,
+    });
+    expect(resolveReviewConfig(temp({ provider: 'ollama' }), {}, {}).correctnessBatching).toEqual({
+      maxUnitsPerBatch: 8,
+      targetInputTokensPerBatch: 12000,
+      perBatchTimeoutMs: 60000,
+    });
+    expect(resolveReviewConfig(root, {}, {}).correctnessBatching).toEqual({
+      maxUnitsPerBatch: 4,
+      targetInputTokensPerBatch: 8000,
+      perBatchTimeoutMs: 15000,
+    });
+    expect(resolveReviewConfig(root, {}, {
+      SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH: '3',
+      SKANNR_REVIEW_CORRECTNESS_TARGET_INPUT_TOKENS_PER_BATCH: '7000',
+      SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS: '9000',
+    }).correctnessBatching).toEqual({
+      maxUnitsPerBatch: 3,
+      targetInputTokensPerBatch: 7000,
+      perBatchTimeoutMs: 9000,
+    });
+    expect(resolveReviewConfig(root, {
+      correctnessMaxUnitsPerBatch: 2,
+      correctnessTargetInputTokensPerBatch: 5000,
+      correctnessPerBatchTimeoutMs: 4000,
+    }, {
+      SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH: '3',
+    }).correctnessBatching).toEqual({
+      maxUnitsPerBatch: 2,
+      targetInputTokensPerBatch: 5000,
+      perBatchTimeoutMs: 4000,
+    });
+    expect(() => resolveReviewConfig(temp({ provider: 'ollama' }), { correctnessMaxUnitsPerBatch: 0 }, {}))
+      .toThrow(/positive integer/);
+  });
+
   it('uses the deep starting budgets for the deep preset while honoring precedence', () => {
     expect(DEEP_REVIEW_BUDGETS).toEqual({
       maxInputTokensPerCall: 24000,
