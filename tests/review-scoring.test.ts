@@ -248,6 +248,18 @@ describe('matching, recall, precision and attribution', () => {
     expect(outcome.pendingClaims).toBe(1);
   });
 
+  it('attributes a finding when its full line range overlaps the defect even if lineStart is before it', () => {
+    const finding = rankerMatchFinding({ lineStart: 140, lineEnd: 150 });
+    const report = scoreReviewerDataset([ranker], baseline, dataset([makeRecord('ranker-regex-metachar', [finding])]));
+    const outcome = report.cases[0];
+    expect(outcome.findings[0]).toMatchObject({
+      resolution: 'matched',
+      defectId: 'unescaped-question-term-regex',
+      attributed: true,
+    });
+    expect(outcome.attributedMatchedFindings).toBe(1);
+  });
+
   it('requires causal evidence at the overlapping defect location for automatic matching', () => {
     const missingEvidence = rankerMatchFinding({ evidence: null });
     const unrelatedEvidence = rankerMatchFinding({ evidence: 'const other = compute();' });

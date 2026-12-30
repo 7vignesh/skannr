@@ -426,14 +426,7 @@ export function defectMatchesFinding(defect: OracleDefect, finding: NormalizedFi
 }
 
 function findingAttributedToDefect(finding: NormalizedFinding, defect: OracleDefect): boolean {
-  if (finding.lineStart === null) return false;
-  const file = normalizePath(finding.file);
-  return defect.locations.some((loc) =>
-    normalizePath(loc.file) === file &&
-    finding.lineStart !== null &&
-    finding.lineStart >= loc.lineStart &&
-    finding.lineStart <= loc.lineEnd,
-  );
+  return lineRangeOverlapsDefect(defect, finding, normalizePath(finding.file));
 }
 
 /** Validate that a raw record's recorded snapshot matches the corpus fixture. */

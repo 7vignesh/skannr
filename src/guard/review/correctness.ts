@@ -307,6 +307,8 @@ const CAUSAL_STOPWORDS = new Set([
   'would', 'must', 'then', 'when', 'if', 'not', 'no', 'into', 'after', 'before', 'while', 'where',
   'which', 'who', 'has', 'have', 'had', 'do', 'does', 'did', 'but', 'also', 'only', 'such', 'than',
   'its', 'their', 'these', 'those',
+  'function', 'method', 'return', 'returns', 'returned', 'value', 'values',
+  'code', 'line', 'lines', 'bug', 'issue', 'problem', 'condition',
 ]);
 
 const CAUSAL_SIMILARITY_THRESHOLD = 0.42;
@@ -329,11 +331,15 @@ function causalTokens(text: string): Set<string> {
   );
 }
 
-function tokenOverlap(a: Set<string>, b: Set<string>): number {
-  if (a.size === 0 || b.size === 0) return 0;
+function sharedTokenCount(a: Set<string>, b: Set<string>): number {
   let intersection = 0;
   for (const token of a) if (b.has(token)) intersection += 1;
-  return intersection / Math.min(a.size, b.size);
+  return intersection;
+}
+
+function tokenOverlap(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  return sharedTokenCount(a, b) / Math.min(a.size, b.size);
 }
 
 function rangesOverlap(a: CorrectnessCandidate, b: CorrectnessCandidate): boolean {
@@ -350,10 +356,15 @@ export function causallyEquivalentFindings(a: CorrectnessCandidate, b: Correctne
   if (normalizeRelPath(a.snapshot.path) !== normalizeRelPath(b.snapshot.path)) return false;
   if (a.snapshot.digest !== b.snapshot.digest) return false;
   if (!rangesOverlap(a, b)) return false;
-  const actualOverlap = tokenOverlap(causalTokens(a.actual), causalTokens(b.actual));
-  if (actualOverlap >= CAUSAL_SIMILARITY_THRESHOLD) return true;
+  const actualA = causalTokens(a.actual);
+  const actualB = causalTokens(b.actual);
+  const sharedActual = sharedTokenCount(actualA, actualB);
+  const actualOverlap = tokenOverlap(actualA, actualB);
+  if (sharedActual >= 2 && actualOverlap >= CAUSAL_SIMILARITY_THRESHOLD) return true;
   const titleOverlap = tokenOverlap(causalTokens(a.title), causalTokens(b.title));
-  return titleOverlap >= CAUSAL_TITLE_OVERLAP_THRESHOLD && actualOverlap >= CAUSAL_TITLE_ACTUAL_FLOOR;
+  return titleOverlap >= CAUSAL_TITLE_OVERLAP_THRESHOLD
+    && sharedActual >= 1
+    && actualOverlap >= CAUSAL_TITLE_ACTUAL_FLOOR;
 }
 
 /**

@@ -243,13 +243,19 @@ describe('correctness candidate schema and rubric (R3.a-1)', () => {
         'The formatter dereferences a null pointer when input is missing and throws a TypeError.', 'boundary', 'const value = compute();'),
       make(9, 700, 700, 'Integer overflow wraps the total',
         'Integer addition overflows the maximum safe value and returns a negative total.', 'wrong_calculation', 'const value = compute();'),
+      make(10, 710, 710, 'Boundary condition bug',
+        'The function returns null at the end of the loop.', 'boundary', 'const value = compute();'),
+      make(11, 710, 710, 'Boundary condition bug',
+        'The function returns a negative value when the input is empty.', 'boundary', 'const value = compute();'),
     ];
 
     const finalized = finalizeCorrectnessFindings(accepted);
-    expect(finalized.findings).toHaveLength(5);
+    expect(finalized.findings).toHaveLength(7);
     expect(finalized.deduplicated).toBe(5);
     expect(finalized.findings.some((f) => f.actual.includes('null pointer'))).toBe(true);
     expect(finalized.findings.some((f) => f.actual.includes('Integer addition'))).toBe(true);
+    expect(finalized.findings.some((f) => f.actual.includes('null at the end'))).toBe(true);
+    expect(finalized.findings.some((f) => f.actual.includes('negative value'))).toBe(true);
   });
 
   it('defines an independent rubric with untrusted-content and clean-change rules', () => {
