@@ -15,6 +15,7 @@ import {
   parseCorrectnessCandidates,
   validateCorrectnessCandidates,
   type CorrectnessCandidate,
+  type ValidatedCorrectnessCandidate,
 } from '../src/guard/review/correctness';
 import { captureStagedSnapshot } from '../src/guard/review/snapshot';
 
@@ -191,6 +192,64 @@ describe('correctness candidate schema and rubric (R3.a-1)', () => {
     expect(finalized.findings.map((f) => f.id)).toEqual(['correctness-1', 'correctness-2']);
     expect(finalized.findings.every((f) => f.evidenceStatus === 'snapshot_validated')).toBe(true);
     expect(finalized.findings.every((f) => f.semanticConfirmation === 'not_performed')).toBe(true);
+  });
+
+  it('collapses paraphrased cross-pass duplicates only when causal behavior is equivalent', () => {
+    const digest = 'a'.repeat(64);
+    const make = (
+      index: number,
+      lineStart: number,
+      lineEnd: number,
+      title: string,
+      actual: string,
+      category: CorrectnessCandidate['category'] = 'boundary',
+      excerpt = 'const value = compute();',
+    ): ValidatedCorrectnessCandidate => ({
+      index,
+      side: 'new',
+      candidate: candidate({
+        title,
+        category,
+        actual,
+        trigger: `trigger-${index}`,
+        expected: `expected-${index}`,
+        snapshot: {
+          path: 'benchmarks/accuracy-eval.ts',
+          digest,
+          lineStart,
+          lineEnd,
+          excerpt,
+        },
+      }),
+    });
+    const accepted: ValidatedCorrectnessCandidate[] = [
+      make(0, 168, 168, 'File scoring accepts different paths containing the required path',
+        'The matcher accepts the period after .ts as a word boundary, so the incorrect filename satisfies the requirement.'),
+      make(1, 168, 168, 'Required file paths match different files with additional path components or extensions',
+        'The file matcher accepts src/index.ts inside src/index.ts.bak because the following period is not a word character.'),
+      make(2, 168, 168, 'File scoring accepts different paths containing the required path',
+        'The word-boundary matcher accepts the slash before `src/index.ts` and the period after `src/skeletonizer.ts`, so both file requirements pass.', 'contract_violation'),
+      make(3, 307, 307, 'Base URLs with query parameters produce an incorrect chat completion endpoint',
+        'String concatenation produces /v1?tenant=test/chat/completions, leaving the request pathname at /v1 and changing the query parameter value.'),
+      make(4, 307, 307, 'Chat endpoint construction appends the route inside URL query parameters',
+        'String concatenation targets /v1 with tenant=demo/chat/completions as the query parameter.', 'contract_violation'),
+      make(5, 307, 307, 'Custom base URLs with query parameters produce malformed completion requests',
+        'String concatenation produces `/v1?api-version=2024-10-21/chat/completions`, leaving the request pathname at `/v1` and changing the parameter value.', 'contract_violation'),
+      make(6, 648, 650, 'Results are reported as stored before the results file is written',
+        'The CLI emits the complete report, including the statement that answers are stored in the results file, before attempting directory creation and file writing.', 'state_transition'),
+      make(7, 648, 651, 'Results are reported as stored before the output file is written',
+        'renderResults prints that answers are stored before mkdirSync and writeFileSync execute. A subsequent filesystem failure leaves that statement false.', 'state_transition'),
+      make(8, 700, 700, 'Null input crashes the formatter',
+        'The formatter dereferences a null pointer when input is missing and throws a TypeError.', 'boundary', 'const value = compute();'),
+      make(9, 700, 700, 'Integer overflow wraps the total',
+        'Integer addition overflows the maximum safe value and returns a negative total.', 'wrong_calculation', 'const value = compute();'),
+    ];
+
+    const finalized = finalizeCorrectnessFindings(accepted);
+    expect(finalized.findings).toHaveLength(5);
+    expect(finalized.deduplicated).toBe(5);
+    expect(finalized.findings.some((f) => f.actual.includes('null pointer'))).toBe(true);
+    expect(finalized.findings.some((f) => f.actual.includes('Integer addition'))).toBe(true);
   });
 
   it('defines an independent rubric with untrusted-content and clean-change rules', () => {
