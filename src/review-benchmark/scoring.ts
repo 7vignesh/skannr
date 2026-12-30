@@ -412,7 +412,7 @@ function hasCausalEvidence(defect: OracleDefect, finding: NormalizedFinding, fil
   });
 }
 
-function defectMatchesFinding(defect: OracleDefect, finding: NormalizedFinding): boolean {
+export function defectMatchesFinding(defect: OracleDefect, finding: NormalizedFinding): boolean {
   const file = normalizePath(finding.file);
   const files = defect.match.files.map(normalizePath);
   if (!files.includes(file)) return false;

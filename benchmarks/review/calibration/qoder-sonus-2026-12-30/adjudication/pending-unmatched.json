@@ -1,0 +1,3344 @@
+{
+  "schemaVersion": 1,
+  "calibrationId": "qoder-sonus-2026-12-30",
+  "status": "pending-human-adjudication",
+  "humanConfirmationRequired": true,
+  "agentLabelsProvisional": true,
+  "source": "archived-calibration-records",
+  "note": "Calibration-only unmatched findings pending independent human adjudication; provisional labels are not modified and no entry is human-confirmed.",
+  "items": [
+    {
+      "itemId": "um-000114364247",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-e15041c00ecf07a3",
+          "findingId": "finding-1",
+          "sourceRecord": "records/rules/qoder-cli/clean-update-cli.json",
+          "file": "src/cli.ts",
+          "lineStart": 830,
+          "lineEnd": 833,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "<file>",
+          "message": "The async update action does not handle failures from the dynamic import or exceptions thrown during update execution.",
+          "evidence": "  .action(async (cmdOpts: { check?: boolean }) => {\n    const { createUpdateDeps, runSelfUpdate } = await import('./update');\n    process.exit(runSelfUpdate(createUpdateDeps(VERSION), cmdOpts.check === true));\n  });"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-03e147cb9f6e",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-0c6822f2f625fbed",
+          "findingId": "finding-5",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 562,
+          "lineEnd": 564,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "<file>",
+          "message": "The config action awaits a dynamic import before entering its try block, leaving import failures unhandled.",
+          "evidence": "    const { loadRules, loadGuardConfig } = await import('./guard/index');\n    const root = path.resolve(cmdOpts.root);\n    try {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-045b02879aa6",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4fa54e3a67dc6dfe",
+          "findingId": "finding-4",
+          "sourceRecord": "records/rules/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 169,
+          "lineEnd": 169,
+          "severity": "high",
+          "ruleId": "no-any-type",
+          "symbol": "callOllama",
+          "message": "Casting the Ollama response to any bypasses TypeScript type checking.",
+          "evidence": "  const data = await response.json() as any;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-07738a7fe973",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-63b929b990f4e55d",
+          "findingId": "finding-5",
+          "sourceRecord": "records/rules/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/schema.ts",
+          "lineStart": 55,
+          "lineEnd": 55,
+          "severity": "high",
+          "ruleId": "no-any-type",
+          "symbol": "GuardConfigSchema",
+          "message": "Casting 'auto' to any bypasses the enum's type constraints and permits a default that is not a declared provider.",
+          "evidence": "  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),"
+        },
+        {
+          "observationId": "obs-0117ff27937a19a1",
+          "findingId": "finding-7",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/schema.ts",
+          "lineStart": 55,
+          "lineEnd": 55,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Provider schema defaults to a value outside its own enum\nTrigger: Parse a configuration with an omitted provider through GuardConfigSchema.\nExpected: The default provider should satisfy the declared provider enum and be usable by runLlmReview.\nActual: The default is 'auto', which is absent from both the provider enum and the GuardConfig provider union. The type assertion suppresses the mismatch without resolving it.\nImpact: The schema cannot produce a valid supported provider from its declared default; 'auto' is also rejected by the review dispatcher.",
+          "evidence": "  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'ollama']).default('auto' as any),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-0b728d62b519",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-0495b2bb2d4d18a0",
+          "findingId": "finding-9",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 405,
+          "lineEnd": 406,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Repository path detection rejects valid relative paths containing the checkout directory name\nTrigger: Check out the repository at /guard and prepare the entry-guard-command query, whose context headers include src/guard/index.ts.\nExpected: The repo-relative context header passes the local-path check because it does not contain an absolute checkout path.\nActual: The unrestricted substring comparison finds /guard inside src/guard/index.ts and reports a leaked local repository path.\nImpact: Both dry runs and live evaluations abort with exit code 1 for otherwise valid checkouts.",
+          "evidence": "      const text = prompt.messages.map((m) => m.content).join('\\n').toLowerCase();\n      if (forms.some((f) => text.includes(f.toLowerCase()))) problems.push(`${p.query.id}: ${kind} prompt contains the local repository path`);"
+        },
+        {
+          "observationId": "obs-93365b010e3ac480",
+          "findingId": "finding-3",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 406,
+          "lineEnd": 406,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Repository path check rejects legitimate relative file headers\nTrigger: Run the bundled evaluation from a repository checked out at `/guard`. The entry-guard-command query includes `src/guard/index.ts`.\nExpected: The relative file header passes validation because it does not contain an absolute reference to the checkout.\nActual: The substring check finds `/guard` inside `src/guard/index.ts` and reports a local repository path in the prompt.\nImpact: Both dry runs and live evaluations terminate before scoring despite valid prompts.",
+          "evidence": "      if (forms.some((f) => text.includes(f.toLowerCase()))) problems.push(`${p.query.id}: ${kind} prompt contains the local repository path`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-0c7afdc09700",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-f551c2cfc6a3ca4f",
+          "findingId": "finding-17",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/index.ts",
+          "lineStart": 11,
+          "lineEnd": 11,
+          "severity": "low",
+          "ruleId": "unused-imports",
+          "symbol": "<file>",
+          "message": "The Violation type is unused locally and is independently re-exported.",
+          "evidence": "import type { GuardResult, Violation } from './types';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-12d36dbda489",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-053a28466cdb6124",
+          "findingId": "finding-3",
+          "sourceRecord": "records/rules/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 148,
+          "lineEnd": 148,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "createUpdateDeps",
+          "message": "The production logging dependency uses console.log directly.",
+          "evidence": "    log: (message: string) => console.log(message),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-1b36d599cf6a",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-5d1fec145dafd7c6",
+          "findingId": "finding-4",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 553,
+          "lineEnd": 553,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The uninstall action uses console.log for command output.",
+          "evidence": "    console.log(message);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-1d868982300a",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-cfdc4ae96460b016",
+          "findingId": "finding-28",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 204,
+          "lineEnd": 204,
+          "severity": "high",
+          "ruleId": "no-any-type",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "message": "Casting change to any bypasses type checking when accessing its line number.",
+          "evidence": "          const ln = (change as any).ln;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-2ba3eca7434b",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-b54c0fa47998a106",
+          "findingId": "finding-15",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/index.ts",
+          "lineStart": 9,
+          "lineEnd": 9,
+          "severity": "low",
+          "ruleId": "unused-imports",
+          "symbol": "<file>",
+          "message": "installHook and uninstallHook are imported locally but never referenced. The separate re-export already exposes both functions.",
+          "evidence": "import { installHook, uninstallHook } from './hook-installer';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-2ca69144f6fc",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-c85f98ce63fccf45",
+          "findingId": "finding-29",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 221,
+          "lineEnd": 221,
+          "severity": "high",
+          "ruleId": "no-any-type",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "message": "The chunk mapping callback explicitly declares its parameter as any.",
+          "evidence": "        diffText: file.chunks.map((c: any) => c.content).join('\\n'),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-2ead7e94ca27",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-2fed2a0ec0f4c558",
+          "findingId": "finding-4",
+          "sourceRecord": "records/correctness/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 52,
+          "lineEnd": 53,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Local installs are misclassified when invoked from a project subdirectory\nTrigger: Run the executable installed at /project/node_modules/skannr from /project/src when a newer release exists.\nExpected: Recognize the project-local installation and recommend npm install skannr@<version>.\nActual: Detection checks only /project/src/node_modules, returns unknown, and consequently recommends a global installation.\nImpact: Following the suggested command updates a different installation while leaving the project dependency outdated.",
+          "evidence": "  if (isInside(path.join(cwd, 'node_modules'), packageRoot)) return 'local';\n  return 'unknown';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-314a6f954eed",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-2f9f38fc436902fa",
+          "findingId": "finding-26",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 113,
+          "lineEnd": 177,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "buildSymbolDiffs",
+          "message": "The function spans 65 lines and combines file loading, symbol extraction, change classification, and deleted-symbol detection. Extract per-file processing and deleted-symbol detection.",
+          "evidence": "export function buildSymbolDiffs(root: string): SymbolDiffUnit[] {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-36b0fc6fce3f",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-6339912236c1805a",
+          "findingId": "finding-1",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 539,
+          "lineEnd": 544,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "<file>",
+          "message": "The install action does not handle dynamic import failures or filesystem errors thrown by installHook.",
+          "evidence": "    const { installHook } = await import('./guard/index');\n    const { installed, message } = installHook(path.resolve(cmdOpts.root));"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-3ab1dc29c316",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-c2b241e769537331",
+          "findingId": "finding-22",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 148,
+          "lineEnd": 148,
+          "severity": "high",
+          "ruleId": "no-any-type",
+          "symbol": "callOpenAI",
+          "message": "Casting the API response to any disables type checking for the response structure.",
+          "evidence": "  const data = await response.json() as any;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-3d13c14e0f4a",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-55f9505814217c34",
+          "findingId": "finding-1",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Scoring accepts different files containing the required path as a substring\nTrigger: An answer names `archive/src/index.ts.bak` instead of the required `src/index.ts` and contains all other required identifiers.\nExpected: The required file remains missing because the answer names a different repository-relative path.\nActual: The generic word-boundary matcher accepts the surrounding slash and period, so it counts `src/index.ts` as present.\nImpact: Incorrect file references can produce passing scores and inflate measured accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        },
+        {
+          "observationId": "obs-ebe90d0e02a853a1",
+          "findingId": "finding-2",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "File scoring accepts different paths containing the required path\nTrigger: An answer names src/skeletonizer.ts.bak instead of src/skeletonizer.ts and supplies all other required identifiers.\nExpected: The required file is reported missing because the answer names a different file.\nActual: The matcher accepts the period after .ts as a word boundary, so the incorrect filename satisfies the requirement.\nImpact: Answers citing incorrect source files can receive passing scores, inflating measured accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        },
+        {
+          "observationId": "obs-224617ac344bd0d3",
+          "findingId": "finding-3",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Required file paths match different files with additional path components or extensions\nTrigger: For entry-skeleton-call, score the answer \"analyzeProject in src/index.ts.bak calls buildSkeletonForFile in src/skeletonizer.ts\".\nExpected: The answer fails because it does not name the required file src/index.ts.\nActual: The file matcher accepts src/index.ts inside src/index.ts.bak because the following period is not a word character.\nImpact: Answers citing incorrect files can receive passing scores, inflating benchmark accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        },
+        {
+          "observationId": "obs-c2caa251409553cf",
+          "findingId": "finding-4",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "File scoring accepts different paths containing the required path\nTrigger: For entry-skeleton-call, answer with `analyzeProject in old/src/index.ts calls buildSkeletonForFile in src/skeletonizer.ts.bak`.\nExpected: The answer fails because neither cited file is the required repo-relative path.\nActual: The word-boundary matcher accepts the slash before `src/index.ts` and the period after `src/skeletonizer.ts`, so both file requirements pass.\nImpact: Answers citing incorrect files can receive passing scores and inflate the reported accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-3e30527566e8",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-1da352cbe4387208",
+          "findingId": "finding-19",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/index.ts",
+          "lineStart": 50,
+          "lineEnd": 55,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "runGuard",
+          "message": "The existing try/catch only covers the initial Git command. Rejections from runGuardReview and errors from subsequent fix operations have no local error handling.",
+          "evidence": "  const result = await runGuardReview({\n    root: absoluteRoot,\n    diffContent,\n    diffOnly,\n    noCache,\n  });"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-4406a136908c",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-241e89e0c8df699e",
+          "findingId": "finding-9",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 570,
+          "lineEnd": 570,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log for API key status output.",
+          "evidence": "      console.log(`    API Key: ${config.apiKey ? '***' + config.apiKey.slice(-4) : 'not set'}`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-4a7df7941b35",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-fe598a75e7a8d0a1",
+          "findingId": "finding-2",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 542,
+          "lineEnd": 542,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The install action uses console.log for command output.",
+          "evidence": "    console.log(message);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-4e80303f1cc2",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-2ad4fdba91d83793",
+          "findingId": "finding-1",
+          "sourceRecord": "records/correctness/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 25,
+          "lineEnd": 25,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Malformed semantic versions pass registry version validation\nTrigger: The registry version callback returns 1.2.3-rc..1 for a global installation currently at 1.2.2.\nExpected: Reject the malformed semantic version and return an error without attempting installation.\nActual: The regular expression permits empty prerelease identifiers, so the version passes validation and is passed to installGlobal.\nImpact: Invalid registry responses can trigger installation attempts instead of the intended invalid-version error.",
+          "evidence": "const SEMVER = /^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-4f2924941796",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4817b4b2a4714f95",
+          "findingId": "finding-8",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 310,
+          "lineEnd": 310,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Model override sends parameters rejected by OpenAI reasoning models\nTrigger: Run the live evaluation with OPENAI_API_KEY and `--model o3`.\nExpected: The selected Chat Completions model receives supported request parameters, including a compatible completion-token limit.\nActual: Every request unconditionally sends `max_tokens` and `temperature: 0`, which the o3 model does not support.\nImpact: Every question is recorded as incomplete because the provider rejects the requests before generating answers.",
+          "evidence": "      body: JSON.stringify({ model: provider.model, messages, temperature: 0, max_tokens: MAX_ANSWER_TOKENS }),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-5051bd9dfbb8",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-b4f92755b43c371d",
+          "findingId": "finding-2",
+          "sourceRecord": "records/correctness/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/ranker-enhanced.ts",
+          "lineStart": 62,
+          "lineEnd": 64,
+          "severity": "high",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Query expansion throws for the term constructor\nTrigger: Call rankFilesEnhanced with a query such as \"where is the constructor defined?\".\nExpected: Treat constructor as an ordinary query term without aliases and return ranked files.\nActual: The expansions object inherits constructor from Object.prototype. The lookup returns the Object constructor function, which passes the truthiness check but is not iterable, causing a TypeError.\nImpact: A valid code-search query aborts ranking instead of returning results.",
+          "evidence": "    const aliases = expansions[term];\n    if (!aliases) continue;\n    for (const alias of aliases) {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-5668050c385e",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-65a33d60b026bef3",
+          "findingId": "finding-6",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 567,
+          "lineEnd": 567,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log for the configuration heading.",
+          "evidence": "      console.log('\\n  Guard Config:');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-582f28da7fce",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-92e62f23bf59d8e9",
+          "findingId": "finding-23",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 156,
+          "lineEnd": 209,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "runLlmReview",
+          "message": "The function spans 54 lines and combines retry management, provider selection, response parsing, schema validation, and rule enforcement. Extract response validation into a helper.",
+          "evidence": "export async function runLlmReview("
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-58b6784eb9bf",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-427e17c2b22626c0",
+          "findingId": "finding-33",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "tests/guard.test.ts",
+          "lineStart": 214,
+          "lineEnd": 270,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "<file>",
+          "message": "The applyFixes test callback spans 57 lines. Extract temporary file setup and violation fixtures into test helpers.",
+          "evidence": "  it('applyFixes only modifies files for fixable violations', () => {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-5b4a81d994b8",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-5ab25f0a2c397eff",
+          "findingId": "finding-21",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 127,
+          "lineEnd": 148,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "callOpenAI",
+          "message": "The HTTP status check does not handle rejected fetch requests or JSON parsing failures. Neither awaited operation has local exception handling.",
+          "evidence": "  const response = await fetch(url, {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-5cee904361a5",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4696a6403aac145c",
+          "findingId": "finding-1",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 96,
+          "lineEnd": 97,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Concurrent CLI reviews can overwrite each other's prompts\nTrigger: Two independent guard processes sharing a temporary directory create their prompt files during the same millisecond, and the second writes before the first CLI reads its file.\nExpected: Each review should consume only its own prompt and clean up only its own temporary file.\nActual: Both processes derive the same filename from Date.now(), and writeFileSync overwrites the existing file. Both cleanup paths also target that same file.\nImpact: A review can analyze another invocation's diff or fail because the other invocation removed its prompt.",
+          "evidence": "  const tmpFile = path.join(os.tmpdir(), `skannr-guard-${Date.now()}.txt`);\n  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-640ce10a7c32",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-05e595f96ba75b0d",
+          "findingId": "finding-3",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 550,
+          "lineEnd": 555,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "<file>",
+          "message": "The uninstall action does not handle dynamic import failures or filesystem errors thrown by uninstallHook.",
+          "evidence": "    const { uninstallHook } = await import('./guard/index');\n    const { removed, message } = uninstallHook(path.resolve(cmdOpts.root));"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-652a3e198a47",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-ea599f3e6b28c61c",
+          "findingId": "finding-12",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 575,
+          "lineEnd": 575,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log to emit a blank line.",
+          "evidence": "      console.log('');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-6c1c61a6e125",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-597f9c86963c4418",
+          "findingId": "finding-16",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/index.ts",
+          "lineStart": 10,
+          "lineEnd": 10,
+          "severity": "low",
+          "ruleId": "unused-imports",
+          "symbol": "<file>",
+          "message": "loadRules and loadGuardConfig are imported locally but never referenced. The separate re-export already exposes both functions.",
+          "evidence": "import { loadRules, loadGuardConfig } from './rules-loader';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-6deea93625c9",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-77ef1a1b6c8bf236",
+          "findingId": "finding-2",
+          "sourceRecord": "records/rules/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 579,
+          "lineEnd": 669,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "main",
+          "message": "The main function spans 91 lines, exceeding the recommended 40-line limit. It combines dependency initialization, argument parsing, validation, provider selection, evaluation, and result persistence.",
+          "evidence": "export async function main(argv: string[] = process.argv.slice(2), deps: Partial<Deps> = {}): Promise<number> {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-6fed629a7d09",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-7411b4be77af32cd",
+          "findingId": "finding-5",
+          "sourceRecord": "records/correctness/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 72,
+          "lineEnd": 72,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Registry failures recommend a global install for local and npx users\nTrigger: Run skannr update from a project-local or npx installation while the registry lookup fails.\nExpected: Provide recovery instructions appropriate to the installation mode or suggest retrying without recommending a different installation.\nActual: The registry error handler unconditionally recommends npm install -g skannr@latest before detecting the installation mode.\nImpact: Following the recovery instructions creates or updates a global copy instead of updating the installation the user invoked.",
+          "evidence": "    deps.log('Could not check the npm registry. Try again, or run: npm install -g skannr@latest');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-759d77d8d73e",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-8a5312ff8b12b9d0",
+          "findingId": "finding-31",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/mcp-server.ts",
+          "lineStart": 183,
+          "lineEnd": 188,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "startMcpServer",
+          "message": "The new asynchronous guard_review handler awaits runGuard without handling review failures locally.",
+          "evidence": "      const { result } = await runGuard({\n        root,\n        diffOnly,\n        fix,\n        ...(diffContent ? { prMode: false } : {}),\n      });"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-777a5c7c3e03",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-f954475a333c8182",
+          "findingId": "finding-30",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/mcp-server.ts",
+          "lineStart": 173,
+          "lineEnd": 193,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "startMcpServer",
+          "message": "The new guard tool registration and dispatch logic further expand an existing function that already exceeds 40 lines. Extract the guard tool definition and request handler.",
+          "evidence": "    if (toolName === 'guard_review') {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-7a8b09db82eb",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-76fcd1e3cc9382c9",
+          "findingId": "finding-2",
+          "sourceRecord": "records/rules/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 90,
+          "lineEnd": 97,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "callCli",
+          "message": "Dynamic imports and temporary file creation can throw without local error handling. The subsequent try/finally only ensures cleanup and does not catch execution errors.",
+          "evidence": "  fs.writeFileSync(tmpFile, fullPrompt, 'utf-8');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-7b5668a72366",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-647f90eeba5d48a5",
+          "findingId": "finding-1",
+          "sourceRecord": "records/correctness/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/benchmark.ts",
+          "lineStart": 92,
+          "lineEnd": 95,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Directory diversity merges distinct case-sensitive directories\nTrigger: Benchmark two ranked files located in distinct directories src/API/a.ts and src/api/b.ts on a case-sensitive filesystem.\nExpected: Both directories should count separately, producing directory diversity of 1.\nActual: Lowercasing both directory paths produces the same Set key, resulting in directory diversity of 0.5.\nImpact: The benchmark understates directory diversity for repositories containing directories distinguished by letter case.",
+          "evidence": "  const uniqueDirs = new Set(\n    topK.map(file => path.dirname(file.path).toLowerCase())\n  );\n  const directoryDiversity = uniqueDirs.size / topK.length;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-7d7383da46df",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-e7318d4edf183808",
+          "findingId": "finding-14",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/fix-applier.ts",
+          "lineStart": 79,
+          "lineEnd": 141,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "applyFixes",
+          "message": "The function spans 63 lines and combines grouping violations, reading files, applying replacements, constructing results, and writing files. Extract per-file fix processing into a helper.",
+          "evidence": "export function applyFixes(violations: Violation[], root: string): FixResult[] {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-8c31ef6c0a73",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-0345b52258e3415a",
+          "findingId": "finding-3",
+          "sourceRecord": "records/correctness/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 51,
+          "lineEnd": 51,
+          "severity": "high",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Nested dependencies under the global npm root are updated as top-level global installs\nTrigger: Invoke an outdated skannr installed at /global/node_modules/other-tool/node_modules/skannr with npm root -g returning /global/node_modules.\nExpected: Avoid automatically installing a separate top-level global copy because the running package is a nested dependency.\nActual: Any descendant of the global root is classified as global, causing runSelfUpdate to execute npm install -g skannr@<version> and report success.\nImpact: The updater modifies an unrelated global installation or creates a new one while leaving the running nested dependency unchanged.",
+          "evidence": "  if (globalRoot && isInside(globalRoot, packageRoot)) return 'global';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-8e564f74dc6c",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-ba3e577934d773e0",
+          "findingId": "finding-7",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 568,
+          "lineEnd": 568,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log for provider output.",
+          "evidence": "      console.log(`    Provider: ${config.provider}`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-8e6c16f6e686",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-d4cd3cb85b0c9ff4",
+          "findingId": "finding-11",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 573,
+          "lineEnd": 573,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The configuration loop uses console.log for each rule.",
+          "evidence": "        console.log(`    [${r.id}] ${r.severity} | fixable=${r.fixable} | ${r.description}`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-8ff599ba43fa",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-724cd35d5d285919",
+          "findingId": "finding-6",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/rules-loader.ts",
+          "lineStart": 149,
+          "lineEnd": 151,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Auto-detection selects an unavailable Ollama server based on CLI installation\nTrigger: No higher-priority CLI is installed, ollama --version exits successfully while the Ollama server is stopped, and a usable OpenAI API key is configured.\nExpected: Auto-detection should select an available provider rather than an unreachable Ollama service.\nActual: A successful client version command immediately selects Ollama without establishing that the HTTP service used by callOllama is available.\nImpact: The review fails on the Ollama HTTP request despite an available API provider.",
+          "evidence": "  try {\n    execSync('ollama --version', { stdio: 'ignore', timeout: 3000 });\n    return 'ollama';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-902cebeb5f23",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-b26b426deb13b5e3",
+          "findingId": "finding-16",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/queries.json",
+          "lineStart": 76,
+          "lineEnd": 76,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Initializer-rule scoring omits the opening-brace exclusion\nTrigger: An answer names the required file and processVariableStatement and states that initializers shorter than 50 characters without => are retained, omitting the restriction on {.\nExpected: The answer fails because the cited condition and ground truth require both excluded substrings.\nActual: The required terms contain only 50 and =>, allowing the incomplete rule to pass.\nImpact: The benchmark cannot detect loss of the condition that prevents short object initializers from being retained.",
+          "evidence": "      \"terms\": [\"50\", \"=>\"]"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-96a5850ddaab",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-43c3921fe978f0dc",
+          "findingId": "finding-2",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 307,
+          "lineEnd": 307,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Completion endpoint is appended after the base URL query string\nTrigger: A compatible provider is configured with a base URL whose path and query are `/v1?api-version=2024-10-21`.\nExpected: The request targets `/v1/chat/completions?api-version=2024-10-21`, preserving the provider's query parameter.\nActual: String concatenation produces `/v1?api-version=2024-10-21/chat/completions`, leaving the request path unchanged and corrupting the parameter.\nImpact: Every evaluation request targets the wrong endpoint for providers requiring query parameters.",
+          "evidence": "    response = await fetchFn(`${provider.baseUrl}/chat/completions`, {"
+        },
+        {
+          "observationId": "obs-f7972771d9a95d81",
+          "findingId": "finding-5",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 307,
+          "lineEnd": 307,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Base URLs with query parameters produce an incorrect chat completion endpoint\nTrigger: Supply --base-url http://localhost:8080/v1?tenant=test, which passes checkBaseUrl.\nExpected: Send the request to /v1/chat/completions with the tenant=test query parameter preserved.\nActual: String concatenation produces /v1?tenant=test/chat/completions, leaving the request pathname at /v1 and changing the query parameter value.\nImpact: Every model request can fail despite the supplied base URL being accepted as valid.",
+          "evidence": "    response = await fetchFn(`${provider.baseUrl}/chat/completions`, {"
+        },
+        {
+          "observationId": "obs-6d002755bec9f031",
+          "findingId": "finding-6",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 307,
+          "lineEnd": 307,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Chat endpoint construction appends the route inside URL query parameters\nTrigger: A live run supplies --base-url http://localhost:8080/v1?tenant=demo.\nExpected: The request targets /v1/chat/completions with the tenant=demo query parameter preserved.\nActual: String concatenation targets /v1 with tenant=demo/chat/completions as the query parameter.\nImpact: Valid OpenAI-compatible endpoints requiring query parameters receive requests at the wrong route, making the evaluation incomplete.",
+          "evidence": "    response = await fetchFn(`${provider.baseUrl}/chat/completions`, {"
+        },
+        {
+          "observationId": "obs-2bd98f41682add0b",
+          "findingId": "finding-7",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 307,
+          "lineEnd": 307,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Custom base URLs with query parameters produce malformed completion requests\nTrigger: Supply an accepted HTTPS base URL whose path is `/v1` and whose query string is `?api-version=2024-10-21`.\nExpected: The request targets `/v1/chat/completions` while preserving the configured query parameters.\nActual: String concatenation produces `/v1?api-version=2024-10-21/chat/completions`, leaving the request pathname at `/v1` and changing the parameter value.\nImpact: OpenAI-compatible endpoints requiring query parameters cannot be used successfully despite passing base URL validation.",
+          "evidence": "    response = await fetchFn(`${provider.baseUrl}/chat/completions`, {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-9700dddb2cf1",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-f3c3fa453e262b4a",
+          "findingId": "finding-3",
+          "sourceRecord": "records/correctness/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/ranker-enhanced.ts",
+          "lineStart": 475,
+          "lineEnd": 476,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Files with no incoming dependencies receive a false centrality boost\nTrigger: Rank one or more files with no imports between them, making every raw dependency score zero.\nExpected: Files with no incoming dependency contributions should not receive a dependency boost or a reason claiming one.\nActual: normalizeToUnit converts the all-zero dependency scores to 0.5. Every file receives a 0.075 contribution to its combined score and a \"Dependency centrality boost: 50%\" reason.\nImpact: Returned relevance scores and explanations attribute importance to dependencies that do not exist.",
+          "evidence": "\n  const normalizedDependencyScores = normalizeToUnit(dependencyScores);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-9834971a13e1",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-784e0c7007ff68e8",
+          "findingId": "finding-10",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 571,
+          "lineEnd": 571,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log for the rules heading.",
+          "evidence": "      console.log(`\\n  Rules (${rules.length}):`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-9d80875511d6",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-6e806cd428ac56cc",
+          "findingId": "finding-32",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "tests/guard.test.ts",
+          "lineStart": 31,
+          "lineEnd": 31,
+          "severity": "low",
+          "ruleId": "unused-imports",
+          "symbol": "<file>",
+          "message": "previewFixes is imported but never referenced by the tests.",
+          "evidence": "import { getFixableViolations, previewFixes, applyFixes } from '../src/guard/fix-applier';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-9e8dcd9c02f9",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-8fe683271ab68b2a",
+          "findingId": "finding-24",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/review-runner.ts",
+          "lineStart": 30,
+          "lineEnd": 101,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "runGuardReview",
+          "message": "The function spans 72 lines and combines configuration loading, diff construction, context enrichment, concurrent batch execution, and result aggregation. Extract batch execution and result construction.",
+          "evidence": "export async function runGuardReview(options: RunOptions): Promise<GuardResult> {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-9ec28f62f225",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-904e1108d1d721f7",
+          "findingId": "finding-25",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/review-runner.ts",
+          "lineStart": 74,
+          "lineEnd": 76,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "runGuardReview",
+          "message": "Promise.all rejects when any review batch fails, but runGuardReview has no try/catch or .catch() handler.",
+          "evidence": "    const results = await Promise.all(\n      chunk.map((batch) => runLlmReview(config, rules, batch)),\n    );"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-a1aa7f815ebd",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-fb931234a39863b1",
+          "findingId": "finding-3",
+          "sourceRecord": "records/rules/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 151,
+          "lineEnd": 169,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "callOllama",
+          "message": "The asynchronous fetch and JSON parsing operations lack local try/catch or .catch() handling. Checking response.ok does not handle network failures or malformed JSON.",
+          "evidence": "  const response = await fetch(url, {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-a644a22c1e27",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-838ff23f94282736",
+          "findingId": "finding-15",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/queries.json",
+          "lineStart": 41,
+          "lineEnd": 41,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "LanguageAdapter scoring omits the required name member\nTrigger: An answer to interface-language-adapter lists the required file, LanguageAdapter, extensions and all four methods but omits name.\nExpected: The answer fails because the question asks for all mandatory members and the ground truth explicitly includes the name string.\nActual: The required symbols exclude name, so the incomplete member list passes.\nImpact: The benchmark credits answers that omit a mandatory interface member.",
+          "evidence": "      \"symbols\": [\"LanguageAdapter\", \"extensions\", \"canHandle\", \"generateSkeleton\", \"extractSymbols\", \"extractImports\"],"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-a64a0976fc57",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-fdaef65802790735",
+          "findingId": "finding-1",
+          "sourceRecord": "records/rules/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 317,
+          "lineEnd": 317,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "callChat",
+          "message": "The response body read can reject outside the existing try/catch, bypassing request error handling and secret redaction.",
+          "evidence": "  const body = await response.text();"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-ad4d8a764be1",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-ee9232f611db58fc",
+          "findingId": "finding-12",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 648,
+          "lineEnd": 650,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Results are reported as stored before the results file is written\nTrigger: A live evaluation completes, but the results directory cannot be created or the existing results file is not writable.\nExpected: The report should state that answers are stored only after the results file has been written successfully.\nActual: The CLI emits the complete report, including the statement that answers are stored in the results file, before attempting directory creation and file writing.\nImpact: A failed write leaves users with a report claiming that answers were saved when the results file is missing or still contains an earlier evaluation.",
+          "evidence": "  d.out(renderResults(results) + '\\n');\n  fs.mkdirSync(path.dirname(d.resultsFile), { recursive: true });\n  fs.writeFileSync("
+        },
+        {
+          "observationId": "obs-857a67f719cfe1c3",
+          "findingId": "finding-13",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 648,
+          "lineEnd": 650,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Results are reported as stored before the output file is written\nTrigger: A live evaluation completes but the results directory cannot be created or the results file is not writable.\nExpected: Report that answers are stored only after the results file has been written successfully.\nActual: renderResults prints that answers are stored before mkdirSync and writeFileSync execute. A subsequent filesystem failure leaves that statement false.\nImpact: Users receive a report claiming that answers were saved even though the current evaluation's answers are unavailable.",
+          "evidence": "  d.out(renderResults(results) + '\\n');\n  fs.mkdirSync(path.dirname(d.resultsFile), { recursive: true });\n  fs.writeFileSync("
+        },
+        {
+          "observationId": "obs-b1f10d9ca65ab7c2",
+          "findingId": "finding-14",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 650,
+          "lineEnd": 652,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Interrupted result writes destroy the previous valid evaluation\nTrigger: An existing accuracy-eval.json contains a completed evaluation and a subsequent write runs out of disk space after opening the file.\nExpected: Preserve the previous complete JSON document until its replacement has been successfully written.\nActual: writeFileSync writes directly to the existing results path, truncating its contents before the replacement write completes.\nImpact: A failed write can leave an empty or malformed JSON file, losing both the previous evaluation and the new results.",
+          "evidence": "  fs.writeFileSync(\n    d.resultsFile,\n    JSON.stringify("
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-adbdd12dcece",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-325a9c1e14074e2b",
+          "findingId": "finding-17",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "tests/accuracy-eval.test.ts",
+          "lineStart": 110,
+          "lineEnd": 110,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Missing-file test depends on shared temporary directory contents\nTrigger: A readable skannr-no-queries.json containing valid JSON such as [] already exists in os.tmpdir().\nExpected: The test exercises an absent file independently of existing temporary files.\nActual: The test reads a fixed shared path without ensuring it is absent. With [] present, loadQueries reports a schema error instead of the expected read error.\nImpact: The test fails despite correct loadQueries behavior, depending on persistent filesystem state outside the test fixture.",
+          "evidence": "    expect(() => loadQueries(path.join(os.tmpdir(), 'skannr-no-queries.json'))).toThrow(/Cannot read queries file/);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-bd97d5ccc26d",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-08c69fd495c3dfec",
+          "findingId": "finding-1",
+          "sourceRecord": "records/rules/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/benchmark.ts",
+          "lineStart": 62,
+          "lineEnd": 103,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "computeRankingQuality",
+          "message": "The function spans 42 lines, exceeding the approximate 40-line limit. Extract individual ranking metric calculations into helpers.",
+          "evidence": "function computeRankingQuality(\n  files: { path: string; skeleton: string }[],\n  query: string\n): {\n  top1KeywordCoverage: number;\n  avgTopKKeywordCoverage: number;\n  pathIntentMatchRate: number;\n  directoryDiversity: number;\n} {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-c4127931e448",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-e97ead95c5afcfec",
+          "findingId": "finding-8",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/cli.ts",
+          "lineStart": 569,
+          "lineEnd": 569,
+          "severity": "medium",
+          "ruleId": "no-console-log",
+          "symbol": "<file>",
+          "message": "The config action uses console.log for model output.",
+          "evidence": "      console.log(`    Model: ${config.model}`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-c741176a13b2",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-93e4cf0bc3d43570",
+          "findingId": "finding-18",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/index.ts",
+          "lineStart": 27,
+          "lineEnd": 72,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "runGuard",
+          "message": "The function spans 46 lines and combines PR diff retrieval, review execution, fix application, and output generation. Extract PR diff retrieval or fix processing.",
+          "evidence": "export async function runGuard(options: GuardCliOptions): Promise<{ result: GuardResult; exitCode: number }> {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-d213878cdd18",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-c82787f5e75faec2",
+          "findingId": "finding-2",
+          "sourceRecord": "records/rules/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 67,
+          "lineEnd": 114,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "runSelfUpdate",
+          "message": "runSelfUpdate spans 48 lines, exceeding the recommended 40-line limit. Extract registry lookup and installation logic into separate helper functions.",
+          "evidence": "export function runSelfUpdate(deps: UpdateDeps, checkOnly = false): number {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-d2c6d8d6e9d4",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-7a10677611236d85",
+          "findingId": "finding-13",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/call-context.ts",
+          "lineStart": 21,
+          "lineEnd": 77,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "enrichWithCallContext",
+          "message": "The function spans 57 lines and combines dependency graph construction, caller discovery, callee discovery, and reference formatting. Extract the graph lookup operations into helpers.",
+          "evidence": "export function enrichWithCallContext("
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-d981bceade68",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4b9a44eb572835cd",
+          "findingId": "finding-20",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 104,
+          "lineEnd": 107,
+          "severity": "high",
+          "ruleId": "error-handling",
+          "symbol": "callGemini",
+          "message": "The asynchronous Gemini request can reject without a local try/catch or .catch() handler. The dynamic SDK import is also unguarded.",
+          "evidence": "  const result = await model.generateContent({\n    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],\n    systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },\n  });"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-daf7b712eebc",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-896b7a06ecc9e484",
+          "findingId": "finding-10",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 541,
+          "lineEnd": 543,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Empty CLI option values silently select the default provider settings\nTrigger: Run with a valid API key and argv ['--base-url', ''] or ['--model', ''], as can happen when a quoted environment variable expands to an empty string.\nExpected: Reject the missing URL or model identifier as a bad argument and return exit code 2.\nActual: valueOf accepts the empty string, and resolveProvider subsequently ignores the falsy override and uses its default endpoint or model.\nImpact: A live evaluation can run against an unintended endpoint or model instead of reporting the invalid configuration.",
+          "evidence": "    const v = argv[i];\n    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);\n    return v;"
+        },
+        {
+          "observationId": "obs-10e1772c5546a074",
+          "findingId": "finding-11",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 542,
+          "lineEnd": 542,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "The short help flag is consumed as a missing option value\nTrigger: Invoke the CLI with `--model -h`.\nExpected: Reject the missing model value as a bad argument, consistent with `--model --help`, rather than starting an evaluation.\nActual: The value parser rejects only double-dash flags, so it treats the recognized `-h` flag as the model identifier and leaves help disabled.\nImpact: With a configured provider, the CLI starts a live evaluation using an invalid model instead of reporting the argument error.",
+          "evidence": "    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-de930aed5ae2",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-a2ba8715136f33f1",
+          "findingId": "finding-2",
+          "sourceRecord": "records/rules/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/benchmark.ts",
+          "lineStart": 274,
+          "lineEnd": 279,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "formatResults",
+          "message": "The modified function exceeds 40 lines and combines result formatting with aggregate metric calculations. Extract the aggregate calculations into a helper.",
+          "evidence": "  const avgTop1Coverage =\n    results.reduce((s, r) => s + r.top1KeywordCoverage, 0) / results.length;\n  const avgTopKCoverage =\n    results.reduce((s, r) => s + r.avgTopKKeywordCoverage, 0) / results.length;\n  const avgPathIntentMatch =\n    results.reduce((s, r) => s + r.pathIntentMatchRate, 0) / results.length;"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-df5616995478",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-84ff4fe34709fa0f",
+          "findingId": "finding-2",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 114,
+          "lineEnd": 114,
+          "severity": "high",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Gemini CLI still exceeds command-line argument limits for large reviews\nTrigger: Run gemini-cli on Linux with a combined review prompt exceeding the operating system's single-argument limit, such as a 200 KiB prompt on a system with 4 KiB pages.\nExpected: The temporary-file transport should allow the CLI to receive the complete prompt without placing it in a command-line argument.\nActual: Shell command substitution expands the entire temporary file into one argument to gemini -p, reinstating the argument-size limit.\nImpact: The operating system rejects the CLI invocation with an argument-list-too-long error, preventing the review.",
+          "evidence": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+        },
+        {
+          "observationId": "obs-5af45f4b61a3aa18",
+          "findingId": "finding-3",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 114,
+          "lineEnd": 114,
+          "severity": "high",
+          "ruleId": null,
+          "symbol": null,
+          "message": "CLI prompt transport does not work with the default Windows command shell\nTrigger: Run a gemini-cli review using native Node.js on Windows with its default cmd.exe shell.\nExpected: Gemini receives the combined system prompt and review diff from the temporary file.\nActual: cmd.exe does not implement the POSIX $(cat ...) command substitution, so the file contents are not substituted into the Gemini prompt. The Claude and Kiro branches also depend on the non-native cat command.\nImpact: An installed CLI can pass provider detection but fail to receive the review input, making CLI-based reviews unusable or incorrect on standard Windows installations.",
+          "evidence": "        result = execSync(`gemini -p \"$(cat \"${tmpFile}\")\"`, {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-e1ebbb946c7e",
+      "caseId": "clean-update-cli",
+      "reviewerId": "rv-17ec79ed0a58",
+      "split": "calibration",
+      "title": "feat(cli): add skannr update",
+      "changedPaths": [
+        "CHANGELOG.md",
+        "README.md",
+        "src/cli.ts",
+        "src/update.ts",
+        "tests/update.test.ts"
+      ],
+      "requirements": [
+        "Add skannr update with version checking and install-mode-aware guidance without changing existing CLI behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-528d58ab775b055b",
+          "findingId": "finding-2",
+          "sourceRecord": "records/correctness/qoder-cli/clean-update-cli.json",
+          "file": "src/update.ts",
+          "lineStart": 30,
+          "lineEnd": 30,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Prerelease versions compare equal to stable releases\nTrigger: The installed version is 1.0.0-rc.1 and npm latest is 1.0.0.\nExpected: The stable release has higher semantic-version precedence and should be offered as an update.\nActual: parseVersion discards prerelease identifiers, so compareVersions returns 0 and the updater reports that the installation is already up to date.\nImpact: Users running prerelease builds cannot update to the corresponding stable release through the updater.",
+          "evidence": "  return [Number(match[1]), Number(match[2]), Number(match[3])];"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-e392c3388fb7",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4db1e03111d2c3d8",
+          "findingId": "finding-5",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/rules-loader.ts",
+          "lineStart": 117,
+          "lineEnd": 122,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Guard configuration bypasses provider and field validation\nTrigger: Set .skannr/guard.json to {\"provider\":\"unsupported\",\"model\":42} and call loadGuardConfig.\nExpected: Reject the configuration because the provider is outside the GuardConfig union and the model is not a string.\nActual: The loader returns the invalid values through unchecked TypeScript assertions instead of validating them against GuardConfigSchema.\nImpact: Callers receive a configuration that violates the declared interface, causing failures during provider dispatch or request execution.",
+          "evidence": "  return {\n    provider: provider as GuardConfig['provider'],\n    model: model || getDefaultModel(provider),\n    apiKey,\n    baseUrl,\n  };"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-e42b7fad0765",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-5fb7a76e6f84a22d",
+          "findingId": "finding-4",
+          "sourceRecord": "records/correctness/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 274,
+          "lineEnd": 277,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "CLI providers silently ignore explicitly configured models\nTrigger: Select claude-cli and set SKANNR_GUARD_MODEL to a supported Claude model different from the CLI's default.\nExpected: The explicitly configured model should be used for the review.\nActual: runLlmReview passes only the provider and prompt to callCli, which never receives or forwards config.model.\nImpact: Reviews run against the CLI's default model rather than the model selected in guard configuration.",
+          "evidence": "        case 'claude-cli':\n        case 'gemini-cli':\n        case 'kiro-cli':\n          rawResponse = await callCli(config.provider, systemPrompt + '\\n\\n' + prompt);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-ed1d2bf6afd3",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-7ca7e3ae7cf2b80a",
+          "findingId": "finding-1",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 154,
+          "lineEnd": 156,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Integer requirements match the fractional part of a different number\nTrigger: For strip-variable-initializer, score the answer \"src/languages/TypeScriptAdapter.ts processVariableStatement keeps initializers shorter than 0.50 characters without =>\".\nExpected: The required numeric token 50 is missing, so the answer fails.\nActual: The period before 50 satisfies the negative word-character lookbehind, so 0.50 is accepted as a whole-token occurrence of 50.\nImpact: An answer giving an incorrect numeric threshold can pass the mechanical accuracy check.",
+          "evidence": "  const before = /^\\w/.test(token) ? '(?<!\\\\w)' : '';\n  const after = /\\w$/.test(token) ? '(?!\\\\w)' : '';\n  return new RegExp(before + escaped + after).test(text);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-ee1a7fc9879c",
+      "caseId": "guard-core-symbol-review",
+      "reviewerId": "rv-40462ffd129d",
+      "split": "development",
+      "title": "feat: add skannr guard — AI-powered code review against team rules",
+      "changedPaths": [
+        "package.json",
+        "src/cli.ts",
+        "src/guard/call-context.ts",
+        "src/guard/fix-applier.ts",
+        "src/guard/hook-installer.ts",
+        "src/guard/index.ts",
+        "src/guard/provider.ts",
+        "src/guard/review-runner.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/symbol-diff.ts",
+        "src/guard/types.ts",
+        "src/mcp-server.ts",
+        "tests/guard.test.ts"
+      ],
+      "requirements": [
+        "Add skannr guard for AI-assisted code review of staged changes against structured rules in .skannr/rules.json.",
+        "Build symbol-level review units from the diff rather than file-level diffs, and include cross-file caller/callee context from the dependency graph.",
+        "Use the structured JSON output contract and validate provider responses against the Guard schemas.",
+        "Support staged review, PR mode, fix application with two-phase consent, git hook install/uninstall, config and MCP review."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-072926b5ca352272",
+          "findingId": "finding-27",
+          "sourceRecord": "records/rules/qoder-cli/guard-core-symbol-review.json",
+          "file": "src/guard/symbol-diff.ts",
+          "lineStart": 182,
+          "lineEnd": 227,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "buildSymbolDiffsFromDiff",
+          "message": "The function spans 46 lines and contains nested loops for parsing changes and constructing symbol units. Extract changed-line collection into a helper.",
+          "evidence": "export function buildSymbolDiffsFromDiff(root: string, diffContent: string): SymbolDiffUnit[] {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-fa523de894ce",
+      "caseId": "ranker-regex-metachar",
+      "reviewerId": "rv-3ada2ab6347c",
+      "split": "calibration",
+      "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",
+      "changedPaths": [
+        "src/benchmark.ts",
+        "src/ranker-enhanced.ts",
+        "tests/benchmark.test.ts",
+        "tests/ranker-enhanced.test.ts"
+      ],
+      "requirements": [
+        "Add hybrid retrieval reranking for enhanced question ranking and benchmark quality metrics."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-8d5f1a6668c265b4",
+          "findingId": "finding-3",
+          "sourceRecord": "records/rules/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/ranker-enhanced.ts",
+          "lineStart": 420,
+          "lineEnd": 509,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "rankFilesEnhanced",
+          "message": "The function exceeds 90 lines and performs four distinct ranking passes. Extract base scoring, dependency scoring, normalization, and reranking into separate helpers.",
+          "evidence": "  // Fourth pass: cross-rerank on top candidates.\n  records.sort((a, b) => b.file.score - a.file.score || a.file.path.localeCompare(b.file.path));\n  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);\n    if (rerank > 0.2) {\n      record.file.reasons.push(`Cross-rerank relevance: ${(rerank * 100).toFixed(0)}%`);\n    }\n  }"
+        },
+        {
+          "observationId": "obs-07de1f01cfb3b50d",
+          "findingId": "finding-4",
+          "sourceRecord": "records/correctness/qoder-cli/ranker-regex-metachar.json",
+          "file": "src/ranker-enhanced.ts",
+          "lineStart": 491,
+          "lineEnd": 495,
+          "severity": "high",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Candidates outside the reranking window retain incomparable scores\nTrigger: Rank 21 files with identical base scores, no dependencies, and no query matches using limit 1. The reranking window contains 20 files.\nExpected: Equally relevant files should remain tied and be ordered by the path tie-breaker.\nActual: All files initially score 0.5. The first 20 receive a rerank score of zero and drop to 0.375, while the last file retains 0.5 and wins the final sort.\nImpact: A file excluded from reranking becomes the top result solely because it was outside the window, displacing equally or more relevant candidates.",
+          "evidence": "  const rerankWindow = Math.min(records.length, Math.max(limit * 4, 20));\n  const topRecords = records.slice(0, rerankWindow);\n  for (const record of topRecords) {\n    const rerank = calculateCrossRerankScore(record.file.path, record.content, question, expandedTerms);\n    record.file.score = Math.min(record.file.score * 0.75 + rerank * 0.25, 1);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-fb8ba2bc35a3",
+      "caseId": "guard-kiro-provider",
+      "reviewerId": "rv-53241bc100c3",
+      "split": "calibration",
+      "title": "feat(guard): auto-detect CLI providers, no API key needed",
+      "changedPaths": [
+        "src/guard/provider.ts",
+        "src/guard/rules-loader.ts",
+        "src/guard/schema.ts",
+        "src/guard/types.ts"
+      ],
+      "requirements": [
+        "Auto-detect available coding-agent CLI providers (claude, gemini, kiro-cli, ollama) before falling back to Gemini or OpenAI API keys.",
+        "Guard should work with each auto-detected provider so users with an existing coding agent session can complete a review without an API key."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-3101e60358151d01",
+          "findingId": "finding-1",
+          "sourceRecord": "records/rules/qoder-cli/guard-kiro-provider.json",
+          "file": "src/guard/provider.ts",
+          "lineStart": 86,
+          "lineEnd": 138,
+          "severity": "medium",
+          "ruleId": "function-complexity",
+          "symbol": "callCli",
+          "message": "callCli spans 53 lines, exceeding the recommended 40-line limit. The provider branches duplicate execution options.",
+          "evidence": "async function callCli(\n  command: string,\n  fullPrompt: string,\n): Promise<string> {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-fc7417b7d245",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4f5fc53b2a676654",
+          "findingId": "finding-18",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "tests/accuracy-eval.test.ts",
+          "lineStart": 120,
+          "lineEnd": 122,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Filtered Jest runs leave temporary fixture directories behind\nTrigger: Run only the main tests with Jest's test-name filter, excluding the validateQueries, contexts and prompts, and runEval and renderResults suites.\nExpected: Temporary fixture directories are created only for suites that execute, or are removed regardless of test selection.\nActual: The describe callbacks create directories during test collection, but Jest skips their afterAll hooks when no tests in those suites are enabled.\nImpact: Each filtered run leaves three populated skannr-ae-* directories in the system temporary directory.",
+          "evidence": "describe('validateQueries', () => {\n  const root = tree({ 'src/a.ts': 'export function runGuard() {}\\nconst limit = 0.7;\\r\\n' });\n  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    }
+  ]
+}
