@@ -11,6 +11,7 @@ import {
   type LoadedCase,
 } from '../src/review-benchmark/corpus';
 import { expectedSnapshotDescriptor } from '../src/review-benchmark/runner';
+import { loadEvaluationProtocol, evaluationMetadataFor } from '../src/review-benchmark/protocol';
 import type {
   Adjudication,
   NormalizedFinding,
@@ -34,6 +35,11 @@ import { renderReportMarkdown } from '../src/review-benchmark/report';
 
 const cases = loadAllCases();
 const baseline = loadBaseline();
+const rulesEvaluation = evaluationMetadataFor(
+  loadEvaluationProtocol(),
+  'rules',
+  'deterministic-replay',
+);
 const byId = new Map(cases.map((loaded) => [loaded.manifest.id, loaded]));
 
 function caseOf(id: string): LoadedCase {
@@ -125,6 +131,7 @@ function makeRecord(
     schemaVersion: 1,
     caseId,
     reviewer,
+    evaluation: rulesEvaluation,
     snapshot: expectedSnapshotDescriptor(loaded, baseline, DEFAULT_REVIEW_ROOT),
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: '2026-01-01T00:00:01.000Z',

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "ranker-regex-metachar",
+  "reviewerId": "rv-3ada2ab6347c",
   "split": "calibration",
   "series": "ranking-regex-2026-04",
   "title": "feat(ranking): add hybrid retrieval reranking and benchmark quality metrics",

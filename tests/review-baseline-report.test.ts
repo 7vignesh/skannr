@@ -31,6 +31,7 @@ import {
   type BaselineReport,
 } from '../src/review-benchmark/scoring';
 import { renderReportMarkdown } from '../src/review-benchmark/report';
+import { loadEvaluationProtocol, evaluationMetadataFor } from '../src/review-benchmark/protocol';
 import {
   loadReviewerDatasets,
   parseArgs,
@@ -294,13 +295,16 @@ describe('committed baseline report', () => {
 
 describe('review baseline script', () => {
   it('parses CLI arguments', () => {
-    expect(parseArgs([])).toEqual({ root: undefined, reportOnly: false, help: false });
-    expect(parseArgs(['--report-only'])).toEqual({ root: undefined, reportOnly: true, help: false });
+    expect(parseArgs([])).toEqual({ root: undefined, reportOnly: false, replay: false, help: false });
+    expect(parseArgs(['--report-only'])).toEqual({ root: undefined, reportOnly: true, replay: false, help: false });
+    expect(parseArgs(['--replay'])).toEqual({ root: undefined, reportOnly: false, replay: true, help: false });
     expect(parseArgs(['--root', '/tmp/review', '--help'])).toEqual({
       root: '/tmp/review',
       reportOnly: false,
+      replay: false,
       help: true,
     });
+    expect(() => parseArgs(['--replay', '--report-only'])).toThrow(/cannot be combined/);
     expect(() => parseArgs(['--root'])).toThrow(/--root requires a directory/);
     expect(() => parseArgs(['--root', '--report-only'])).toThrow(/--root requires a directory/);
     expect(() => parseArgs(['--unknown'])).toThrow(/Unknown argument/);
@@ -384,6 +388,11 @@ describe('review baseline script', () => {
       writeRawRecord(path.join(tmp, 'records', 'paid-fixture', `${source.caseId}.json`), {
         ...source,
         reviewer,
+        evaluation: evaluationMetadataFor(
+          loadEvaluationProtocol(tmp),
+          'rules',
+          'deterministic-replay',
+        ),
         usage: {
           ...source.usage,
           costUsd: { status: 'estimated', value: 0.01, unit: 'USD', method: 'list price' },

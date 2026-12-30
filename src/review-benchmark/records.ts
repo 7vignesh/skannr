@@ -12,6 +12,10 @@ import * as path from 'path';
 import { z } from 'zod';
 import {
   CommitShaSchema,
+  EvaluationBudgetsSchema,
+  EvaluationModeSchema,
+  EvaluationSettingsSchema,
+  OpaqueReviewerIdSchema,
   RepoRelativePathSchema,
   SeveritySchema,
   Sha256Schema,
@@ -168,11 +172,76 @@ export const FailureSchema = z
   })
   .strict();
 
+
+export const EvaluationRecordMetadataSchema = z
+  .object({
+    mode: EvaluationModeSchema,
+    protocolId: z.string().min(1),
+    protocolSha256: Sha256Schema,
+    execution: z.enum(['deterministic-replay', 'live-provider']),
+    liveInference: z.boolean(),
+    budgets: EvaluationBudgetsSchema,
+    settings: EvaluationSettingsSchema,
+  })
+  .strict()
+  .superRefine((evaluation, ctx) => {
+    if (evaluation.liveInference !== (evaluation.execution === 'live-provider')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['liveInference'],
+        message: 'liveInference must be true exactly for live-provider execution',
+      });
+    }
+    if (evaluation.mode === 'scanners-only') {
+      if (evaluation.liveInference) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['mode'],
+          message: 'scanners-only evaluation cannot perform live inference',
+        });
+      }
+      if (evaluation.settings.scannerPolicy !== 'scanners-only') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['settings', 'scannerPolicy'],
+          message: 'scanners-only evaluation requires scannerPolicy scanners-only',
+        });
+      }
+      if (evaluation.budgets.maxRequests !== 0 ||
+          evaluation.budgets.maxInputTokensPerCall !== 0 ||
+          evaluation.budgets.maxTotalInputTokens !== 0 ||
+          evaluation.budgets.maxOutputTokensPerCall !== 0 ||
+          evaluation.budgets.maxTotalOutputTokens !== 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['budgets'],
+          message: 'scanners-only evaluation must record zero model request and token budgets',
+        });
+      }
+    } else if (evaluation.settings.scannerPolicy === 'scanners-only') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['settings', 'scannerPolicy'],
+        message: 'semantic review modes cannot use scannerPolicy scanners-only',
+      });
+    }
+    if (evaluation.budgets.maxTotalOutputTokens < evaluation.budgets.maxOutputTokensPerCall) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['budgets', 'maxTotalOutputTokens'],
+        message: 'maxTotalOutputTokens must be >= maxOutputTokensPerCall',
+      });
+    }
+  });
+
+export type EvaluationRecordMetadata = z.infer<typeof EvaluationRecordMetadataSchema>;
+
 export const RawReviewRecordSchema = z
   .object({
     schemaVersion: z.literal(1),
     caseId: SlugSchema,
     reviewer: ReviewerDescriptorSchema,
+    evaluation: EvaluationRecordMetadataSchema,
     snapshot: SnapshotDescriptorSchema,
     startedAt: TimestampSchema,
     finishedAt: TimestampSchema,
@@ -245,6 +314,95 @@ export const AdjudicationsFileSchema = z
     }
   });
 
+export const PendingAdjudicationItemSchema = z
+  .object({
+    caseId: SlugSchema,
+    reviewerId: OpaqueReviewerIdSchema,
+    split: z.enum(['development', 'calibration', 'holdout']),
+    title: z.string().min(1),
+    verdict: z.enum(['defect', 'clean']),
+    changedPaths: z.array(RepoRelativePathSchema).min(1),
+    requirements: z.array(z.string().min(1)).min(1),
+    defects: z.array(
+      z.object({
+        id: SlugSchema,
+        title: z.string().min(1),
+        severity: SeveritySchema,
+        causalFlaw: z.string().min(1),
+        consequence: z.string().min(1),
+        locations: z.array(z.object({
+          file: RepoRelativePathSchema,
+          lineStart: z.number().int().positive(),
+          lineEnd: z.number().int().positive(),
+        }).strict()).min(1),
+      }).strict(),
+    ),
+    cleanRationale: z.string().min(1).nullable(),
+    curation: z
+      .object({
+        adjudicatedBy: z.string().min(1),
+        adjudicatedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        method: z.string().min(1),
+        humanConfirmed: z.literal(false),
+      })
+      .strict(),
+    status: z.literal('pending-human-confirmation'),
+    humanConfirmed: z.literal(false),
+    independentReview: z
+      .object({
+        reviewer: z.null(),
+        reviewedAt: z.null(),
+        decision: z.null(),
+        notes: z.null(),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    if (item.verdict === 'defect' && item.defects.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['defects'], message: 'defect queue items require defects' });
+    }
+    if (item.verdict === 'defect' && item.cleanRationale !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['cleanRationale'], message: 'defect queue items must not have a clean rationale' });
+    }
+    if (item.verdict === 'clean' && item.defects.length > 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['defects'], message: 'clean queue items must not list defects' });
+    }
+    if (item.verdict === 'clean' && item.cleanRationale === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['cleanRationale'], message: 'clean queue items require a clean rationale' });
+    }
+    if (item.reviewerId === item.caseId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reviewerId'], message: 'reviewerId must not equal the internal case id' });
+    }
+  });
+
+export const PendingAdjudicationQueueSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    protocolId: z.string().min(1),
+    protocolSha256: Sha256Schema,
+    generatedAt: z.string().min(1).refine((v) => !Number.isNaN(Date.parse(v)), 'must be an ISO timestamp'),
+    status: z.literal('pending-human-adjudication'),
+    humanConfirmationRequired: z.literal(true),
+    agentLabelsProvisional: z.literal(true),
+    items: z.array(PendingAdjudicationItemSchema).min(1),
+  })
+  .strict()
+  .superRefine((queue, ctx) => {
+    const seenCaseIds = new Set<string>();
+    const seenReviewerIds = new Set<string>();
+    for (const item of queue.items) {
+      if (seenCaseIds.has(item.caseId)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['items'], message: `duplicate case in adjudication queue: ${item.caseId}` });
+      }
+      if (seenReviewerIds.has(item.reviewerId)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['items'], message: `duplicate opaque reviewer id in adjudication queue: ${item.reviewerId}` });
+      }
+      seenCaseIds.add(item.caseId);
+      seenReviewerIds.add(item.reviewerId);
+    }
+  });
+
 export type UsageValue = z.infer<typeof UsageValueSchema>;
 export type ReviewerDescriptor = z.infer<typeof ReviewerDescriptorSchema>;
 export type SnapshotDescriptor = z.infer<typeof SnapshotDescriptorSchema>;
@@ -254,6 +412,8 @@ export type Failure = z.infer<typeof FailureSchema>;
 export type RawReviewRecord = z.infer<typeof RawReviewRecordSchema>;
 export type Adjudication = z.infer<typeof AdjudicationSchema>;
 export type AdjudicationsFile = z.infer<typeof AdjudicationsFileSchema>;
+export type PendingAdjudicationItem = z.infer<typeof PendingAdjudicationItemSchema>;
+export type PendingAdjudicationQueue = z.infer<typeof PendingAdjudicationQueueSchema>;
 
 function readJson(file: string): unknown {
   let raw: string;
@@ -309,4 +469,8 @@ export function writeAdjudications(file: string, value: AdjudicationsFile): void
   const parsed = parseSchema(AdjudicationsFileSchema, value, path.basename(file));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`);
+}
+
+export function loadPendingAdjudicationQueue(file: string): PendingAdjudicationQueue {
+  return parseSchema(PendingAdjudicationQueueSchema, readJson(file), path.basename(file));
 }

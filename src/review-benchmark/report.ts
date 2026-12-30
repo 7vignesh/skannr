@@ -105,6 +105,7 @@ function renderReviewer(report: ReviewerReport): string[] {
   lines.push(...table(
     ['Field', 'Value'],
     [
+      ['evaluationModes', formatList(report.evaluationModes)],
       ['toolVersion', escapeCell(reviewer.toolVersion)],
       ['model', reviewer.model === null ? 'none' : escapeCell(reviewer.model)],
       ['modelVersion', reviewer.modelVersion === null ? 'none' : escapeCell(reviewer.modelVersion)],
@@ -316,12 +317,27 @@ export function renderReportMarkdown(report: BaselineReport): string {
   for (const note of report.authorization.notes) lines.push(`- ${note}`);
   lines.push('');
 
+  lines.push('## Evaluation protocol');
+  lines.push('');
+  lines.push(`- protocolId: \`${report.protocol.protocolId}\``);
+  lines.push(`- protocol sha256: \`${report.protocol.sha256}\``);
+  lines.push(`- frozenAt: \`${report.protocol.frozenAt}\``);
+  lines.push(`- protocol live model runs authorized: \`${report.protocol.liveModelRunsAuthorized}\``);
+  lines.push('');
+
   lines.push('## Scope');
   lines.push('');
   lines.push(
     `- included reviewer kinds: ${
       report.scope.includedReviewerKinds.length > 0
         ? report.scope.includedReviewerKinds.map((kind) => `\`${kind}\``).join(', ')
+        : 'none'
+    }`,
+  );
+  lines.push(
+    `- included evaluation modes: ${
+      report.scope.includedEvaluationModes.length > 0
+        ? report.scope.includedEvaluationModes.map((mode) => `\`${mode}\``).join(', ')
         : 'none'
     }`,
   );

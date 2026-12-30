@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "clean-scanners-only",
+  "reviewerId": "rv-66cc50a6e465",
   "split": "holdout",
   "series": "clean-scanners-only",
   "title": "feat(guard): scanners-only mode so the Action works with no API key (#97) (#100)",

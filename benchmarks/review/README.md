@@ -58,19 +58,27 @@ benchmarks/review/
     candidate.patch                base -> candidate patch
   oracle/<case-id>.json            ground truth, evidence, match terms, clean adjudication
   oracle/fixes/<case>--<defect>.patch
-  records/<reviewer-id>/<case-id>.json   raw reviewer records (R0.b)
-  adjudications/<reviewer-id>.json       optional adjudications (R0.b)
-  reports/baseline.json            machine-readable baseline report (R0.b)
-  reports/baseline.md              human-readable baseline report (R0.b)
+  protocol.json                    frozen Gate 0 evaluation protocol (modes, budgets, ceilings)
+  records/<reviewer-id>/<case-id>.json   mode-aware raw reviewer records
+  adjudications/<reviewer-id>.json       optional finding adjudications (R0.b)
+  adjudication/README.md           independent human adjudication procedure
+  adjudication/pending.json        all 11 cases queued for independent human confirmation
+  reports/baseline.json            machine-readable baseline report
+  reports/baseline.md              human-readable baseline report
   README.md
 ```
 
 All manifests and oracle files use strict Zod schemas
-(`src/review-benchmark/schema.ts`). The reviewer-visible input is produced only
-by `buildReviewerInput()` in `src/review-benchmark/corpus.ts`, which returns the
-case id, requirements, base snapshot files and `candidate.patch`. It never
-returns oracle labels, fix commits, issue references, regression test names or
-fix patches. Requirements describe the candidate commit's stated intent using
+(`src/review-benchmark/schema.ts`). Every case manifest carries an opaque
+`reviewerId` (`rv-` + 12 lowercase hex characters, derived deterministically
+from the internal case id, never equal to it). The reviewer-visible input is
+produced only by `buildReviewerInput()` in `src/review-benchmark/corpus.ts`,
+which returns only the opaque `reviewerId`, requirements, base snapshot files
+and `candidate.patch`; it no longer exposes the internal case id. It never
+returns oracle labels, split, verdict, fix commits, issue references,
+regression test names or fix patches, and corpus validation rejects duplicate
+opaque reviewer ids or a reviewer id that embeds/equals the internal case id.
+Requirements describe the candidate commit's stated intent using
 candidate-time wording, not the later fix acceptance criteria. Manifest
 provenance fields (`source.fixCommits`, `source.issueRefs`) exist for audit and
 are not part of reviewer input.
@@ -267,6 +275,46 @@ records and requires it to match exactly.
 No live model or frontier comparison was run or authorized. The runner has no
 model path, and `buildReport` refuses a report that claims live or paid
 inference unless the pinned baseline authorizes it.
+
+## Frozen evaluation protocol and mode-aware records (Gate 0)
+
+`protocol.json` freezes the evaluation protocol
+(`skannr-review-evaluation-gate0-v1`, `frozenAt: 2026-12-29`, `status: frozen`,
+`liveModelRunsAuthorized: false`). It is the single source of truth for:
+
+- **Modes** (`scanners-only`, `rules`, `correctness`, `deep`) with exact
+  budgets and settings. Standard semantic arms use 4,096 output tokens per call
+  and 40,960 total output tokens; deep uses 4,096 per call and 98,304 total,
+  with 24 requests / 250,000 input tokens / 300 seconds.
+- **Experiment ceilings** (`experimentBudget`): max 50 cases, 2,200 requests,
+  22,500,000 input tokens and 9,011,200 output tokens across an experiment.
+  These are hard caps enforced by `ExperimentBudgetLedger` (reserving each
+  case's per-case ceilings before any call and refusing with
+  `ExperimentBudgetError` before execution; failed runs settle conservatively).
+- **Protocol identity**: every raw record carries `evaluation`
+  (`mode`, `protocolId`, `protocolSha256`, `execution`, `liveInference`,
+  `budgets`, `settings`). Scoring/replay rejects protocol-id/hash drift, budget
+  or settings mismatches, unauthorized live inference, reviewer/kind mismatch
+  and scanner-mode violations.
+- **Adjudication preparation**: `adjudication/pending.json` queues all 11
+  cases for independent human confirmation with `humanConfirmed: false`,
+  `status: pending-human-confirmation` and an empty `independentReview` block.
+  The procedure is in `adjudication/README.md`.
+
+`npm run bench:review -- --replay` deterministically validates every committed
+raw record against the frozen protocol, corpus fixtures, snapshot digests and
+blinded reviewer inputs without running any reviewer or model. Semantic modes
+(`rules`, `correctness`, `deep`) require an explicitly supplied deterministic
+runner or adapter in `runEvaluationCase()` and are refused without one, so a
+benchmark invocation cannot silently start live or paid inference.
+
+Output budgets are also enforced in the Guard review profile itself
+(`maxOutputTokensPerCall` / `maxTotalOutputTokens`): the per-call cap is passed
+to Ollama/OpenAI/Gemini requests, reservations are tracked against the total
+before each call, provider-reported output (or a chars/4 estimate when absent)
+is checked after each call, and exceeding either cap fails with
+`ReviewBudgetError`. These budgets appear in record `evaluation.budgets` and
+Guard usage metadata (`estimatedOutputTokens` when provider usage is missing).
 
 ## Tests
 

@@ -14,6 +14,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { DEFAULT_REVIEW_ROOT, type LoadedCase } from './corpus';
+import { loadEvaluationProtocol, evaluationMetadataFor, type LoadedEvaluationProtocol } from './protocol';
 import type { Baseline } from './schema';
 import {
   type Failure,
@@ -261,6 +262,7 @@ export interface LegacyRunOptions {
   root?: string;
   baseline: Baseline;
   toolVersion?: string;
+  protocol?: LoadedEvaluationProtocol;
   runReview?: (options: RunOptions) => Promise<GuardResult>;
   now?: () => number;
 }
@@ -284,10 +286,13 @@ export async function runLegacyGuardScannersOnly(
   const startedMs = now();
   const snapshot = expectedSnapshotDescriptor(loaded, options.baseline, root);
   const reviewer = legacyGuardReviewerDescriptor(options.toolVersion ?? readRepoPackageVersion());
+  const protocol = options.protocol ?? loadEvaluationProtocol(root);
+  const evaluation = evaluationMetadataFor(protocol, 'scanners-only', 'deterministic-replay');
   const baseRecord = {
     schemaVersion: 1 as const,
     caseId: loaded.manifest.id,
     reviewer,
+    evaluation,
     snapshot,
   };
 

@@ -192,6 +192,7 @@ describe('runGuardReview review profile', () => {
     });
 
     expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].maxOutputTokens).toBe(4096);
     const sent = `${fake.calls[0].systemPrompt}\n${fake.calls[0].userPrompt}`;
     expect(sent).toContain('VISIBLE_SOURCE_MARKER');
     expect(sent).not.toContain('ENV_SECRET_MARKER');
@@ -263,6 +264,7 @@ describe('runGuardReview review profile', () => {
       source: 'estimated',
     });
     expect(result.review!.usage.estimatedInputTokens).toBeGreaterThan(0);
+    expect(result.review!.usage.estimatedOutputTokens).toBeGreaterThan(0);
     expect(result.review!.usage).not.toHaveProperty('providerInputTokens');
     expect(result.review!.usage.note).toMatch(/estimated/i);
   });
@@ -360,6 +362,53 @@ describe('runGuardReview review profile', () => {
     expect(err).toBeInstanceOf(ReviewBudgetError);
     expect((err as ReviewBudgetError).limit).toBe('maxInputTokensPerCall');
     expect(fake.calls).toHaveLength(0);
+  });
+
+  it('enforces per-call and total output token caps on provider calls', async () => {
+    const repo = track(makeRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_BASE.replace('1', '2') }));
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxOutputTokensPerCall: 5, maxTotalOutputTokens: 5 },
+    });
+    const fake = createFakeAdapter({
+      capabilities: { reportsUsage: false },
+      call: async () => ({
+        text: 'x'.repeat(40),
+        usage: { available: false, source: 'unavailable' },
+      }),
+    });
+    const err = await runGuardReview({
+      root: repo,
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    }).then(() => null, (e: Error) => e);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].maxOutputTokens).toBe(5);
+    expect(err).toBeInstanceOf(ReviewBudgetError);
+    expect((err as ReviewBudgetError).limit).toBe('maxOutputTokensPerCall');
+
+    const totalRepo = track(makeRepo({ 'src/a.js': FN_BASE }, { 'src/a.js': FN_BASE.replace('1', '2') }));
+    writeReviewConfig(totalRepo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      budgets: { maxOutputTokensPerCall: 100, maxTotalOutputTokens: 100 },
+    });
+    const reportedFake = createFakeAdapter({
+      call: async () => ({
+        text: GOOD,
+        usage: { available: true, source: 'provider', inputTokens: 1, outputTokens: 101 },
+      }),
+    });
+    const totalErr = await runGuardReview({
+      root: totalRepo,
+      noScanners: true,
+      adapter: reportedFake.adapter,
+      env: {},
+    }).then(() => null, (e: Error) => e);
+    expect(totalErr).toBeInstanceOf(ReviewBudgetError);
+    expect((totalErr as ReviewBudgetError).limit).toBe('maxOutputTokensPerCall');
   });
 
   it('enforces maxRequests across retries', async () => {

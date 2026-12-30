@@ -214,7 +214,8 @@ describe('reviewer input blinding', () => {
     for (const loaded of loadAllCases()) {
       const { manifest, oracle } = loaded;
       const input = buildReviewerInput(loaded);
-      expect(input.caseId).toBe(manifest.id);
+      expect(input.reviewerId).toBe(manifest.reviewerId);
+      expect('caseId' in (input as unknown as Record<string, unknown>)).toBe(false);
       expect(input.requirements).toEqual(manifest.requirements);
       expect(input.candidatePatch.equals(fs.readFileSync(path.join(DEFAULT_REVIEW_ROOT, manifest.fixture.candidatePatch)))).toBe(true);
 

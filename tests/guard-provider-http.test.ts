@@ -41,11 +41,13 @@ describe('HTTP provider adapters', () => {
 
     const adapter = getProviderAdapter('openai');
     expect(adapter.transport).toBe('byok');
-    const result = await adapter.call(request({ apiKey: 'sk-test-key-123456' }));
+    const result = await adapter.call(request({ apiKey: 'sk-test-key-123456', maxOutputTokens: 1234 }));
     expect(result.text).toBe(GOOD);
     expect(result.usage).toEqual({ inputTokens: 120, outputTokens: 30, available: true, source: 'provider' });
     expect(result.diagnostics).not.toHaveProperty('apiKey');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const openAiBody = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(openAiBody.max_tokens).toBe(1234);
   });
 
   it('OpenAI reports unavailable usage when the API omits token counts', async () => {
@@ -107,9 +109,11 @@ describe('HTTP provider adapters', () => {
 
     const adapter = getProviderAdapter('ollama');
     expect(adapter.transport).toBe('local');
-    const result = await adapter.call(request({ model: 'llama3' }));
+    const result = await adapter.call(request({ model: 'llama3', maxOutputTokens: 777 }));
     expect(result.usage).toEqual({ inputTokens: 50, outputTokens: 10, available: true, source: 'provider' });
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.anything());
+    const ollamaBody = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(ollamaBody.options).toEqual({ num_predict: 777 });
   });
 
   it('honors timeout and cancellation signals and distinguishes them', async () => {

@@ -20,6 +20,10 @@ export const Sha256Schema = z
 export const SlugSchema = z
   .string()
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be lowercase words joined by hyphens');
+/** Opaque reviewer-facing identifier; carries no verdict, cause or source hint. */
+export const OpaqueReviewerIdSchema = z
+  .string()
+  .regex(/^rv-[a-f0-9]{12}$/, 'must be an opaque reviewer id (rv- followed by 12 lowercase hex characters)');
 
 /** Repository-relative, forward-slash path with no `..`, drive letter or leading slash. */
 export const RepoRelativePathSchema = z
@@ -50,6 +54,7 @@ export const CaseManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
     id: SlugSchema,
+    reviewerId: OpaqueReviewerIdSchema,
     split: SplitSchema,
     series: SlugSchema,
     title: z.string().min(1),
@@ -70,6 +75,13 @@ export const CaseManifestSchema = z
   })
   .strict()
   .superRefine((manifest, ctx) => {
+    if (manifest.reviewerId === manifest.id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['reviewerId'],
+        message: 'reviewerId must not equal the internal case id',
+      });
+    }
     if (manifest.source.baseCommit === manifest.source.candidateCommit) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -269,3 +281,127 @@ export type Oracle = z.infer<typeof OracleSchema>;
 export type Evidence = z.infer<typeof EvidenceSchema>;
 export type MatchSpec = z.infer<typeof MatchSpecSchema>;
 export type Baseline = z.infer<typeof BaselineSchema>;
+
+export const EvaluationModeSchema = z.enum(['scanners-only', 'rules', 'correctness', 'deep']);
+
+export const EvaluationBudgetsSchema = z
+  .object({
+    maxInputTokensPerCall: z.number().int().nonnegative(),
+    maxTotalInputTokens: z.number().int().nonnegative(),
+    maxOutputTokensPerCall: z.number().int().nonnegative(),
+    maxTotalOutputTokens: z.number().int().nonnegative(),
+    maxRequests: z.number().int().nonnegative(),
+    timeoutMs: z.number().int().positive(),
+    maxParallel: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const EvaluationSettingsSchema = z
+  .object({
+    scannerPolicy: z.enum(['enabled', 'disabled', 'scanners-only']),
+    contextPolicy: z.enum(['none', 'diff-only', 'selective', 'broker-routed']).optional(),
+    verification: z.enum(['none', 'same-model', 'second-model']).optional(),
+  })
+  .strict();
+
+export const ExperimentBudgetSchema = z
+  .object({
+    maxCases: z.number().int().positive(),
+    maxRequests: z.number().int().nonnegative(),
+    maxInputTokens: z.number().int().nonnegative(),
+    maxOutputTokens: z.number().int().nonnegative(),
+  })
+  .strict();
+
+const ProtocolModeSchema = z
+  .object({
+    mode: EvaluationModeSchema,
+    purpose: z.string().min(1),
+    settings: EvaluationSettingsSchema,
+    budgets: EvaluationBudgetsSchema,
+  })
+  .strict();
+
+export const EvaluationProtocolSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    protocolId: z.string().min(1),
+    frozenAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    status: z.literal('frozen'),
+    liveModelRunsAuthorized: z.boolean(),
+    modes: z.array(ProtocolModeSchema).min(1),
+    scannerPolicy: z.string().min(1),
+    splitPolicy: z
+      .object({
+        development: z.string().min(1),
+        calibration: z.string().min(1),
+        holdout: z.string().min(1),
+      })
+      .strict(),
+    blinding: z
+      .object({
+        reviewerIds: z.string().min(1),
+        adjudication: z.string().min(1),
+      })
+      .strict(),
+    adjudication: z
+      .object({
+        humanConfirmationRequired: z.boolean(),
+        agentLabelsAreProvisional: z.boolean(),
+        procedure: z.string().min(1),
+        pendingQueue: z.string().min(1),
+      })
+      .strict(),
+    metrics: z.array(z.string().min(1)).min(1),
+    statistics: z
+      .object({
+        pairedBootstrapSeed: z.number().int(),
+        pairedBootstrapIterations: z.number().int().positive(),
+        confidenceLevel: z.string().min(1),
+      })
+      .strict(),
+    experimentBudget: ExperimentBudgetSchema,
+    humanConfirmationRequired: z.array(z.string().min(1)).min(1),
+    notes: z.array(z.string().min(1)),
+  })
+  .strict()
+  .superRefine((protocol, ctx) => {
+    const seen = new Set<string>();
+    for (const entry of protocol.modes) {
+      if (seen.has(entry.mode)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['modes'],
+          message: `duplicate protocol mode: ${entry.mode}`,
+        });
+      }
+      seen.add(entry.mode);
+      if (entry.budgets.maxTotalOutputTokens < entry.budgets.maxOutputTokensPerCall) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['modes'],
+          message: `${entry.mode}: maxTotalOutputTokens must be >= maxOutputTokensPerCall`,
+        });
+      }
+      if (entry.settings.scannerPolicy === 'scanners-only' && entry.mode !== 'scanners-only') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['modes'],
+          message: `${entry.mode}: scannerPolicy scanners-only requires the scanners-only mode`,
+        });
+      }
+      if (entry.mode === 'scanners-only' && entry.settings.scannerPolicy !== 'scanners-only') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['modes'],
+          message: 'scanners-only mode requires scannerPolicy scanners-only',
+        });
+      }
+    }
+  });
+
+export type EvaluationMode = z.infer<typeof EvaluationModeSchema>;
+export type EvaluationBudgets = z.infer<typeof EvaluationBudgetsSchema>;
+export type EvaluationSettings = z.infer<typeof EvaluationSettingsSchema>;
+export type ExperimentBudget = z.infer<typeof ExperimentBudgetSchema>;
+export type EvaluationProtocol = z.infer<typeof EvaluationProtocolSchema>;

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "clean-update-cli",
+  "reviewerId": "rv-17ec79ed0a58",
   "split": "calibration",
   "series": "clean-update-cli",
   "title": "feat(cli): add skannr update",

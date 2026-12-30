@@ -1,6 +1,6 @@
 # Guard review-quality baseline report (R0)
 
-Generated at `2026-12-28T20:54:51.777Z` from baseline commit `92a1365188a49c8dc90773392f1f8ac1a6e88f90` (skannr 0.3.1, MIT) using raw records checked into this directory.
+Generated at `2026-12-29T17:58:01.579Z` from baseline commit `92a1365188a49c8dc90773392f1f8ac1a6e88f90` (skannr 0.3.1, MIT) using raw records checked into this directory.
 
 ## Authorization
 
@@ -11,9 +11,17 @@ Generated at `2026-12-28T20:54:51.777Z` from baseline commit `92a1365188a49c8dc9
 - The legacy Guard scanners-only reviewer performs deterministic scanners with no model or paid API call.
 - Live model or frontier comparisons require explicit authorization and separately recorded raw records.
 
+## Evaluation protocol
+
+- protocolId: `skannr-review-evaluation-gate0-v1`
+- protocol sha256: `e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee`
+- frozenAt: `2026-12-29`
+- protocol live model runs authorized: `false`
+
 ## Scope
 
 - included reviewer kinds: `legacy-guard-scanners-only`
+- included evaluation modes: `scanners-only`
 - semantic Guard LLM review included: `false`
 - This report contains no external-model reviewer. It is only a deterministic/scanners-only baseline, not the semantic Guard LLM review baseline, which has not been run and remains pending explicit authorization and separately recorded raw records.
 
@@ -33,6 +41,7 @@ Generated at `2026-12-28T20:54:51.777Z` from baseline commit `92a1365188a49c8dc9
 
 | Field | Value |
 | --- | --- |
+| evaluationModes | scanners-only |
 | toolVersion | 0.3.1 |
 | model | none |
 | modelVersion | none |
@@ -58,7 +67,7 @@ Generated at `2026-12-28T20:54:51.777Z` from baseline commit `92a1365188a49c8dc9
 | Attribution of matched findings | n/a (0/0) | n/a |
 | Clean noise (actionable findings per completed clean PR) | 0 actionable across 4/4 clean cases (confirmed FP 0, pending 0); per clean PR 0, per expected clean PR 0 | n/a |
 | Completeness (resolved findings) | 0/0 resolved; 0 pending; cases scored complete 11/11 (100.0%) | n/a |
-| Latency | p50 92 ms, p95 151 ms across 11 completed records | n/a |
+| Latency | p50 158 ms, p95 292 ms across 11 completed records | n/a |
 
 ### Usage
 
@@ -76,17 +85,17 @@ Reported, estimated and unavailable values are kept separate; unavailable is nev
 
 | Case | Split | Verdict | Record | Scoring | Defects matched | Severe matched | Findings | TP | Confirmed FP | Pending | Duplicate | Out of scope | New true defects | Clean actionable | Duration |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent-cli-forwarding | holdout | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 82 ms |
-| cache-stdout | holdout | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 73 ms |
-| clean-accuracy-harness | development | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 92 ms |
-| clean-benchmark-docs | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 104 ms |
-| clean-scanners-only | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 147 ms |
-| clean-update-cli | calibration | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 100 ms |
-| guard-core-symbol-review | development | defect | completed | complete | 0/4 | 0/2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 151 ms |
-| guard-kiro-provider | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 89 ms |
-| ranker-regex-metachar | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 91 ms |
-| telemetry-stdout | calibration | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 91 ms |
-| ts-skeleton-adapter-initial | holdout | defect | completed | complete | 0/2 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 122 ms |
+| agent-cli-forwarding | holdout | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 152 ms |
+| cache-stdout | holdout | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 115 ms |
+| clean-accuracy-harness | development | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 145 ms |
+| clean-benchmark-docs | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 165 ms |
+| clean-scanners-only | holdout | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 292 ms |
+| clean-update-cli | calibration | clean | completed | complete | 0/0 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 176 ms |
+| guard-core-symbol-review | development | defect | completed | complete | 0/4 | 0/2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 257 ms |
+| guard-kiro-provider | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 158 ms |
+| ranker-regex-metachar | calibration | defect | completed | complete | 0/1 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 151 ms |
+| telemetry-stdout | calibration | defect | completed | complete | 0/1 | 0/0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 149 ms |
+| ts-skeleton-adapter-initial | holdout | defect | completed | complete | 0/2 | 0/1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 216 ms |
 
 No failed, incomplete or missing records.
 

@@ -13,6 +13,7 @@ import {
   loadBaseline,
   type LoadedCase,
 } from '../src/review-benchmark/corpus';
+import { loadEvaluationProtocol, evaluationMetadataFor } from '../src/review-benchmark/protocol';
 import {
   LEGACY_GUARD_REVIEWER_ID,
   expectedSnapshotDescriptor,
@@ -40,6 +41,8 @@ import type { RunOptions } from '../src/guard/review-runner';
 
 const cases = loadAllCases();
 const baseline = loadBaseline();
+const protocol = loadEvaluationProtocol();
+const scannersOnlyEvaluation = evaluationMetadataFor(protocol, 'scanners-only', 'deterministic-replay');
 const byId = new Map(cases.map((loaded) => [loaded.manifest.id, loaded]));
 
 function caseOf(id: string): LoadedCase {
@@ -73,6 +76,7 @@ function baseRecord(overrides: Partial<RawReviewRecord> = {}): RawReviewRecord {
     schemaVersion: 1,
     caseId: loaded.manifest.id,
     reviewer,
+    evaluation: scannersOnlyEvaluation,
     snapshot: expectedSnapshotDescriptor(loaded, baseline),
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: '2026-01-01T00:00:01.000Z',

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "guard-core-symbol-review",
+  "reviewerId": "rv-40462ffd129d",
   "split": "development",
   "series": "guard-core-2026-07",
   "title": "feat: add skannr guard — AI-powered code review against team rules",

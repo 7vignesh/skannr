@@ -236,6 +236,8 @@ skannr guard --provider codex-cli --max-requests 4 --timeout-seconds 120
   "budgets": {
     "maxInputTokensPerCall": 24000,
     "maxTotalInputTokens": 100000,
+    "maxOutputTokensPerCall": 4096,
+    "maxTotalOutputTokens": 40960,
     "maxRequests": 10,
     "timeoutMs": 180000,
     "maxParallel": 2
@@ -250,7 +252,7 @@ Privacy modes: `standard` allows an explicitly configured provider and discloses
 
 Source filtering excludes `.env*`, home/credential paths (`.ssh`, `.aws`, `.npmrc`, keys, etc.), `.gitignore`/`.git/info/exclude` matches, `.git/`, `node_modules/`, generated/binary/lock/snapshot files, path traversal/absolute paths and any `exclude` patterns before files are read. Credential shapes and configured secrets are redacted from prompts before they reach a provider. `--offline`/review modes are read-only and reject `--fix`/`--dry-run`.
 
-Review flags: `--profile <name>`, `--privacy <standard|offline>`, `--offline`, `--provider <name>`, `--model <name>`, `--max-input-tokens-per-call <n>`, `--max-total-input-tokens <n>`, `--max-requests <n>`, `--timeout-seconds <n>`, `--max-parallel <n>` and repeatable `--exclude <pattern>`. `skannr guard config` validates and displays `.skannr/review.json` with secrets redacted.
+Review flags: `--profile <name>`, `--privacy <standard|offline>`, `--offline`, `--provider <name>`, `--model <name>`, `--max-input-tokens-per-call <n>`, `--max-total-input-tokens <n>`, `--max-output-tokens-per-call <n>`, `--max-total-output-tokens <n>`, `--max-requests <n>`, `--timeout-seconds <n>`, `--max-parallel <n>` and repeatable `--exclude <pattern>`. Output token caps are enforced per provider call (passed as the provider's max-output setting) and across the review total, using provider-reported output when available and a chars/4 response estimate otherwise. `skannr guard config` validates and displays `.skannr/review.json` with secrets redacted.
 
 ### Correctness mode (opt-in, advisory)
 
@@ -273,7 +275,7 @@ Each correctness finding is then checked by an independent, bounded semantic ref
 
 ### Deep mode (opt-in, bounded passes)
 
-`--mode deep` is an opt-in extension of correctness mode for changes worth a broader bounded review. It requires the same immutable Git snapshot, runs fresh read-only structured sessions, and never modifies files. Deterministic routing activates `functional_correctness` and `test_adequacy` for code changes, plus `compatibility`, `persistence_lifecycle`, `async_ordering` or `boundary` only when changed lines, paths or signatures provide relevant signals. Documentation-only changes skip every model pass. Deep mode starts from larger bounded budgets (24 requests, 250,000 estimated input tokens, 300 seconds) that remain overridable by flags, environment or `.skannr/review.json`; budget limits, timeouts or provider errors stop later passes while preserving completed findings and reporting actual per-pass coverage and termination reason.
+`--mode deep` is an opt-in extension of correctness mode for changes worth a broader bounded review. It requires the same immutable Git snapshot, runs fresh read-only structured sessions, and never modifies files. Deterministic routing activates `functional_correctness` and `test_adequacy` for code changes, plus `compatibility`, `persistence_lifecycle`, `async_ordering` or `boundary` only when changed lines, paths or signatures provide relevant signals. Documentation-only changes skip every model pass. Deep mode starts from larger bounded budgets (24 requests, 250,000 estimated input tokens, 4,096 output tokens per call, 98,304 total output tokens, 300 seconds) that remain overridable by flags, environment or `.skannr/review.json`; budget limits, timeouts or provider errors stop later passes while preserving completed findings and reporting actual per-pass coverage and termination reason.
 
 ```bash
 skannr guard --mode deep --staged --provider ollama --privacy offline --report

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T20:54:51.777Z",
+  "generatedAt": "2026-12-29T17:58:01.579Z",
   "baseline": {
     "commit": "92a1365188a49c8dc90773392f1f8ac1a6e88f90",
     "packageVersion": "0.3.1",
@@ -37,6 +37,12 @@
       }
     }
   },
+  "protocol": {
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "sha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "frozenAt": "2026-12-29",
+    "liveModelRunsAuthorized": false
+  },
   "authorization": {
     "liveModelRunsAuthorized": false,
     "liveModelRunsPerformed": false,
@@ -50,6 +56,9 @@
   "scope": {
     "includedReviewerKinds": [
       "legacy-guard-scanners-only"
+    ],
+    "includedEvaluationModes": [
+      "scanners-only"
     ],
     "semanticGuardReviewIncluded": false,
     "note": "This report contains no external-model reviewer. It is only a deterministic/scanners-only baseline, not the semantic Guard LLM review baseline, which has not been run and remains pending explicit authorization and separately recorded raw records."
@@ -84,6 +93,9 @@
           "osv-scanner if installed (otherwise reported as skipped)"
         ]
       },
+      "evaluationModes": [
+        "scanners-only"
+      ],
       "coverage": {
         "totalCases": 11,
         "completedCases": 11,
@@ -194,8 +206,8 @@
         },
         "latencyMs": {
           "sampleCount": 11,
-          "p50": 92,
-          "p95": 151
+          "p50": 158,
+          "p95": 292
         },
         "usage": {
           "inputTokens": {
@@ -280,7 +292,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 82,
+          "durationMs": 152,
           "findings": []
         },
         {
@@ -306,7 +318,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 73,
+          "durationMs": 115,
           "findings": []
         },
         {
@@ -332,7 +344,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 92,
+          "durationMs": 145,
           "findings": []
         },
         {
@@ -358,7 +370,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 104,
+          "durationMs": 165,
           "findings": []
         },
         {
@@ -384,7 +396,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 147,
+          "durationMs": 292,
           "findings": []
         },
         {
@@ -410,7 +422,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 100,
+          "durationMs": 176,
           "findings": []
         },
         {
@@ -436,7 +448,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 151,
+          "durationMs": 257,
           "findings": []
         },
         {
@@ -462,7 +474,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 89,
+          "durationMs": 158,
           "findings": []
         },
         {
@@ -488,7 +500,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 91,
+          "durationMs": 151,
           "findings": []
         },
         {
@@ -514,7 +526,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 91,
+          "durationMs": 149,
           "findings": []
         },
         {
@@ -540,7 +552,7 @@
           "cleanActionableFindings": 0,
           "mappedMatchedFindings": 0,
           "attributedMatchedFindings": 0,
-          "durationMs": 122,
+          "durationMs": 216,
           "findings": []
         }
       ],

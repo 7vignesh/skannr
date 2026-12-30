@@ -42,6 +42,8 @@ export interface GuardCliOptions {
   model?: string;
   maxInputTokensPerCall?: number;
   maxTotalInputTokens?: number;
+  maxOutputTokensPerCall?: number;
+  maxTotalOutputTokens?: number;
   maxRequests?: number;
   timeoutMs?: number;
   maxParallel?: number;
@@ -96,6 +98,8 @@ export async function runGuard(options: GuardCliOptions): Promise<{ result: Guar
     model: options.model,
     maxInputTokensPerCall: options.maxInputTokensPerCall,
     maxTotalInputTokens: options.maxTotalInputTokens,
+    maxOutputTokensPerCall: options.maxOutputTokensPerCall,
+    maxTotalOutputTokens: options.maxTotalOutputTokens,
     maxRequests: options.maxRequests,
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
@@ -305,11 +309,14 @@ export function formatGuardText(result: GuardResult): string {
     lines.push(
       `  Budgets: ${meta.usage.requests}/${meta.budgets.maxRequests} request(s), ` +
       `~${meta.usage.estimatedInputTokens}/${meta.budgets.maxTotalInputTokens} estimated input token(s), ` +
+      `output cap ${meta.budgets.maxOutputTokensPerCall}/call ${meta.budgets.maxTotalOutputTokens} total, ` +
       `${meta.budgets.maxParallel} parallel, ${meta.budgets.timeoutMs}ms timeout`,
     );
     const providerUsage = meta.usage.providerUsageAvailable
       ? `, provider reported ${meta.usage.providerInputTokens ?? '?'} in / ${meta.usage.providerOutputTokens ?? '?'} out`
-      : '';
+      : meta.usage.estimatedOutputTokens !== undefined
+        ? `, estimated ${meta.usage.estimatedOutputTokens} output token(s)`
+        : '';
     lines.push(`  Usage: ${meta.usage.source} (${meta.usage.note}${providerUsage})`);
     if (meta.excluded && meta.excluded.length > 0) {
       lines.push(`  Excluded from model input: ${meta.excluded.length} file(s)`);

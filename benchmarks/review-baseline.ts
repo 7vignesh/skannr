@@ -19,9 +19,14 @@ import {
 } from '../src/review-benchmark/corpus';
 import {
   LEGACY_GUARD_REVIEWER_ID,
-  runLegacyGuardScannersOnly,
   writeCaseRecord,
 } from '../src/review-benchmark/runner';
+import {
+  ExperimentBudgetLedger,
+  runEvaluationCase,
+  verifyDeterministicReplay,
+} from '../src/review-benchmark/evaluation';
+import { loadEvaluationProtocol, type LoadedEvaluationProtocol } from '../src/review-benchmark/protocol';
 import {
   loadAdjudications,
   loadRawRecords,
@@ -38,27 +43,33 @@ import type { GuardResult } from '../src/guard/types';
 import type { RunOptions } from '../src/guard/review-runner';
 
 const USAGE =
-  'Usage: npm run bench:review [-- --report-only] [--root <dir>]\n' +
+  'Usage: npm run bench:review [-- --report-only] [--replay] [--root <dir>]\n' +
   '  Runs the pinned legacy Guard scanners-only reviewer on every corpus case\n' +
   '  (no model, no paid call), writes raw records under records/ and writes\n' +
   '  reports/baseline.json and reports/baseline.md.\n' +
   '  --report-only  Skip the runner and score existing raw records only.\n' +
+  '  --replay       Verify committed raw records against the frozen protocol,\n' +
+  '                 corpus fixtures and blinded reviewer inputs without running.\n' +
   '  --root <dir>   Review benchmark root (default benchmarks/review).\n';
 
 export interface CliArgs {
   root?: string;
   reportOnly: boolean;
+  replay: boolean;
   help: boolean;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
   let root: string | undefined;
   let reportOnly = false;
+  let replay = false;
   let help = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--report-only') {
       reportOnly = true;
+    } else if (arg === '--replay') {
+      replay = true;
     } else if (arg === '--help' || arg === '-h') {
       help = true;
     } else if (arg === '--root') {
@@ -70,7 +81,10 @@ export function parseArgs(argv: string[]): CliArgs {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  return { root, reportOnly, help };
+  if (replay && reportOnly) {
+    throw new Error('--replay cannot be combined with --report-only');
+  }
+  return { root, reportOnly, replay, help };
 }
 
 /**
@@ -128,6 +142,8 @@ export interface BaselineRunOptions {
   log?: (message: string) => void;
   runReview?: (options: RunOptions) => Promise<GuardResult>;
   now?: () => number;
+  protocol?: LoadedEvaluationProtocol;
+  ledger?: ExperimentBudgetLedger;
 }
 
 export interface BaselineRunResult {
@@ -145,15 +161,21 @@ export async function runBaseline(options: BaselineRunOptions = {}): Promise<Bas
     throw new Error(`Corpus validation failed:\n${validation.problems.map((p) => `  - ${p}`).join('\n')}`);
   }
   const baseline = loadBaseline(root);
+  const protocol = options.protocol ?? loadEvaluationProtocol(root);
+  const ledger = options.ledger ?? new ExperimentBudgetLedger(protocol.protocol.experimentBudget);
   const cases = validation.cases;
   const recordsWritten: string[] = [];
 
   if (!options.reportOnly) {
     const recordsDir = path.join(root, 'records', LEGACY_GUARD_REVIEWER_ID);
     for (const loaded of cases) {
-      const record = await runLegacyGuardScannersOnly(loaded, {
+      const record = await runEvaluationCase(loaded, {
         root,
         baseline,
+        protocol,
+        mode: 'scanners-only',
+        execution: 'deterministic-replay',
+        ledger,
         ...(options.runReview ? { runReview: options.runReview } : {}),
         ...(options.now ? { now: options.now } : {}),
       });
@@ -171,6 +193,7 @@ export async function runBaseline(options: BaselineRunOptions = {}): Promise<Bas
     cases,
     baseline,
     datasets,
+    protocol,
     generatedAt: options.generatedAt ?? new Date().toISOString(),
     root,
     liveModelRunsPerformed: datasets.some((dataset) => dataset.reviewer.kind === 'external-model'),
@@ -191,6 +214,16 @@ async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(USAGE);
+    return 0;
+  }
+  if (args.replay) {
+    const replay = verifyDeterministicReplay(path.resolve(args.root ?? DEFAULT_REVIEW_ROOT));
+    for (const problem of replay.problems) process.stderr.write(`${problem}\n`);
+    if (replay.problems.length > 0) return 1;
+    process.stdout.write(
+      `Deterministic replay verified: ${replay.records.length} record(s), ` +
+      `protocol ${replay.protocol?.protocol.protocolId} (${replay.protocol?.sha256.slice(0, 12)})\n`,
+    );
     return 0;
   }
   const result = await runBaseline({
