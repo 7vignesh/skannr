@@ -166,7 +166,11 @@ describe('typed CLI provider adapters (#47)', () => {
     const runner = makeRunner(GOOD);
     const calls = await Promise.all(
       expected.map((spec) =>
-        getProviderAdapter(spec.name, { runner }).call(request({ restricted: true, model: 'a-model' })),
+        getProviderAdapter(spec.name, { runner }).call(request({
+          restricted: true,
+          model: 'a-model',
+          maxOutputTokens: 99,
+        })),
       ),
     );
     expect(calls).toHaveLength(4);
@@ -176,13 +180,84 @@ describe('typed CLI provider adapters (#47)', () => {
 
     expect(argsFor('claude')).toEqual(['--print', '--permission-mode', 'plan', '--model', 'a-model']);
     expect(argsFor('gemini')).toEqual(['-m', 'a-model', '--approval-mode', 'plan', '-p', 'SYSTEM RULES\n\nUSER DIFF']);
-    expect(argsFor('kiro-cli')).toEqual(['chat', '--no-interactive', '--trust-tools=']);
+    expect(argsFor('kiro-cli')).toEqual([
+      'chat', '--no-interactive', '--trust-tools=', '--model', 'a-model',
+    ]);
     expect(argsFor('codex')).toEqual([
       'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-m', 'a-model', '-',
     ]);
     for (const [command, args] of runner.mock.calls) {
       const all = [command, ...args].join(' ');
       expect(all).not.toMatch(/\b(cat|continue|resume)\b/);
+      // CLI adapters do not expose a provider-side max output token flag.
+      expect(args).not.toContain('99');
+    }
+  });
+
+  it('trims model ids and omits blank model pins for every CLI', async () => {
+    const runner = makeRunner(GOOD);
+    await createCliAdapter('kiro-cli', {}, runner).call(request({ model: '   ', restricted: true }));
+    await createCliAdapter('codex-cli', {}, runner).call(request({ model: '  gpt-5-codex  ', restricted: true }));
+    await createCliAdapter('claude-cli', {}, runner).call(request({ model: '  claude-x  ', restricted: true }));
+    await createCliAdapter('gemini-cli', {}, runner).call(request({ model: '  gemini-x  ', restricted: true }));
+
+    const argsFor = (command: string): string[] =>
+      runner.mock.calls.find(([c]) => c === command)![1];
+    expect(argsFor('kiro-cli')).toEqual(['chat', '--no-interactive', '--trust-tools=']);
+    expect(argsFor('codex')).toEqual([
+      'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-m', 'gpt-5-codex', '-',
+    ]);
+    expect(argsFor('claude')).toEqual(['--print', '--permission-mode', 'plan', '--model', 'claude-x']);
+    expect(argsFor('gemini')).toEqual(['-m', 'gemini-x', '--approval-mode', 'plan', '-p', 'SYSTEM RULES\n\nUSER DIFF']);
+  });
+
+  it('fails a Kiro call whose successful exit warns that the requested model was not honored', async () => {
+    const runner: ProcessRunner = async () => ({
+      status: 0,
+      stdout: GOOD,
+      stderr: 'warning: could not set model "kiro-missing"; continuing with default model',
+    });
+    const adapter = createCliAdapter('kiro-cli', {}, runner);
+    const err = await adapter.call(request({ model: 'kiro-missing', restricted: true }))
+      .then(() => null, (e: ProviderError) => e);
+    expect(err?.code).toBe('configuration');
+    expect(err?.message).toMatch(/could not honor requested model "kiro-missing"/);
+    expect(err?.message).toContain('could not set model');
+
+    // No model pin was requested, so the same warning cannot label a model run.
+    const unpinned = await adapter.call(request({ model: '   ', restricted: true }));
+    expect(unpinned.text).toContain('"status":"pass"');
+  });
+
+  it('accepts Kiro stderr progress lines when the model pin is honored', async () => {
+    const runner: ProcessRunner = async () => ({
+      status: 0,
+      stdout: GOOD,
+      stderr: ' ▸ Credits: 0.42 • Time: 12s',
+    });
+    const result = await createCliAdapter('kiro-cli', {}, runner).call(
+      request({ model: 'kiro-model-x', restricted: true }),
+    );
+    expect(result.text).toContain('"status":"pass"');
+  });
+
+  it('recognizes Kiro-style authentication failures without leaking credentials', async () => {
+    const messages = [
+      'Not authenticated. Please run "kiro-cli login" to sign in.',
+      'Failed to get auth token. Authorization: Bearer sk-super-secret-value-123456',
+    ];
+    for (const stderr of messages) {
+      const runner: ProcessRunner = async () => ({ status: 1, stdout: '', stderr });
+      const adapter = createCliAdapter('kiro-cli', {}, runner);
+      const auth = await adapter.call(request({
+        model: 'kiro-model-x',
+        apiKey: 'sk-super-secret-value-123456',
+        restricted: true,
+      })).then(() => null, (e: ProviderError) => e);
+      expect(auth?.code).toBe('authentication');
+      expect(auth?.message).toMatch(/authentication failed/i);
+      expect(auth?.message).toContain('kiro-cli login');
+      expect(auth?.message).not.toContain('sk-super-secret-value-123456');
     }
   });
 

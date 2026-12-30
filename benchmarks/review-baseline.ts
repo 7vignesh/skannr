@@ -28,6 +28,15 @@ import {
 } from '../src/review-benchmark/evaluation';
 import { loadEvaluationProtocol, type LoadedEvaluationProtocol } from '../src/review-benchmark/protocol';
 import {
+  isSemanticEvaluationMode,
+  isSubscriptionBenchmarkProvider,
+  runSubscriptionBenchmark,
+  SEMANTIC_EVALUATION_MODES,
+  SUBSCRIPTION_BENCHMARK_PROVIDERS,
+  type SemanticEvaluationMode,
+  type SubscriptionBenchmarkProvider,
+} from '../src/review-benchmark/subscription';
+import {
   loadAdjudications,
   loadRawRecords,
   type ReviewerDescriptor,
@@ -44,19 +53,30 @@ import type { RunOptions } from '../src/guard/review-runner';
 
 const USAGE =
   'Usage: npm run bench:review [-- --report-only] [--replay] [--root <dir>]\n' +
+  '       npm run bench:review -- --provider <kiro-cli|codex-cli> --model <id> [--mode <mode>] [--case <id>]... [--root <dir>]\n' +
   '  Runs the pinned legacy Guard scanners-only reviewer on every corpus case\n' +
   '  (no model, no paid call), writes raw records under records/ and writes\n' +
   '  reports/baseline.json and reports/baseline.md.\n' +
   '  --report-only  Skip the runner and score existing raw records only.\n' +
   '  --replay       Verify committed raw records against the frozen protocol,\n' +
   '                 corpus fixtures and blinded reviewer inputs without running.\n' +
-  '  --root <dir>   Review benchmark root (default benchmarks/review).\n';
+  '  --root <dir>   Review benchmark root (default benchmarks/review).\n' +
+  '  --provider <name>  Prepare a subscription CLI benchmark arm (no fallback).\n' +
+  '                 Refuses before discovery/calls unless the protocol authorizes\n' +
+  '                 live model runs; frozen Gate 0 does not authorize them.\n' +
+  '  --model <id>   Model id recorded and passed to the selected CLI.\n' +
+  '  --mode <mode>  rules | correctness | deep (default: rules).\n' +
+  '  --case <id>    Run only this corpus case (repeatable; requires --provider).\n';
 
 export interface CliArgs {
   root?: string;
   reportOnly: boolean;
   replay: boolean;
   help: boolean;
+  provider?: SubscriptionBenchmarkProvider;
+  model?: string;
+  mode?: SemanticEvaluationMode;
+  caseIds?: string[];
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -64,6 +84,10 @@ export function parseArgs(argv: string[]): CliArgs {
   let reportOnly = false;
   let replay = false;
   let help = false;
+  let provider: SubscriptionBenchmarkProvider | undefined;
+  let model: string | undefined;
+  let mode: SemanticEvaluationMode | undefined;
+  const caseIds: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--report-only') {
@@ -77,6 +101,42 @@ export function parseArgs(argv: string[]): CliArgs {
       if (!value || value.startsWith('--')) throw new Error('--root requires a directory');
       root = value;
       i += 1;
+    } else if (arg === '--provider') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--provider requires one of: ' + SUBSCRIPTION_BENCHMARK_PROVIDERS.join(', '));
+      }
+      if (!isSubscriptionBenchmarkProvider(value)) {
+        throw new Error(
+          `Unsupported subscription provider: ${value}. Supported: ${SUBSCRIPTION_BENCHMARK_PROVIDERS.join(', ')}`,
+        );
+      }
+      provider = value;
+      i += 1;
+    } else if (arg === '--model') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) throw new Error('--model requires a model id');
+      model = value;
+      i += 1;
+    } else if (arg === '--mode') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--mode requires one of: ' + SEMANTIC_EVALUATION_MODES.join(', '));
+      }
+      if (!isSemanticEvaluationMode(value)) {
+        throw new Error(
+          `Unsupported subscription benchmark mode: ${value}. Supported: ${SEMANTIC_EVALUATION_MODES.join(', ')}`,
+        );
+      }
+      mode = value;
+      i += 1;
+    } else if (arg === '--case') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--') || !value.trim()) {
+        throw new Error('--case requires a case id');
+      }
+      caseIds.push(value.trim());
+      i += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -84,7 +144,35 @@ export function parseArgs(argv: string[]): CliArgs {
   if (replay && reportOnly) {
     throw new Error('--replay cannot be combined with --report-only');
   }
-  return { root, reportOnly, replay, help };
+  const subscriptionRequested =
+    provider !== undefined || model !== undefined || mode !== undefined || caseIds.length > 0;
+  if (subscriptionRequested) {
+    if (replay || reportOnly) {
+      throw new Error('--provider/--model/--mode/--case cannot be combined with --replay or --report-only');
+    }
+    if (provider && !model) {
+      throw new Error('--provider requires --model so the reviewer model is explicit');
+    }
+    if (model && !provider) {
+      throw new Error('--model requires --provider');
+    }
+    if (mode && !provider) {
+      throw new Error('--mode requires --provider');
+    }
+    if (caseIds.length > 0 && !provider) {
+      throw new Error('--case requires --provider');
+    }
+  }
+  return {
+    root,
+    reportOnly,
+    replay,
+    help,
+    ...(provider ? { provider } : {}),
+    ...(model ? { model } : {}),
+    ...(mode ? { mode } : {}),
+    ...(caseIds.length > 0 ? { caseIds } : {}),
+  };
 }
 
 /**
@@ -223,6 +311,21 @@ async function main(): Promise<number> {
     process.stdout.write(
       `Deterministic replay verified: ${replay.records.length} record(s), ` +
       `protocol ${replay.protocol?.protocol.protocolId} (${replay.protocol?.sha256.slice(0, 12)})\n`,
+    );
+    return 0;
+  }
+  if (args.provider) {
+    const result = await runSubscriptionBenchmark({
+      root: args.root,
+      provider: args.provider,
+      model: args.model!,
+      mode: args.mode ?? 'rules',
+      ...(args.caseIds ? { caseIds: args.caseIds } : {}),
+      log: (message) => process.stderr.write(`${message}\n`),
+    });
+    process.stdout.write(
+      `Subscription benchmark: ${result.records.length} record(s), reviewer ${result.reviewer.id}, ` +
+      `provider ${result.provider} ${result.discovery.version ?? 'unknown'}, mode ${result.mode}\n`,
     );
     return 0;
   }

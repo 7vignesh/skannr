@@ -316,6 +316,61 @@ is checked after each call, and exceeding either cap fails with
 `ReviewBudgetError`. These budgets appear in record `evaluation.budgets` and
 Guard usage metadata (`estimatedOutputTokens` when provider usage is missing).
 
+## Subscription-backed execution (prepared, inert under frozen Gate 0)
+
+`src/review-benchmark/subscription.ts` adds a separate execution path for two
+explicitly selected subscription CLI transports: `kiro-cli` (first) and the
+existing `codex-cli` adapter. It never auto-detects or falls back to another
+provider or model, never buys credits, never adds a per-call API key and never
+converts subscription usage into a USD price.
+
+```bash
+npm run bench:review -- --provider kiro-cli --model <model-id> [--mode rules|correctness|deep] [--case <id>]...
+npm run bench:review -- --provider codex-cli --model <model-id> [--mode rules|correctness|deep] [--case <id>]...
+```
+
+`--case <id>` is repeatable and requires `--provider`; without it every corpus
+case is selected. Only `provider-default` effort is supported, because no CLI
+effort override is passed and a non-default effort is refused rather than
+recorded falsely. When an explicit `--model` is supplied, a Kiro stderr warning
+that the model could not be set fails the call as a configuration error instead
+of recording a different model as completed; Kiro-style `Not authenticated` /
+`Failed to get auth` / login hints map to authentication errors. A prepared
+five-case calibration plan with exact commands, model selection, credit
+monitoring and stop criteria (not executed) is in
+[`KIRO_CALIBRATION.md`](KIRO_CALIBRATION.md).
+
+Under the frozen Gate 0 protocol (`liveModelRunsAuthorized: false`) the command
+refuses before provider discovery or any CLI call. The path is prepared for an
+explicitly authorized protocol later; it does not change `protocol.json` or
+authorize live inference. Tests use temporary protocol copies with
+authorization enabled plus injected fake process runners and never perform live
+inference.
+
+When authorized, each selected case is materialized and run through the normal
+Guard review pipeline with `execution: live-provider` and the protocol budgets
+recorded in the reviewer descriptor and evaluation record. Raw records are
+written under `records/<provider>/` and existing records with a different
+reviewer descriptor are refused rather than overwritten. Report generation is
+not part of this command; scoring existing records still requires the normal
+baseline/protocol authorization.
+
+Provider capability and usage limits are recorded explicitly in the reviewer
+descriptor and provider profile:
+
+| Provider | Transport | Usage reporting | Output token cap | Model selection | Tools |
+|---|---|---|---|---|---|
+| Kiro CLI | subscription (`kiro-cli chat --no-interactive --trust-tools= [--model <id>]`, prompt on stdin) | estimated only (chars/4); Kiro does not report token usage here | after-call Guard budget only; no provider flag | `--model <id>` | none (`--trust-tools=`) |
+| Codex CLI | subscription (`codex exec --json --sandbox read-only --skip-git-repo-check [-m <id>] -`, prompt on stdin) | provider-reported when JSON events include token usage, otherwise chars/4 estimate | after-call Guard budget only; no provider flag | `-m <id>` | read-only sandbox |
+
+Both providers record `costUsd` as `unavailable` (no confirmed price schedule),
+require `review`, `structuredJson`, `freshSession`, `readOnly` and (for
+`correctness`/`deep`) `verification` capabilities, and reject adapters whose
+`reportsUsage` claim disagrees with the profile's truthful capability. Guard
+does not pass a provider-side output token ceiling; `maxOutputTokensPerCall`
+and `maxTotalOutputTokens` are enforced from reported or estimated output after
+each call, and the limitation is recorded in record notes.
+
 ## Tests
 
 Deterministic offline Jest tests run in the existing `npm test` workflow:
