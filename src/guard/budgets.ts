@@ -45,8 +45,10 @@ export class ReviewBudgetTracker {
   private reportingCalls = 0;
   private providerInputTotal = 0;
   private providerOutputTotal = 0;
+  private providerCreditsTotal = 0;
   private hasProviderInput = false;
   private hasProviderOutput = false;
+  private hasProviderCredits = false;
   private reservedOutputTokens = 0;
   private pendingOutputReservations: number[] = [];
   private countedOutputTokens = 0;
@@ -149,6 +151,10 @@ export class ReviewBudgetTracker {
         countedOutput = usage.outputTokens;
       }
     }
+    if (typeof usage.credits === 'number' && Number.isFinite(usage.credits) && usage.credits >= 0) {
+      this.hasProviderCredits = true;
+      this.providerCreditsTotal += usage.credits;
+    }
     if (countedOutput === undefined && outputText !== undefined) {
       countedOutput = estimateTokens(outputText);
       if (countedOutput > 0) {
@@ -207,6 +213,9 @@ export class ReviewBudgetTracker {
       providerUsageComplete,
       ...(this.hasProviderInput ? { providerInputTokens: this.providerInputTotal } : {}),
       ...(this.hasProviderOutput ? { providerOutputTokens: this.providerOutputTotal } : {}),
+      ...(this.hasProviderCredits
+        ? { providerCredits: Math.round(this.providerCreditsTotal * 1_000_000) / 1_000_000 }
+        : {}),
       ...(this.hasEstimatedOutput ? { estimatedOutputTokens: this.estimatedOutputTotal } : {}),
       source,
       note,

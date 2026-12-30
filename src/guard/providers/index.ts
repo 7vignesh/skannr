@@ -22,6 +22,7 @@ export const PROVIDER_NAMES: ProviderName[] = [
   'gemini-cli',
   'kiro-cli',
   'codex-cli',
+  'qoder-cli',
 ];
 
 export interface ProviderAdapterOptions {
@@ -49,6 +50,8 @@ export function getProviderAdapter(
       return createCliAdapter('kiro-cli', {}, runner);
     case 'codex-cli':
       return createCliAdapter('codex-cli', {}, runner);
+    case 'qoder-cli':
+      return createCliAdapter('qoder-cli', {}, runner);
     default: {
       const unknown = name as string;
       throw new ProviderError('configuration', unknown, `Unsupported provider: ${unknown}`);
@@ -91,6 +94,6 @@ export async function verifyProviderCapability(
 
 export * from './types';
 export * from './errors';
-export { createCliAdapter, parseCodexCliOutput, parseVersion } from './cli';
+export { createCliAdapter, parseCodexCliOutput, parseQoderCliOutput, parseVersion } from './cli';
 export { defaultProcessRunner, runProcess } from './process';
 export { isLoopbackUrl } from './http';

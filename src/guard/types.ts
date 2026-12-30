@@ -169,6 +169,8 @@ export interface ReviewUsageSummary {
   providerUsageComplete: boolean;
   providerInputTokens?: number;
   providerOutputTokens?: number;
+  /** Provider-reported subscription credits consumed across requests, when emitted. */
+  providerCredits?: number;
   /** Output tokens estimated from response text when the provider omitted usage. */
   estimatedOutputTokens?: number;
   source: 'provider' | 'mixed' | 'estimated' | 'none';
@@ -209,8 +211,8 @@ export interface GuardResult {
 
 /** Guard configuration (provider, model, etc.). */
 export interface GuardConfig {
-  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama' */
-  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'ollama';
+  /** LLM provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'qoder-cli' | 'ollama' */
+  provider: 'gemini' | 'openai' | 'claude-cli' | 'gemini-cli' | 'kiro-cli' | 'codex-cli' | 'qoder-cli' | 'ollama';
   /** Model name (e.g. 'gemini-2.0-flash-exp', 'gpt-4o'). */
   model: string;
   /** API key (resolved from env if not set). Only needed for 'gemini' and 'openai' providers. */

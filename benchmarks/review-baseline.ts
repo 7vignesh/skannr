@@ -53,7 +53,7 @@ import type { RunOptions } from '../src/guard/review-runner';
 
 const USAGE =
   'Usage: npm run bench:review [-- --report-only] [--replay] [--root <dir>]\n' +
-  '       npm run bench:review -- --provider <kiro-cli|codex-cli> --model <id> [--mode <mode>] [--case <id>]... [--root <dir>]\n' +
+  '       npm run bench:review -- --provider <kiro-cli|codex-cli|qoder-cli> --model <id> [--mode <mode>] [--case <id>]... [--root <dir>]\n' +
   '  Runs the pinned legacy Guard scanners-only reviewer on every corpus case\n' +
   '  (no model, no paid call), writes raw records under records/ and writes\n' +
   '  reports/baseline.json and reports/baseline.md.\n' +

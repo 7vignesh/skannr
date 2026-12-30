@@ -12,6 +12,7 @@ import {
   createCliAdapter,
   discoverProvider,
   getProviderAdapter,
+  parseQoderCliOutput,
   ProviderError,
   runProcess,
   verifyProviderCapability,
@@ -103,6 +104,7 @@ describe('typed CLI provider adapters (#47)', () => {
     'gemini-cli': '0.1.0',
     'kiro-cli': 'kiro-cli 3.9.0',
     'codex-cli': 'codex-cli 0.50.0',
+    'qoder-cli': '1.2.8',
   };
 
   type MockRunner = jest.Mock<Promise<ProcessRunResult>, [string, string[], ProcessRunOptions?]>;
@@ -113,7 +115,8 @@ describe('typed CLI provider adapters (#47)', () => {
         const name = command === 'kiro-cli' ? 'kiro-cli'
           : command === 'claude' ? 'claude-cli'
             : command === 'gemini' ? 'gemini-cli'
-              : 'codex-cli';
+              : command === 'qodercli' ? 'qoder-cli'
+                : 'codex-cli';
         return ok(versionOutputs[name]);
       }
       return ok(stdout);
@@ -137,6 +140,16 @@ describe('typed CLI provider adapters (#47)', () => {
     { name: 'gemini-cli' as const, command: 'gemini', base: ['-p'], stdin: undefined, argPrompt: true },
     { name: 'kiro-cli' as const, command: 'kiro-cli', base: ['chat', '--no-interactive', '--trust-tools='], stdin: 'SYSTEM RULES\n\nUSER DIFF', argPrompt: false },
     { name: 'codex-cli' as const, command: 'codex', base: ['exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-'], stdin: 'SYSTEM RULES\n\nUSER DIFF', argPrompt: false },
+    {
+      name: 'qoder-cli' as const,
+      command: 'qodercli',
+      base: [
+        '--tools', '', '--print', '--output-format', 'json', '--no-session-persistence',
+        '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', 'user',
+      ],
+      stdin: 'SYSTEM RULES\n\nUSER DIFF',
+      argPrompt: false,
+    },
   ];
 
   it.each(expected)('$name uses argv/stdin with no cat or $(...), and keeps legacy flags', async (spec) => {
@@ -173,7 +186,7 @@ describe('typed CLI provider adapters (#47)', () => {
         })),
       ),
     );
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(5);
 
     const argsFor = (command: string): string[] =>
       runner.mock.calls.find(([c]) => c === command)![1];
@@ -186,11 +199,20 @@ describe('typed CLI provider adapters (#47)', () => {
     expect(argsFor('codex')).toEqual([
       'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-m', 'a-model', '-',
     ]);
+    expect(argsFor('qodercli')).toEqual([
+      '--tools', '', '--print', '--output-format', 'json', '--no-session-persistence',
+      '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', 'user',
+      '--model', 'a-model', '--max-output-tokens', '99',
+    ]);
     for (const [command, args] of runner.mock.calls) {
       const all = [command, ...args].join(' ');
       expect(all).not.toMatch(/\b(cat|continue|resume)\b/);
-      // CLI adapters do not expose a provider-side max output token flag.
-      expect(args).not.toContain('99');
+      if (command === 'qodercli') {
+        expect(args).toEqual(expect.arrayContaining(['--max-output-tokens', '99']));
+      } else {
+        // Other CLI adapters do not expose a provider-side max output token flag.
+        expect(args).not.toContain('99');
+      }
     }
   });
 
@@ -200,6 +222,7 @@ describe('typed CLI provider adapters (#47)', () => {
     await createCliAdapter('codex-cli', {}, runner).call(request({ model: '  gpt-5-codex  ', restricted: true }));
     await createCliAdapter('claude-cli', {}, runner).call(request({ model: '  claude-x  ', restricted: true }));
     await createCliAdapter('gemini-cli', {}, runner).call(request({ model: '  gemini-x  ', restricted: true }));
+    await createCliAdapter('qoder-cli', {}, runner).call(request({ model: '  Qwen4-Max  ', restricted: true }));
 
     const argsFor = (command: string): string[] =>
       runner.mock.calls.find(([c]) => c === command)![1];
@@ -209,6 +232,11 @@ describe('typed CLI provider adapters (#47)', () => {
     ]);
     expect(argsFor('claude')).toEqual(['--print', '--permission-mode', 'plan', '--model', 'claude-x']);
     expect(argsFor('gemini')).toEqual(['-m', 'gemini-x', '--approval-mode', 'plan', '-p', 'SYSTEM RULES\n\nUSER DIFF']);
+    expect(argsFor('qodercli')).toEqual([
+      '--tools', '', '--print', '--output-format', 'json', '--no-session-persistence',
+      '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', 'user',
+      '--model', 'Qwen4-Max',
+    ]);
   });
 
   it('fails a Kiro call whose successful exit warns that the requested model was not honored', async () => {
@@ -420,6 +448,195 @@ describe('Codex structured output and malformed replies', () => {
     });
     expect(result.diagnostics?.args).toEqual(expect.arrayContaining([expect.stringMatching(/^<prompt:\d+ chars>$/)]));
     expect(JSON.stringify(result.diagnostics)).not.toContain('TOPSECRET');
+  });
+});
+
+describe('Qoder CLI structured output, credits, errors and model pinning', () => {
+  it('parses single -o json SDKResultMessage with cached input tokens, total_credits and reportedModels', async () => {
+    const payload = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: {
+        input_tokens: 120,
+        cache_read_input_tokens: 150,
+        cache_creation_input_tokens: 50,
+        output_tokens: 64,
+      },
+      total_credits: 1.25,
+      modelUsage: {
+        smodel: { inputTokens: 120, cacheReadInputTokens: 150, cacheCreationInputTokens: 50, outputTokens: 64, credits: 1.25 },
+      },
+    });
+    const runner: ProcessRunner = async (_command, args) => {
+      if (args[0] === '--version') return ok('1.2.8');
+      return ok(payload);
+    };
+    const details = await runLlmReviewWithDetails(
+      { provider: 'qoder-cli', model: 'Sonus' },
+      rules,
+      units,
+      { runner, restricted: true, validateCapability: true },
+    );
+    expect(details.response.status).toBe('pass');
+    expect(details.calls).toHaveLength(1);
+    expect(details.calls[0].usage).toEqual({
+      inputTokens: 320,
+      outputTokens: 64,
+      credits: 1.25,
+      available: true,
+      source: 'provider',
+    });
+    expect(details.calls[0].diagnostics?.reportedModels).toEqual(['smodel']);
+  });
+
+  it('omits --max-output-tokens for sub-1 fractional values and falls back to assistant text when result is empty', async () => {
+    const runner = jest.fn(async () => ok(GOOD)) as unknown as ProcessRunner;
+    await createCliAdapter('qoder-cli', {}, runner).call({
+      purpose: 'review',
+      systemPrompt: 's',
+      userPrompt: 'u',
+      model: 'Sonus',
+      maxOutputTokens: 0.5,
+      restricted: true,
+    });
+    const [, args] = (runner as unknown as jest.Mock).mock.calls[0];
+    expect(args).not.toContain('--max-output-tokens');
+
+    const streamWithEmptyResult = [
+      JSON.stringify({ type: 'system', subtype: 'init', model: 'Sonus' }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: GOOD }],
+          usage: { input_tokens: 50, output_tokens: 10, credits: 0 },
+        },
+      }),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: '',
+        total_credits: 0,
+      }),
+    ].join('\n');
+    const parsed = parseQoderCliOutput(streamWithEmptyResult);
+    expect(parsed.text).toBe(GOOD);
+    expect(parsed.usage).toEqual({
+      inputTokens: 50,
+      outputTokens: 10,
+      credits: 0,
+      available: true,
+      source: 'provider',
+    });
+    expect(parsed.reportedModels).toEqual(['Sonus']);
+  });
+
+  it('does not double-count assistant request credits when result.total_credits is present', () => {
+    const stream = [
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: GOOD }],
+          usage: { input_tokens: 100, output_tokens: 20, credits: 0.4, billable: true },
+        },
+      }),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: GOOD,
+        total_credits: 0.4,
+        modelUsage: {
+          sonus: { inputTokens: 100, outputTokens: 20, credits: 0.4 },
+        },
+      }),
+    ].join('\n');
+    const parsed = parseQoderCliOutput(stream);
+    expect(parsed.text).toBe(GOOD);
+    expect(parsed.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 20,
+      credits: 0.4,
+      available: true,
+      source: 'provider',
+    });
+  });
+
+  it('maps Qoder CLI exit codes (41, 42, 52, 130) and JSON result error codes cleanly', async () => {
+    const callWith = (res: ProcessRunResult, model = 'Qwen4-Max') =>
+      createCliAdapter('qoder-cli', {}, async () => res).call({
+        purpose: 'review',
+        systemPrompt: 's',
+        userPrompt: 'u',
+        model,
+        apiKey: 'sk-super-secret-value-123456',
+        restricted: true,
+      }).then(() => null, (e: ProviderError) => e);
+
+    const exit41 = await callWith({ status: 41, stdout: '', stderr: 'token expired Bearer sk-super-secret-value-123456' });
+    expect(exit41?.code).toBe('authentication');
+    expect(exit41?.message).toContain('qodercli login');
+    expect(exit41?.message).not.toContain('sk-super-secret-value-123456');
+
+    const exit42 = await callWith({ status: 42, stdout: '', stderr: 'unknown model "BadModel"' });
+    expect(exit42?.code).toBe('configuration');
+
+    const exit130 = await callWith({ status: 130, stdout: '', stderr: 'interrupted' });
+    expect(exit130?.code).toBe('cancelled');
+
+    const authResult = await callWith(ok(JSON.stringify({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      error_code: 105,
+      errors: ['Access token expired'],
+    })));
+    expect(authResult?.code).toBe('authentication');
+
+    const quotaResult = await callWith(ok(JSON.stringify({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      error_code: 118,
+      errors: ['Personal Credits exhausted'],
+    })));
+    expect(quotaResult?.code).toBe('configuration');
+    expect(quotaResult?.message).toMatch(/quota or credits exhausted.*118/i);
+
+    const pinWarn = await callWith({
+      status: 0,
+      stdout: ok(GOOD).stdout,
+      stderr: 'warning: could not set model "Qwen4-Max"; falling back to default model',
+    });
+    expect(pinWarn?.code).toBe('configuration');
+    expect(pinWarn?.message).toMatch(/could not honor requested model "Qwen4-Max"/);
+
+    const notFoundWarn = await callWith({
+      status: 0,
+      stdout: ok(GOOD).stdout,
+      stderr: 'warning: model "Sonus" not found',
+    }, 'Sonus');
+    expect(notFoundWarn?.code).toBe('configuration');
+    expect(notFoundWarn?.message).toMatch(/could not honor requested model "Sonus"/);
+  });
+
+  it('validates Qoder CLI minimum version 1.2.0 during discovery', async () => {
+    const okRes = await discoverProvider('qoder-cli', { runner: async () => ok('1.2.8') });
+    expect(okRes).toMatchObject({
+      provider: 'qoder-cli',
+      available: true,
+      version: '1.2.8',
+      transport: 'subscription',
+      capabilities: { review: true, verification: true, freshSession: true, readOnly: true, reportsUsage: true },
+    });
+
+    const oldRes = await discoverProvider('qoder-cli', { runner: async () => ok('1.1.9') });
+    expect(oldRes.available).toBe(false);
+    expect(oldRes.reason).toMatch(/older than the supported minimum 1\.2\.0/);
   });
 });
 
