@@ -61,6 +61,11 @@ export interface CalibrationArchiveManifest {
   liveInferenceThisCommit: false;
   holdoutCases: string[];
   frozenProtocol: { protocolId: string; sha256: string; liveModelRunsAuthorized: false };
+  frozenInputs: {
+    protocolSha256: string;
+    baselineSha256: string;
+    adjudicationPendingSha256: string;
+  };
   sensitivityAudit: { passed: boolean; filesScanned: number; patterns: string[] };
   records: CalibrationArchiveRecordEntry[];
   modes: Array<{ mode: 'rules' | 'correctness' | 'deep'; totalCredits: number; totalDurationMs: number; recordCount: number }>;
@@ -137,6 +142,22 @@ export function verifyCalibrationArchive(
   if (manifest.holdoutCases.length !== 0) {
     problems.push('calibration manifest must not reference holdout cases');
   }
+  if (manifest.records.length !== 11) {
+    problems.push(`calibration archive must contain exactly 11 records (found ${manifest.records.length})`);
+  }
+  const root = corpusRootFor(repoRoot);
+  const protocolPath = path.join(root, 'protocol.json');
+  const baselinePath = path.join(root, 'baseline.json');
+  const pendingPath = path.join(root, 'adjudication', 'pending.json');
+  if (fs.existsSync(protocolPath) && sha256File(protocolPath) !== manifest.frozenInputs?.protocolSha256) {
+    problems.push('calibration archive frozen protocol hash does not match repo protocol.json');
+  }
+  if (fs.existsSync(baselinePath) && sha256File(baselinePath) !== manifest.frozenInputs?.baselineSha256) {
+    problems.push('calibration archive frozen baseline hash does not match repo baseline.json');
+  }
+  if (fs.existsSync(pendingPath) && sha256File(pendingPath) !== manifest.frozenInputs?.adjudicationPendingSha256) {
+    problems.push('calibration archive frozen adjudication queue hash does not match repo pending.json');
+  }
   for (const entry of manifest.records) {
     const key = `${entry.mode}|${entry.caseId}`;
     if (seen.has(key)) problems.push(`duplicate archive record entry: ${key}`);
@@ -178,6 +199,12 @@ export function verifyCalibrationArchive(
   }
   if (!audit.passed) {
     problems.push(`sensitive data audit failed for ${audit.hits.length} archive file(s)`);
+  }
+  if (
+    manifest.sensitivityAudit.passed !== audit.passed
+    || manifest.sensitivityAudit.filesScanned !== audit.filesScanned
+  ) {
+    problems.push('calibration manifest sensitivity audit metadata does not match computed audit');
   }
   return { problems, manifest, audit };
 }
@@ -325,6 +352,8 @@ export function validateUnmatchedAdjudicationQueue(
     problems.push('unmatched queue must remain pending with agent labels provisional');
   }
   const cases = new Map(loadAllCases(corpusRootFor(repoRoot)).map((loaded) => [loaded.manifest.id, loaded]));
+  const expected = buildUnmatchedAdjudicationQueue(archiveDir, repoRoot);
+  const expectedObservationIds = new Set(expected.items.flatMap((item) => item.observations.map((obs) => obs.observationId)));
   const seenObservations = new Set<string>();
   for (const item of queue.items) {
     const loaded = cases.get(item.caseId);
@@ -344,6 +373,14 @@ export function validateUnmatchedAdjudicationQueue(
       if (!fs.existsSync(path.join(archiveDir, observation.sourceRecord))) {
         problems.push(`observation source record missing: ${observation.sourceRecord}`);
       }
+      if (!expectedObservationIds.has(observation.observationId)) {
+        problems.push(`queue contains unexpected observation ${observation.observationId}`);
+      }
+    }
+  }
+  for (const expectedId of expectedObservationIds) {
+    if (!seenObservations.has(expectedId)) {
+      problems.push(`queue is missing unmatched observation ${expectedId}`);
     }
   }
   return problems;

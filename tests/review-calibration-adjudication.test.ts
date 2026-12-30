@@ -72,5 +72,33 @@ describe('unmatched calibration adjudication queue', () => {
       expect(item.split).not.toBe('holdout');
     }
     expect(validateUnmatchedAdjudicationQueue(generated, ARCHIVE, REPO_ROOT)).toEqual([]);
+
+    const missing = JSON.parse(JSON.stringify(generated));
+    missing.items[0].observations.pop();
+    expect(validateUnmatchedAdjudicationQueue(missing, ARCHIVE, REPO_ROOT).join('\n'))
+      .toMatch(/missing unmatched observation/);
+
+    const extra = JSON.parse(JSON.stringify(generated));
+    extra.items[0].observations.push({
+      ...extra.items[0].observations[0],
+      observationId: 'obs-unexpected',
+    });
+    expect(validateUnmatchedAdjudicationQueue(extra, ARCHIVE, REPO_ROOT).join('\n'))
+      .toMatch(/unexpected observation|duplicate observation/);
+  });
+
+  it('rejects a manifest whose frozen input hashes are tampered with', () => {
+    const tmp = fs.mkdtempSync(path.join(REPO_ROOT, '.tmp-calibration-archive-'));
+    try {
+      fs.cpSync(ARCHIVE, tmp, { recursive: true });
+      const manifestPath = path.join(tmp, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+      manifest.frozenInputs.protocolSha256 = '0'.repeat(64);
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+      const result = verifyCalibrationArchive(tmp, REPO_ROOT);
+      expect(result.problems.join('\n')).toMatch(/frozen protocol hash does not match/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
