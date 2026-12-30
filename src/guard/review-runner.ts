@@ -64,6 +64,7 @@ import { ContextBroker, type ContextBrokerInventory } from './review/context-bro
 import {
   DEEP_REVIEW_VERSION,
   buildDeepPassSystemPrompt,
+  deepUnitKey,
   routeDeepPasses,
   type DeepPassKind,
   type DeepPassReport,
@@ -861,7 +862,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
           signal: external,
         });
-        brokerSpans = brokerInventoryToContextSpans(brokerInventory);
+        brokerSpans = brokerInventoryToContextSpans(brokerInventory, unitsToSend);
       }
 
       for (const entry of routing.passes) {
@@ -888,10 +889,16 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           continue;
         }
         const systemPrompt = buildDeepPassSystemPrompt(entry.kind);
+        const scopedKeys = new Set(routing.unitKeysByPass[entry.kind] ?? unitsToSend.map(deepUnitKey));
+        const passUnits = unitsToSend.filter((unit) => scopedKeys.has(deepUnitKey(unit)));
+        if (passUnits.length === 0) {
+          deepPassReports.push(emptyPassReport(entry.kind, 'skipped', 'no units matched this pass signal'));
+          continue;
+        }
         let batches: CorrectnessBatchPlan[];
         try {
           batches = batchCorrectnessUnitsByBudget(
-            unitsToSend,
+            passUnits,
             snapshot!,
             reviewCfg!.budgets.maxInputTokensPerCall,
             contextPlan,
@@ -913,7 +920,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             batchesCompleted: 0,
             requests: 0,
             estimatedInputTokens: 0,
-            unitsPlanned: unitsToSend.length,
+            unitsPlanned: passUnits.length,
             unitsReviewed: 0,
             candidates: 0,
             rejected: 0,
@@ -1697,14 +1704,38 @@ function selectBatchContext(
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
   const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
-  const extraSpans = options.extraSpans ?? [];
+  const batchUnitKeys = new Set(units.map(deepUnitKey));
+  const batchPaths = new Set<string>();
+  for (const unit of units) {
+    for (const value of [unit.file, unit.oldPath, unit.newPath]) {
+      if (typeof value === 'string' && value.trim() !== '') {
+        batchPaths.add(value.replace(/\\/g, '/').replace(/^\.\//, ''));
+      }
+    }
+  }
+  const extraSpans = (options.extraSpans ?? []).filter((span) => {
+    if (span.unitKeys.length > 0) return span.unitKeys.some((key) => batchUnitKeys.has(key));
+    return batchPaths.has(span.path.replace(/\\/g, '/').replace(/^\.\//, ''));
+  });
   if (selection.spans.length === 0 && selection.unresolved.length === 0 && extraSpans.length === 0) {
     return { tokens: 0, spans: 0 };
   }
   const unresolved = selection.unresolved;
+  const batchDiff = units
+    .map((unit) => unit.diffText)
+    .join('\n')
+    .replace(/\r\n/g, '\n')
+    .replace(/\s+/g, ' ');
   const seenSpans = new Set<string>();
   let spans: ContextSpan[] = [];
   for (const span of [...extraSpans, ...selection.spans]) {
+    if (
+      span.kind === 'changed_implementation'
+      && span.excerpt.trim() !== ''
+      && batchDiff.includes(span.excerpt.replace(/\r\n/g, '\n').replace(/\s+/g, ' ').trim())
+    ) {
+      continue;
+    }
     const key = `${span.kind}|${span.side}|${span.path}|${span.lineStart}|${span.lineEnd}|${span.provenance}`;
     if (seenSpans.has(key)) continue;
     seenSpans.add(key);
@@ -2156,10 +2187,24 @@ function runDeepContextBroker(input: {
   return broker.inventory();
 }
 
-function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): ContextSpan[] {
+function brokerInventoryToContextSpans(
+  inventory: ContextBrokerInventory,
+  units: SymbolDiffUnit[] = [],
+): ContextSpan[] {
   const spans: ContextSpan[] = [];
   const seen = new Set<string>();
   let totalTokens = 0;
+  const unitKeysByPath = new Map<string, string[]>();
+  for (const unit of units) {
+    const key = deepUnitKey(unit);
+    for (const value of [unit.file, unit.oldPath, unit.newPath]) {
+      if (typeof value !== 'string' || value.trim() === '') continue;
+      const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '');
+      const list = unitKeysByPath.get(normalized) ?? [];
+      if (!list.includes(key)) list.push(key);
+      unitKeysByPath.set(normalized, list);
+    }
+  }
   const add = (params: {
     kind: ContextSpan['kind'];
     side: 'old' | 'new';
@@ -2172,6 +2217,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     provenance: ContextSpan['provenance'];
     priority: number;
     reason: string;
+    unitKeys?: string[];
   }): void => {
     if (spans.length >= 16 || totalTokens >= 6000) return;
     const excerpt = params.excerpt.split('\n').slice(0, 60).join('\n');
@@ -2187,7 +2233,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     spans.push({
       id: `broker:${params.kind}:${params.side}:${params.path}:${params.lineStart}-${params.lineEnd}:${params.provenance}`,
       groupId: 'context-broker',
-      unitKeys: [],
+      unitKeys: params.unitKeys ?? [],
       kind: params.kind,
       side: params.side,
       path: params.path,
@@ -2206,6 +2252,11 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
     /(^|\/)(__tests__|tests?|spec)\//i.test(relPath) || /\.(test|spec)\.[cm]?[jt]sx?$/i.test(relPath);
   for (const result of inventory.results) {
     if (result.status !== 'resolved') continue;
+    const rawRequest = result.request as unknown as Record<string, unknown>;
+    const requestPath = typeof rawRequest?.path === 'string'
+      ? rawRequest.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      : undefined;
+    const unitKeys = requestPath ? (unitKeysByPath.get(requestPath) ?? []) : [];
     if (result.span) {
       add({
         kind: 'changed_implementation',
@@ -2219,6 +2270,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: 'snapshot',
         priority: 0,
         reason: 'context broker range result',
+        unitKeys,
       });
     }
     for (const def of result.definitions ?? []) {
@@ -2235,6 +2287,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
           provenance: 'resolved',
           priority: 2,
           reason: `context broker symbol definition for ${def.qualifiedName}`,
+          unitKeys,
         });
       }
     }
@@ -2251,6 +2304,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: ref.provenance,
         priority: isTestPath(ref.path) ? 4 : 3,
         reason: `context broker reference to ${ref.targetId}`,
+        unitKeys,
       });
     }
     if (result.counterpart && result.counterpart.exists && result.counterpart.digest) {
@@ -2265,6 +2319,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: 'snapshot',
         priority: 0,
         reason: `context broker ${result.counterpart.fromSide}->${result.counterpart.side} counterpart`,
+        unitKeys,
       });
     }
     for (const test of result.tests ?? []) {
@@ -2280,6 +2335,7 @@ function brokerInventoryToContextSpans(inventory: ContextBrokerInventory): Conte
         provenance: test.provenance,
         priority: 4,
         reason: `context broker related test: ${test.reason}`,
+        unitKeys,
       });
     }
   }

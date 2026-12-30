@@ -206,6 +206,21 @@ export interface DeepRoutingResult {
   active: DeepPassKind[];
   skipped: Array<{ kind: DeepPassKind; reason: string }>;
   passes: DeepPassRoutingEntry[];
+  /** Stable keys of units scoped to each pass (fast path: functional/test passes cover all units). */
+  unitKeysByPass: Record<DeepPassKind, string[]>;
+}
+
+/** Stable unit identity for deterministic pass scoping and matching. */
+export function deepUnitKey(unit: SymbolDiffUnit): string {
+  if (unit.coverageId && unit.coverageId.trim() !== '') return unit.coverageId;
+  return [
+    normalizeRel(unit.file),
+    unit.symbol,
+    unit.changeType,
+    unit.part ?? 1,
+    unit.oldPath ?? '',
+    unit.newPath ?? '',
+  ].join('::');
 }
 
 export interface RouteDeepPassesInput {
@@ -251,23 +266,43 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
       reason: 'documentation_only change: model review passes are not relevant',
       signals: [],
     }));
+    const emptyUnitKeys = (): Record<DeepPassKind, string[]> => ({
+      functional_correctness: [],
+      compatibility: [],
+      persistence_lifecycle: [],
+      async_ordering: [],
+      boundary: [],
+      test_adequacy: [],
+    });
     return {
       changeKind,
       active: [],
       skipped: DEEP_PASS_KINDS.map((kind) => ({ kind, reason: 'documentation_only' })),
       passes,
+      unitKeysByPass: emptyUnitKeys(),
     };
   }
 
   const texts: string[] = [];
   const pathSignals = paths.join('\n');
+  const perUnitSignals = new Map<SymbolDiffUnit, PassSignals>();
   for (const unit of units) {
-    texts.push(unit.file);
-    if (unit.oldPath) texts.push(unit.oldPath);
-    if (unit.newPath) texts.push(unit.newPath);
-    if (unit.oldSignature) texts.push(unit.oldSignature);
-    if (unit.newSignature) texts.push(unit.newSignature);
-    texts.push(...changedLinesOf(unit));
+    const unitTexts: string[] = [];
+    for (const value of [unit.file, unit.oldPath, unit.newPath, unit.oldSignature, unit.newSignature]) {
+      if (typeof value === 'string' && value.trim() !== '') unitTexts.push(value);
+    }
+    unitTexts.push(...changedLinesOf(unit));
+    texts.push(...unitTexts);
+    const unitSignals = detectSignals(unitTexts.join('\n'));
+    if (
+      typeof unit.oldSignature === 'string'
+      && typeof unit.newSignature === 'string'
+      && unit.oldSignature !== unit.newSignature
+      && !unitSignals.compatibility.includes('signature_changed')
+    ) {
+      unitSignals.compatibility.push('signature_changed');
+    }
+    perUnitSignals.set(unit, unitSignals);
   }
   const combinedText = `${pathSignals}\n${texts.join('\n')}`;
   const signals = detectSignals(combinedText);
@@ -284,10 +319,19 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
   const passes: DeepPassRoutingEntry[] = [];
   const active: DeepPassKind[] = [];
   const skipped: Array<{ kind: DeepPassKind; reason: string }> = [];
+  const unitKeysByPass: Record<DeepPassKind, string[]> = {
+    functional_correctness: [],
+    compatibility: [],
+    persistence_lifecycle: [],
+    async_ordering: [],
+    boundary: [],
+    test_adequacy: [],
+  };
 
   for (const kind of DEEP_PASS_KINDS) {
     if (kind === 'functional_correctness') {
       active.push(kind);
+      unitKeysByPass[kind] = units.map(deepUnitKey);
       passes.push({
         kind,
         active: true,
@@ -298,6 +342,7 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
     }
     if (kind === 'test_adequacy') {
       active.push(kind);
+      unitKeysByPass[kind] = units.map(deepUnitKey);
       passes.push({
         kind,
         active: true,
@@ -311,6 +356,8 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
     const kindSignals = signals[kind];
     if (kindSignals.length > 0) {
       active.push(kind);
+      const scopedUnits = units.filter((unit) => (perUnitSignals.get(unit)?.[kind].length ?? 0) > 0);
+      unitKeysByPass[kind] = scopedUnits.map(deepUnitKey);
       passes.push({
         kind,
         active: true,
@@ -324,7 +371,7 @@ export function routeDeepPasses(input: RouteDeepPassesInput): DeepRoutingResult 
     }
   }
 
-  return { changeKind, active, skipped, passes };
+  return { changeKind, active, skipped, passes, unitKeysByPass };
 }
 
 export const DEEP_PASS_STATUSES = [

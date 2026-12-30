@@ -18,6 +18,7 @@ import { buildReviewInventory } from '../src/guard/review/inventory';
 import {
   DEEP_REVIEW_VERSION,
   DeepReportMetadataSchema,
+  deepUnitKey,
   routeDeepPasses,
   isDocumentationPath,
   buildDeepPassSystemPrompt,
@@ -282,6 +283,29 @@ describe('deep review routing (R6.b #127)', () => {
     ]);
   });
 
+  it('scopes specialized passes to units that carry the pass signal while keeping functional coverage', () => {
+    const repo = track(makeRepo(
+      {
+        'src/async.ts': 'export async function load() {\n  return Promise.resolve(1);\n}\n',
+        'src/plain.ts': 'export function total(x: number) {\n  return x;\n}\n',
+      },
+      {
+        'src/async.ts': 'export async function load() {\n  return await Promise.resolve(2);\n}\n',
+        'src/plain.ts': 'export function total(x: number) {\n  return x + 2;\n}\n',
+      },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    const units = buildReviewInventory(snapshot).units;
+    const routing = routeDeepPasses({ units, snapshot });
+    expect(routing.unitKeysByPass.functional_correctness).toEqual(units.map(deepUnitKey));
+    expect(routing.unitKeysByPass.test_adequacy).toEqual(units.map(deepUnitKey));
+    const asyncKeys = new Set(routing.unitKeysByPass.async_ordering);
+    const asyncUnits = units.filter((unit) => asyncKeys.has(deepUnitKey(unit)));
+    expect(asyncUnits.length).toBeGreaterThan(0);
+    expect(asyncUnits.every((unit) => unit.file === 'src/async.ts')).toBe(true);
+    expect(asyncKeys.size).toBeLessThan(units.length);
+  });
+
   it('applies the review source filter before routing change kind and pass signals', () => {
     const repo = track(makeRepo(
       { ...GREET_BASE, 'README.md': '# Docs\n\nOld.\n' },
@@ -429,6 +453,10 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     const reviewCalls = fake.calls.filter((call) => call.purpose === 'review');
     expect(reviewCalls).toHaveLength(3);
     expect(reviewCalls.every((call) => call.restricted === true && call.root === repo)).toBe(true);
+    for (const call of reviewCalls) {
+      const contextHeaders = call.userPrompt.match(/^--- context .*$/gm) ?? [];
+      expect(new Set(contextHeaders).size).toBe(contextHeaders.length);
+    }
     expect(fake.calls.filter((call) => call.purpose === 'verification')).toHaveLength(1);
 
     expect(report.contextBroker).toBeDefined();
