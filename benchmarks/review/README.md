@@ -325,9 +325,20 @@ provider or model, never buys credits, never adds a per-call API key and never
 converts subscription usage into a USD price.
 
 ```bash
-npm run bench:review -- --provider kiro-cli --model <model-id> [--mode rules|correctness|deep]
-npm run bench:review -- --provider codex-cli --model <model-id> [--mode rules|correctness|deep]
+npm run bench:review -- --provider kiro-cli --model <model-id> [--mode rules|correctness|deep] [--case <id>]...
+npm run bench:review -- --provider codex-cli --model <model-id> [--mode rules|correctness|deep] [--case <id>]...
 ```
+
+`--case <id>` is repeatable and requires `--provider`; without it every corpus
+case is selected. Only `provider-default` effort is supported, because no CLI
+effort override is passed and a non-default effort is refused rather than
+recorded falsely. When an explicit `--model` is supplied, a Kiro stderr warning
+that the model could not be set fails the call as a configuration error instead
+of recording a different model as completed; Kiro-style `Not authenticated` /
+`Failed to get auth` / login hints map to authentication errors. A prepared
+five-case calibration plan with exact commands, model selection, credit
+monitoring and stop criteria (not executed) is in
+[`KIRO_CALIBRATION.md`](KIRO_CALIBRATION.md).
 
 Under the frozen Gate 0 protocol (`liveModelRunsAuthorized: false`) the command
 refuses before provider discovery or any CLI call. The path is prepared for an
@@ -349,8 +360,8 @@ descriptor and provider profile:
 
 | Provider | Transport | Usage reporting | Output token cap | Model selection | Tools |
 |---|---|---|---|---|---|
-| Kiro CLI | subscription (`kiro-cli chat --no-interactive --trust-tools=`, prompt on stdin) | estimated only (chars/4); Kiro does not report token usage here | after-call Guard budget only; no provider flag | `--model <id>` | none (`--trust-tools=`) |
-| Codex CLI | subscription (`codex exec --json --sandbox read-only --skip-git-repo-check -`, prompt on stdin) | provider-reported when JSON events include token usage, otherwise chars/4 estimate | after-call Guard budget only; no provider flag | `-m <id>` | read-only sandbox |
+| Kiro CLI | subscription (`kiro-cli chat --no-interactive --trust-tools= [--model <id>]`, prompt on stdin) | estimated only (chars/4); Kiro does not report token usage here | after-call Guard budget only; no provider flag | `--model <id>` | none (`--trust-tools=`) |
+| Codex CLI | subscription (`codex exec --json --sandbox read-only --skip-git-repo-check [-m <id>] -`, prompt on stdin) | provider-reported when JSON events include token usage, otherwise chars/4 estimate | after-call Guard budget only; no provider flag | `-m <id>` | read-only sandbox |
 
 Both providers record `costUsd` as `unavailable` (no confirmed price schedule),
 require `review`, `structuredJson`, `freshSession`, `readOnly` and (for

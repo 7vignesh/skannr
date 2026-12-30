@@ -66,7 +66,28 @@ function formatVersion(v: [number, number, number]): string {
 }
 
 const AUTH_FAILURE_PATTERN =
-  /not\s+logged\s+in|login\s+required|please\s+(?:log|sign)\s*in|unauthori[sz]ed|authentication\s+(?:failed|required)|invalid\s+api\s+key|api\s+key\s+(?:missing|required|invalid)|status\s*[:=]?\s*401|status\s*[:=]?\s*403/i;
+  /not\s+(?:logged\s+in|authenticated|signed\s+in|authori[sz]ed)|login\s+required|sign\s*in\s+required|please\s+(?:log|sign)\s*in|(?:please\s+)?run\s+[^\r\n]{0,80}\blogin\b|failed\s+to\s+(?:get|obtain|retrieve|refresh)\s+(?:auth(?:entication)?|credentials?|token)|auth(?:entication)?\s+(?:failed|required|expired|invalid|error)|unauthori[sz]ed|invalid\s+api\s+key|api\s+key\s+(?:missing|required|invalid)|credentials?\s+(?:expired|invalid|missing|required)|status\s*[:=]?\s*401|status\s*[:=]?\s*403/i;
+
+/**
+ * Kiro documents that an unavailable/invalid --model only writes a warning to
+ * stderr and lets the run continue. Treat those warnings as configuration
+ * failures so a record is never labelled with a model that did not run.
+ */
+const MODEL_PIN_WARNING_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:failed\s+to|could\s+not|cannot|can't|unable\s+to)\s+(?:set|apply|select|switch\s+to|use)\s+(?:the\s+)?(?:requested\s+)?model\b`,
+    String.raw`\brequested\s+model\b[^\r\n]{0,120}?\b(?:not\s+available|unavailable|not\s+found|not\s+supported|unsupported|unknown|invalid|failed|error)\b`,
+    String.raw`\bmodel\b[^\r\n]{0,120}?\b(?:is\s+)?not\s+available\b`,
+    String.raw`\bmodel\b[^\r\n]{0,120}?\bkeeps?\s+(?:its|the)\s+default\s+model\b`,
+    String.raw`\bfalling\s+back\b[^\r\n]{0,80}?\bmodel\b`,
+  ].join('|'),
+  'i',
+);
+
+function nonEmptyModel(request: ProviderCallRequest): string | undefined {
+  const model = request.model?.trim();
+  return model ? model : undefined;
+}
 
 /** Parse Codex exec --json event output and optional token usage. */
 export function parseCodexCliOutput(stdout: string): { text: string; usage: ProviderUsage } {
@@ -172,13 +193,15 @@ function claudeArgs(request: ProviderCallRequest, fullPrompt: string): string[] 
   void fullPrompt;
   const args = ['--print'];
   if (request.restricted) args.push('--permission-mode', 'plan');
-  if (request.model) args.push('--model', request.model);
+  const model = nonEmptyModel(request);
+  if (model) args.push('--model', model);
   return args;
 }
 
 function geminiArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
   const args: string[] = [];
-  if (request.model) args.push('-m', request.model);
+  const model = nonEmptyModel(request);
+  if (model) args.push('-m', model);
   if (request.restricted) args.push('--approval-mode', 'plan');
   // Prompt is passed as an argv element: no shell, no command substitution (#47).
   args.push('-p', fullPrompt);
@@ -189,14 +212,16 @@ function kiroArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
   void fullPrompt;
   // No tools trusted, non-interactive, prompt on stdin.
   const args = ['chat', '--no-interactive', '--trust-tools='];
-  if (request.model) args.push('--model', request.model);
+  const model = nonEmptyModel(request);
+  if (model) args.push('--model', model);
   return args;
 }
 
 function codexArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
   void fullPrompt;
   const args = ['exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check'];
-  if (request.model) args.push('-m', request.model);
+  const model = nonEmptyModel(request);
+  if (model) args.push('-m', model);
   // '-' reads the prompt from stdin, avoiding argv size limits.
   args.push('-');
   return args;
@@ -405,6 +430,19 @@ export function createCliAdapter(
             `${diagnostic ? `: ${diagnostic}` : ''}`,
           { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
         );
+      }
+
+      const requestedModel = nonEmptyModel(request);
+      if (spec.name === 'kiro-cli' && requestedModel) {
+        const modelDiagnostic = compactDiagnostic(r.stderr, secrets);
+        if (modelDiagnostic && MODEL_PIN_WARNING_PATTERN.test(modelDiagnostic)) {
+          throw new ProviderError(
+            'configuration',
+            spec.name,
+            `Provider ${spec.name} could not honor requested model "${requestedModel}": ${modelDiagnostic}`,
+            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+          );
+        }
       }
 
       let parsed: { text: string; usage: ProviderUsage };

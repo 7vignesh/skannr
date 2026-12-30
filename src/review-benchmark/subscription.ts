@@ -78,11 +78,13 @@ export function subscriptionProviderProfile(
         providerOutputTokenCap: false,
         modelSelection: true,
         readOnly: true,
-        toolAccess: 'none (kiro-cli chat --no-interactive --trust-tools=; prompt on stdin)',
+        toolAccess: 'none (kiro-cli chat --no-interactive --trust-tools= [--model <id>]; prompt on stdin)',
         limitations: [
           'Kiro CLI does not report token usage in this headless path; input and output usage are recorded as chars/4 estimates, never as provider-reported usage.',
           'Guard does not pass a provider-side output token ceiling to Kiro CLI; maxOutputTokensPerCall and maxTotalOutputTokens are enforced after each call from reported or estimated output.',
-          'Each call is a fresh non-interactive Kiro CLI process with no trusted tools (--trust-tools=), the prompt on stdin, and optional --model pinning.',
+          'Each call is a fresh non-interactive Kiro CLI process with no trusted tools (--trust-tools=), the prompt on stdin, and explicit --model pinning.',
+          'An explicit --model that Kiro does not honor (a stderr model warning on an otherwise successful exit) is treated as a configuration failure; no fallback model result is recorded.',
+          'Kiro CLI may print per-turn credits/time to stderr on newer versions; Guard does not parse or record credits, so costUsd remains unavailable.',
           'Subscription quota and credits are not converted to a USD price schedule; costUsd remains unavailable and no purchase or automatic billing is performed.',
           'No fallback provider or model is selected when Kiro CLI is unavailable, unauthenticated, or fails.',
         ],
@@ -97,11 +99,11 @@ export function subscriptionProviderProfile(
         providerOutputTokenCap: false,
         modelSelection: true,
         readOnly: true,
-        toolAccess: 'read-only sandbox (codex exec --json --sandbox read-only --skip-git-repo-check; prompt on stdin)',
+        toolAccess: 'read-only sandbox (codex exec --json --sandbox read-only --skip-git-repo-check [-m <id>]; prompt on stdin)',
         limitations: [
           'Codex CLI reports token usage only when codex exec --json emits token-usage events; calls without usage events are recorded as chars/4 estimates rather than provider-reported usage.',
           'Guard does not pass a provider-side output token ceiling to Codex CLI; maxOutputTokensPerCall and maxTotalOutputTokens are enforced after each call from reported or estimated output.',
-          'Each call is a fresh process in a read-only sandbox with the prompt on stdin and optional -m model pinning.',
+          'Each call is a fresh process in a read-only sandbox with the prompt on stdin and explicit -m model pinning.',
           'Subscription quota and credits are not converted to a USD price schedule; costUsd remains unavailable and no purchase or automatic billing is performed.',
           'No fallback provider or model is selected when Codex CLI is unavailable, unauthenticated, or fails.',
         ],
@@ -140,6 +142,16 @@ function requireSubscriptionCapabilities(
       `Provider ${provider} is not usable for subscription benchmark review: missing ${missing.join(', ')}.`,
     );
   }
+}
+
+/** Guard does not yet pass an effort override to any subscription CLI. */
+function normalizeEffort(effort?: string): 'provider-default' {
+  const trimmed = effort?.trim();
+  if (!trimmed || trimmed === 'provider-default') return 'provider-default';
+  throw new Error(
+    `subscription benchmark execution does not support effort override "${trimmed}"; ` +
+    'only provider-default is supported because no CLI effort flag is passed',
+  );
 }
 
 export interface PrepareSubscriptionReviewerOptions {
@@ -186,7 +198,7 @@ export function subscriptionReviewerDescriptor(
     throw new Error('subscription benchmark execution requires a discovered CLI tool version');
   }
   const modeConfig = protocolMode(options.protocol.protocol, options.mode);
-  const effort = options.effort?.trim() || 'provider-default';
+  const effort = normalizeEffort(options.effort);
   return {
     id: options.provider,
     name: `${profile.displayName} (subscription benchmark)`,
@@ -227,6 +239,7 @@ export async function prepareSubscriptionReviewer(
   if (!model) {
     throw new Error('subscription benchmark execution requires a non-empty model id');
   }
+  const effort = normalizeEffort(options.effort);
   const profile = subscriptionProviderProfile(options.provider);
   const adapter = options.adapter ?? getProviderAdapter(options.provider, {
     ...(options.runner ? { runner: options.runner } : {}),
@@ -284,7 +297,7 @@ export async function prepareSubscriptionReviewer(
     toolVersion: discovery.version,
     mode: options.mode,
     protocol: options.protocol,
-    ...(options.effort ? { effort: options.effort } : {}),
+    effort,
   });
 
   return {

@@ -53,7 +53,7 @@ import type { RunOptions } from '../src/guard/review-runner';
 
 const USAGE =
   'Usage: npm run bench:review [-- --report-only] [--replay] [--root <dir>]\n' +
-  '       npm run bench:review -- --provider <kiro-cli|codex-cli> --model <id> [--mode <mode>] [--root <dir>]\n' +
+  '       npm run bench:review -- --provider <kiro-cli|codex-cli> --model <id> [--mode <mode>] [--case <id>]... [--root <dir>]\n' +
   '  Runs the pinned legacy Guard scanners-only reviewer on every corpus case\n' +
   '  (no model, no paid call), writes raw records under records/ and writes\n' +
   '  reports/baseline.json and reports/baseline.md.\n' +
@@ -65,7 +65,8 @@ const USAGE =
   '                 Refuses before discovery/calls unless the protocol authorizes\n' +
   '                 live model runs; frozen Gate 0 does not authorize them.\n' +
   '  --model <id>   Model id recorded and passed to the selected CLI.\n' +
-  '  --mode <mode>  rules | correctness | deep (default: rules).\n';
+  '  --mode <mode>  rules | correctness | deep (default: rules).\n' +
+  '  --case <id>    Run only this corpus case (repeatable; requires --provider).\n';
 
 export interface CliArgs {
   root?: string;
@@ -75,6 +76,7 @@ export interface CliArgs {
   provider?: SubscriptionBenchmarkProvider;
   model?: string;
   mode?: SemanticEvaluationMode;
+  caseIds?: string[];
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -85,6 +87,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let provider: SubscriptionBenchmarkProvider | undefined;
   let model: string | undefined;
   let mode: SemanticEvaluationMode | undefined;
+  const caseIds: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--report-only') {
@@ -127,6 +130,13 @@ export function parseArgs(argv: string[]): CliArgs {
       }
       mode = value;
       i += 1;
+    } else if (arg === '--case') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--') || !value.trim()) {
+        throw new Error('--case requires a case id');
+      }
+      caseIds.push(value.trim());
+      i += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -134,10 +144,11 @@ export function parseArgs(argv: string[]): CliArgs {
   if (replay && reportOnly) {
     throw new Error('--replay cannot be combined with --report-only');
   }
-  const subscriptionRequested = provider !== undefined || model !== undefined || mode !== undefined;
+  const subscriptionRequested =
+    provider !== undefined || model !== undefined || mode !== undefined || caseIds.length > 0;
   if (subscriptionRequested) {
     if (replay || reportOnly) {
-      throw new Error('--provider/--model/--mode cannot be combined with --replay or --report-only');
+      throw new Error('--provider/--model/--mode/--case cannot be combined with --replay or --report-only');
     }
     if (provider && !model) {
       throw new Error('--provider requires --model so the reviewer model is explicit');
@@ -148,6 +159,9 @@ export function parseArgs(argv: string[]): CliArgs {
     if (mode && !provider) {
       throw new Error('--mode requires --provider');
     }
+    if (caseIds.length > 0 && !provider) {
+      throw new Error('--case requires --provider');
+    }
   }
   return {
     root,
@@ -157,6 +171,7 @@ export function parseArgs(argv: string[]): CliArgs {
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(mode ? { mode } : {}),
+    ...(caseIds.length > 0 ? { caseIds } : {}),
   };
 }
 
@@ -305,6 +320,7 @@ async function main(): Promise<number> {
       provider: args.provider,
       model: args.model!,
       mode: args.mode ?? 'rules',
+      ...(args.caseIds ? { caseIds: args.caseIds } : {}),
       log: (message) => process.stderr.write(`${message}\n`),
     });
     process.stdout.write(

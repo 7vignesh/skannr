@@ -9,7 +9,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { DEFAULT_REVIEW_ROOT, loadAllCases, loadBaseline } from '../src/review-benchmark/corpus';
+import { DEFAULT_REVIEW_ROOT } from '../src/review-benchmark/corpus';
 import { loadEvaluationProtocol, protocolMode } from '../src/review-benchmark/protocol';
 import {
   isSemanticEvaluationMode,
@@ -20,12 +20,11 @@ import {
   subscriptionReviewerDescriptor,
   SUBSCRIPTION_BENCHMARK_PROVIDERS,
 } from '../src/review-benchmark/subscription';
-import { loadRawRecord, type RawReviewRecord } from '../src/review-benchmark/records';
+import { loadRawRecord } from '../src/review-benchmark/records';
 import { createCliAdapter, ProviderError } from '../src/guard/providers';
 import type {
   ProcessRunOptions,
   ProcessRunResult,
-  ProcessRunner,
   ProviderAdapter,
   ProviderCallResult,
   ProviderCapabilities,
@@ -41,7 +40,6 @@ const GOOD = JSON.stringify({
 });
 
 const protocol = loadEvaluationProtocol();
-const baseline = loadBaseline();
 
 function ok(stdout: string): ProcessRunResult {
   return { status: 0, stdout, stderr: '' };
@@ -152,9 +150,11 @@ describe('subscription benchmark provider profiles', () => {
       readOnly: true,
     });
     expect(kiro.toolAccess).toContain('--trust-tools=');
+    expect(kiro.toolAccess).toContain('--model <id>');
     expect(kiro.limitations.join('\n')).toMatch(/does not report token usage/);
     expect(kiro.limitations.join('\n')).toMatch(/chars\/4 estimates/);
     expect(kiro.limitations.join('\n')).toMatch(/provider-side output token ceiling/);
+    expect(kiro.limitations.join('\n')).toMatch(/does not honor.*configuration failure/);
     expect(kiro.limitations.join('\n')).toMatch(/costUsd remains unavailable/);
     expect(kiro.limitations.join('\n')).toMatch(/No fallback provider or model/);
 
@@ -169,6 +169,7 @@ describe('subscription benchmark provider profiles', () => {
       readOnly: true,
     });
     expect(codex.toolAccess).toContain('--sandbox read-only');
+    expect(codex.toolAccess).toContain('-m <id>');
     expect(codex.limitations.join('\n')).toMatch(/token-usage events/);
     expect(codex.limitations.join('\n')).toMatch(/rather than provider-reported usage/);
     expect(codex.limitations.join('\n')).toMatch(/provider-side output token ceiling/);
@@ -206,6 +207,23 @@ describe('subscription benchmark provider profiles', () => {
     expect(reviewer.allowances.notes.join('\n')).toMatch(/no provider-side output token ceiling|does not pass a provider-side output token ceiling/);
     expect(reviewer.allowances.notes.join('\n')).toMatch(/no per-call API key, purchase, or automatic billing/);
     expect(reviewer.toolAccess[0]).toContain('--trust-tools=');
+
+    expect(() => subscriptionReviewerDescriptor({
+      provider: 'kiro-cli',
+      model: 'kiro-model-x',
+      toolVersion: '3.9.0',
+      mode: 'rules',
+      protocol,
+      effort: 'high',
+    })).toThrow(/does not support effort override "high"/);
+    expect(subscriptionReviewerDescriptor({
+      provider: 'kiro-cli',
+      model: 'kiro-model-x',
+      toolVersion: '3.9.0',
+      mode: 'rules',
+      protocol,
+      effort: ' provider-default ',
+    }).effort).toBe('provider-default');
   });
 });
 
@@ -250,6 +268,18 @@ describe('subscription capability and authorization checks', () => {
       code: 'missing-capability',
       message: expect.stringMatching(/truthful usage capability/),
     });
+
+    const effortOverride = makeFakeAdapter();
+    await expect(prepareSubscriptionReviewer({
+      provider: 'kiro-cli',
+      model: 'm',
+      mode: 'rules',
+      protocol,
+      adapter: effortOverride.adapter,
+      effort: 'high',
+    })).rejects.toThrow(/does not support effort override "high"/);
+    expect(effortOverride.discover).not.toHaveBeenCalled();
+    expect(effortOverride.call).not.toHaveBeenCalled();
   });
 
   it('refuses unavailable CLIs and unexpected adapter identities without fallback', async () => {
@@ -305,10 +335,29 @@ describe('subscription capability and authorization checks', () => {
     expect(() => parseArgs(['--provider', 'kiro-cli'])).toThrow(/requires --model/);
     expect(() => parseArgs(['--model', 'm'])).toThrow(/requires --provider/);
     expect(() => parseArgs(['--mode', 'rules'])).toThrow(/requires --provider/);
+    expect(() => parseArgs(['--case', 'clean-update-cli'])).toThrow(/requires --provider/);
+    expect(() => parseArgs(['--provider', 'kiro-cli', '--model', 'm', '--case']))
+      .toThrow(/--case requires a case id/);
     expect(() => parseArgs(['--provider', 'kiro-cli', '--model', 'm', '--mode', 'scanners-only']))
       .toThrow(/Unsupported subscription benchmark mode/);
     expect(() => parseArgs(['--provider', 'kiro-cli', '--model', 'm', '--replay']))
       .toThrow(/cannot be combined/);
+    expect(() => parseArgs(['--provider', 'kiro-cli', '--model', 'm', '--case', 'clean-update-cli', '--replay']))
+      .toThrow(/cannot be combined/);
+    expect(parseArgs([
+      '--provider', 'kiro-cli',
+      '--model', 'kiro-model-x',
+      '--case', 'clean-update-cli',
+      '--case', 'guard-kiro-provider',
+    ])).toEqual({
+      root: undefined,
+      reportOnly: false,
+      replay: false,
+      help: false,
+      provider: 'kiro-cli',
+      model: 'kiro-model-x',
+      caseIds: ['clean-update-cli', 'guard-kiro-provider'],
+    });
   });
 });
 
@@ -442,6 +491,28 @@ describe('subscription benchmark execution with fake CLI processes', () => {
     expect(record.usage.outputTokens).toMatchObject({ status: 'estimated' });
     expect(record.usage.totalTokens).toMatchObject({ status: 'estimated' });
     expect(record.usage.costUsd).toMatchObject({ status: 'unavailable' });
+  });
+
+  it('records a Kiro model-pin warning as a failed case instead of a mislabeled completion', async () => {
+    const root = track(copyCorpus(true));
+    const runner = makeCliRunner('kiro-cli 3.9.0', () => ({
+      status: 0,
+      stdout: GOOD,
+      stderr: 'warning: failed to set model "kiro-model-x"; continuing with default model',
+    }));
+    const result = await runSubscriptionBenchmark({
+      root,
+      provider: 'kiro-cli',
+      model: 'kiro-model-x',
+      mode: 'rules',
+      runner,
+      caseIds: ['clean-accuracy-harness'],
+    });
+
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0].status).toBe('failed');
+    expect(result.records[0].reviewer.model).toBe('kiro-model-x');
+    expect(result.records[0].failure?.reason).toMatch(/could not honor requested model|failed to set model/);
   });
 
   it('keeps output-cap limitations visible while Guard budgets are applied after calls', async () => {

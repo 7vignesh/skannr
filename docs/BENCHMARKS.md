@@ -192,15 +192,22 @@ re-scores committed raw records without rerunning the reviewer.
 A separate preparation for running the Guard review-quality corpus through a
 user's existing subscription login lives in
 `src/review-benchmark/subscription.ts` and is invoked with
-`--provider kiro-cli|codex-cli --model <id> [--mode rules|correctness|deep]`.
+`--provider kiro-cli|codex-cli --model <id> [--mode rules|correctness|deep] [--case <id>]...`.
 No live inference, purchase, automatic billing or provider fallback is
 performed, and the frozen Gate 0 protocol still has
 `liveModelRunsAuthorized: false`; the command refuses before discovery or any
-CLI call while that remains false. The prepared path documents two provider
-limitations: Kiro CLI reports no token usage in its headless invocation, so its
-token usage is estimated (chars/4) only; Codex CLI reports token usage only
-when `codex exec --json` emits usage events, otherwise it is also an estimate.
-Neither CLI exposes a provider-side output-token ceiling through Guard, so
-output budgets are enforced after each call from reported or estimated output,
-and cost remains unavailable because no subscription price schedule is
-configured. See [`benchmarks/review/README.md`](../benchmarks/review/README.md).
+CLI call while that remains false. Model pinning is explicit: blank/whitespace
+model ids are not passed, non-default effort is refused, and a Kiro successful
+exit whose stderr warns that the requested model could not be set is treated as
+a configuration failure rather than a completed run for the wrong model. The
+prepared path documents two provider limitations: Kiro CLI reports no token
+usage in its headless invocation, so its token usage is estimated (chars/4)
+only; Codex CLI reports token usage only when `codex exec --json` emits usage
+events, otherwise it is also an estimate. Neither CLI exposes a provider-side
+output-token ceiling through Guard, so output budgets are enforced after each
+call from reported or estimated output, and cost remains unavailable because no
+subscription price schedule is configured. A five-case Kiro calibration plan
+with exact commands, model selection, credit monitoring and stop criteria is
+prepared (not executed) in
+[`benchmarks/review/KIRO_CALIBRATION.md`](../benchmarks/review/KIRO_CALIBRATION.md).
+See [`benchmarks/review/README.md`](../benchmarks/review/README.md).
