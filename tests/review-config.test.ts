@@ -420,6 +420,7 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(classifyProviderTransport('gemini')).toBe('byok');
     expect(classifyProviderTransport('claude-cli')).toBe('subscription');
     expect(classifyProviderTransport('codex-cli')).toBe('subscription');
+    expect(classifyProviderTransport('qoder-cli')).toBe('subscription');
 
     const remoteByok = resolveReviewConfig(temp({ provider: 'openai' }), {}, {});
     expect(remoteByok.transport).toBe('byok');
@@ -442,6 +443,7 @@ describe('resolveReviewConfig precedence and validation', () => {
       { review: { provider: 'gemini', privacy: 'offline' } },
       { review: { provider: 'claude-cli', privacy: 'offline' } },
       { review: { provider: 'codex-cli', privacy: 'offline' } },
+      { review: { provider: 'qoder-cli', privacy: 'offline' } },
       { review: { provider: 'openai', privacy: 'offline' } },
       { review: { provider: 'ollama', privacy: 'offline' }, env: { OLLAMA_BASE_URL: 'https://remote.example/v1' } },
     ];

@@ -34,6 +34,8 @@ export interface ProviderCapabilities {
 export interface ProviderUsage {
   inputTokens?: number;
   outputTokens?: number;
+  /** Provider-reported subscription credits consumed by this call, when emitted. */
+  credits?: number;
   /** True only when the provider itself returned usage numbers. */
   available: boolean;
   source: 'provider' | 'unavailable';
@@ -65,6 +67,8 @@ export interface ProviderDiagnostics {
   args?: string[];
   exitCode?: number | null;
   version?: string;
+  /** Backend model identifier(s) reported by the provider envelope, when emitted. */
+  reportedModels?: string[];
 }
 
 export interface ProviderCallResult {

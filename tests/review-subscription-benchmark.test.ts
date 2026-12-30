@@ -79,7 +79,7 @@ const DEFAULT_CAPS: ProviderCapabilities = {
 };
 
 interface FakeAdapterOptions {
-  name?: 'kiro-cli' | 'codex-cli';
+  name?: 'kiro-cli' | 'codex-cli' | 'qoder-cli';
   transport?: ProviderTransport;
   capabilities?: Partial<ProviderCapabilities>;
   discoveryCapabilities?: Partial<ProviderCapabilities>;
@@ -92,7 +92,7 @@ function makeFakeAdapter(options: FakeAdapterOptions = {}) {
   const transport = options.transport ?? 'subscription';
   const capabilities: ProviderCapabilities = {
     ...DEFAULT_CAPS,
-    reportsUsage: name === 'codex-cli',
+    reportsUsage: name === 'codex-cli' || name === 'qoder-cli',
     ...options.capabilities,
   };
   const discoveryCapabilities: ProviderCapabilities = {
@@ -103,7 +103,7 @@ function makeFakeAdapter(options: FakeAdapterOptions = {}) {
     provider: name,
     available: options.available ?? true,
     ...(options.available === false ? { reason: 'test CLI is not installed' } : {}),
-    version: options.version ?? (name === 'kiro-cli' ? '3.9.0' : '0.50.0'),
+    version: options.version ?? (name === 'kiro-cli' ? '3.9.0' : name === 'qoder-cli' ? '1.2.8' : '0.50.0'),
     capabilities: discoveryCapabilities,
     transport,
   }));
@@ -132,9 +132,10 @@ function makeFakeAdapter(options: FakeAdapterOptions = {}) {
 
 describe('subscription benchmark provider profiles', () => {
   it('prioritizes Kiro CLI and documents truthful usage and capability limitations', () => {
-    expect(SUBSCRIPTION_BENCHMARK_PROVIDERS).toEqual(['kiro-cli', 'codex-cli']);
+    expect(SUBSCRIPTION_BENCHMARK_PROVIDERS).toEqual(['kiro-cli', 'codex-cli', 'qoder-cli']);
     expect(isSubscriptionBenchmarkProvider('kiro-cli')).toBe(true);
     expect(isSubscriptionBenchmarkProvider('codex-cli')).toBe(true);
+    expect(isSubscriptionBenchmarkProvider('qoder-cli')).toBe(true);
     expect(isSubscriptionBenchmarkProvider('openai')).toBe(false);
     expect(isSemanticEvaluationMode('rules')).toBe(true);
     expect(isSemanticEvaluationMode('scanners-only')).toBe(false);
@@ -173,6 +174,25 @@ describe('subscription benchmark provider profiles', () => {
     expect(codex.limitations.join('\n')).toMatch(/token-usage events/);
     expect(codex.limitations.join('\n')).toMatch(/rather than provider-reported usage/);
     expect(codex.limitations.join('\n')).toMatch(/provider-side output token ceiling/);
+
+    const qoder = subscriptionProviderProfile('qoder-cli');
+    expect(qoder).toMatchObject({
+      provider: 'qoder-cli',
+      transport: 'subscription',
+      reportsUsage: true,
+      usageReporting: 'provider-or-estimated',
+      providerOutputTokenCap: true,
+      modelSelection: true,
+      readOnly: true,
+    });
+    expect(qoder.toolAccess).toContain('--tools ""');
+    expect(qoder.toolAccess).toContain('--no-session-persistence');
+    expect(qoder.toolAccess).toContain('--strict-mcp-config');
+    expect(qoder.toolAccess).toContain('--setting-sources user');
+    expect(qoder.toolAccess).toContain('--max-output-tokens <n>');
+    expect(qoder.toolAccess).toContain('--model <id>');
+    expect(qoder.limitations.join('\n')).toMatch(/providerCredits/);
+    expect(qoder.limitations.join('\n')).toMatch(/costUsd remains unavailable/);
   });
 
   it('requires an explicit model and records protocol budgets plus limitations', () => {
@@ -358,6 +378,21 @@ describe('subscription capability and authorization checks', () => {
       model: 'kiro-model-x',
       caseIds: ['clean-update-cli', 'guard-kiro-provider'],
     });
+    expect(parseArgs([
+      '--provider', 'qoder-cli',
+      '--model', 'Qwen4-Max',
+      '--mode', 'rules',
+      '--case', 'clean-accuracy-harness',
+    ])).toEqual({
+      root: undefined,
+      reportOnly: false,
+      replay: false,
+      help: false,
+      provider: 'qoder-cli',
+      model: 'Qwen4-Max',
+      mode: 'rules',
+      caseIds: ['clean-accuracy-harness'],
+    });
   });
 });
 
@@ -537,5 +572,80 @@ describe('subscription benchmark execution with fake CLI processes', () => {
       expect(call[1]).not.toContain('4096');
       expect(call[1]).not.toContain('--max-output-tokens');
     }
+  });
+
+  it('executes a Qoder CLI benchmark case with read-only isolation, model pinning, output cap and credits', async () => {
+    const root = track(copyCorpus(true));
+    const jsonResult = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 210, output_tokens: 55 },
+      total_credits: 0.75,
+    });
+    const runner = makeCliRunner('1.2.8', () => ok(jsonResult));
+    const result = await runSubscriptionBenchmark({
+      root,
+      provider: 'qoder-cli',
+      model: 'Qwen4-Max',
+      mode: 'rules',
+      runner,
+      caseIds: ['clean-accuracy-harness'],
+    });
+
+    expect(result.profile.providerOutputTokenCap).toBe(true);
+    const record = loadRawRecord(result.recordsWritten[0]);
+    expect(record.status).toBe('completed');
+    expect(record.reviewer).toMatchObject({
+      id: 'qoder-cli',
+      kind: 'external-model',
+      toolVersion: '1.2.8',
+      model: 'Qwen4-Max',
+      modelVersion: null,
+    });
+    expect(record.usage.requests).toMatchObject({ status: 'reported', value: 2 });
+    expect(record.usage.inputTokens).toMatchObject({ status: 'reported', value: 420 });
+    expect(record.usage.outputTokens).toMatchObject({ status: 'reported', value: 110 });
+    expect(record.usage.totalTokens).toMatchObject({ status: 'reported', value: 530 });
+    expect(record.usage.costUsd).toMatchObject({ status: 'unavailable' });
+    expect((record.rawOutput as GuardResult).review?.usage.providerCredits).toBe(1.5);
+
+    const reviewCalls = runner.mock.calls.filter((entry) => entry[1][0] !== '--version');
+    expect(reviewCalls).toHaveLength(2);
+    for (const [command, args, opts] of reviewCalls) {
+      expect(command).toBe('qodercli');
+      expect(args).toEqual([
+        '--tools', '', '--print', '--output-format', 'json', '--no-session-persistence',
+        '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', 'user',
+        '--model', 'Qwen4-Max', '--max-output-tokens', '4096',
+      ]);
+      expect(opts?.input).toContain('Review these symbol-level changes');
+      expect(opts?.input).not.toContain('clean-accuracy-harness');
+    }
+  });
+
+  it('records Qoder CLI quota exhaustion as a failed case without fallback', async () => {
+    const root = track(copyCorpus(true));
+    const quotaJson = JSON.stringify({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      error_code: 118,
+      errors: ['Personal Credits exhausted'],
+    });
+    const runner = makeCliRunner('1.2.8', () => ok(quotaJson));
+    const result = await runSubscriptionBenchmark({
+      root,
+      provider: 'qoder-cli',
+      model: 'Qwen4-Max',
+      mode: 'rules',
+      runner,
+      caseIds: ['clean-accuracy-harness'],
+    });
+
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0].status).toBe('failed');
+    expect(result.records[0].failure?.reason).toMatch(/quota or credits exhausted.*118/i);
   });
 });

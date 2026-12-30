@@ -181,6 +181,7 @@ export function getDefaultModel(provider: string): string {
     case 'openai': return 'gpt-4o';
     case 'ollama': return 'llama3';
     case 'codex-cli': return '';
+    case 'qoder-cli': return '';
     default: return ''; // CLI providers don't need a model specified
   }
 }

@@ -54,7 +54,7 @@ export const ReviewResponseSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const GuardConfigSchema = z.object({
-  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'codex-cli', 'ollama']).default('auto' as any),
+  provider: z.enum(['gemini', 'openai', 'claude-cli', 'gemini-cli', 'kiro-cli', 'codex-cli', 'qoder-cli', 'ollama']).default('auto' as any),
   model: z.string().default(''),
   apiKey: z.string().optional(),
   baseUrl: z.string().optional(),

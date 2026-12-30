@@ -33,7 +33,7 @@ import type {
   ProviderDiscoveryResult,
 } from '../guard/providers';
 
-export const SUBSCRIPTION_BENCHMARK_PROVIDERS = ['kiro-cli', 'codex-cli'] as const;
+export const SUBSCRIPTION_BENCHMARK_PROVIDERS = ['kiro-cli', 'codex-cli', 'qoder-cli'] as const;
 export type SubscriptionBenchmarkProvider = (typeof SUBSCRIPTION_BENCHMARK_PROVIDERS)[number];
 export type SemanticEvaluationMode = Exclude<EvaluationMode, 'scanners-only'>;
 
@@ -56,8 +56,8 @@ export interface SubscriptionProviderProfile {
   /** True when the CLI may emit token counts; false means all token usage is estimated. */
   reportsUsage: boolean;
   usageReporting: 'estimated-only' | 'provider-or-estimated';
-  /** Neither supported CLI exposes a provider-side output token ceiling through Guard. */
-  providerOutputTokenCap: false;
+  /** True when Guard passes a provider-side output token ceiling to the CLI. */
+  providerOutputTokenCap: boolean;
   modelSelection: boolean;
   readOnly: boolean;
   toolAccess: string;
@@ -106,6 +106,26 @@ export function subscriptionProviderProfile(
           'Each call is a fresh process in a read-only sandbox with the prompt on stdin and explicit -m model pinning.',
           'Subscription quota and credits are not converted to a USD price schedule; costUsd remains unavailable and no purchase or automatic billing is performed.',
           'No fallback provider or model is selected when Codex CLI is unavailable, unauthenticated, or fails.',
+        ],
+      };
+    case 'qoder-cli':
+      return {
+        provider,
+        displayName: 'Qoder CLI',
+        transport: 'subscription',
+        reportsUsage: true,
+        usageReporting: 'provider-or-estimated',
+        providerOutputTokenCap: true,
+        modelSelection: true,
+        readOnly: true,
+        toolAccess: 'none (qodercli --tools "" --print --output-format json --no-session-persistence --permission-mode default --strict-mcp-config --setting-sources user [--model <id>] [--max-output-tokens <n>]; prompt on stdin)',
+        limitations: [
+          'Qoder CLI reports token usage (including cached input tokens when present) and per-session credits when qodercli --print --output-format json emits them; calls omitting token counts are recorded as chars/4 estimates rather than provider-reported usage.',
+          'Guard passes --max-output-tokens <n> per call and enforces maxOutputTokensPerCall and maxTotalOutputTokens after each call from reported or estimated output.',
+          'Each call is a fresh headless process with --no-session-persistence, all built-in tools disabled (--tools ""), MCP servers disabled (--strict-mcp-config), repo-level settings/hooks skipped (--setting-sources user), --permission-mode default, prompt on stdin, and explicit --model pinning.',
+          'An explicit --model warning on stderr, configuration exit (42/52), authentication error (41 or error_code 105), quota exhaustion (error_code 110-122), or non-success JSON result fails the case with no fallback model or provider.',
+          'Subscription credits are recorded only when reported (rawOutput.review.usage.providerCredits) and are never converted to a USD price schedule; costUsd remains unavailable and account remaining quota is monitored outside headless --print (interactive /usage or Qoder account Settings > Usage).',
+          'No purchase, automatic billing, or fallback provider/model is performed when Qoder CLI is unavailable, unauthenticated, or fails.',
         ],
       };
     default: {
