@@ -1897,6 +1897,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   let error: string | undefined;
   const started = Date.now();
   const deadline = started + cfg.budgets.timeoutMs;
+  const verificationTimeReserve = Math.min(30_000, Math.floor(cfg.budgets.timeoutMs * 0.2));
 
   try {
     const concurrency = Math.max(1, cfg.budgets.maxParallel);
@@ -1909,11 +1910,18 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
         error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
         break;
       }
+      if (candidates.length > 0 && Date.now() + verificationTimeReserve >= deadline) {
+        error = error ?? 'Review stopped early to reserve time for verification.';
+        break;
+      }
       const chunk = pending.splice(0, concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
           const remaining = Math.max(1, deadline - Date.now());
-          const timeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
+          const reviewRemaining = candidates.length > 0
+            ? Math.max(1, remaining - verificationTimeReserve)
+            : remaining;
+          const timeoutMs = Math.min(reviewRemaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
             restricted: true,
             validateCapability: true,
@@ -1960,7 +1968,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             && outcome.reason.code === 'timeout'
             && !timedOut
             && !external?.aborted
-            && Date.now() < deadline
+            && Date.now() + verificationTimeReserve < deadline
             && batch.units.length > 1;
           if (retryableTimeout) {
             const half = Math.ceil(batch.units.length / 2);

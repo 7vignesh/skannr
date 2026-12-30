@@ -210,6 +210,13 @@ export class ReviewBudgetTracker {
             `above maxOutputTokensPerCall ${this.budgets.maxOutputTokensPerCall}.`,
         );
       }
+      if (reserved > 0 && countedOutput > reserved) {
+        throw new ReviewBudgetError(
+          'maxTotalOutputTokens',
+          `Review budget exceeded: provider returned ${countedOutput} output tokens, ` +
+            `above maxTotalOutputTokens review allowance ${reserved} (reserved review allowance; verification reserve protected).`,
+        );
+      }
       this.countedOutputTokens += countedOutput;
       if (this.countedOutputTokens > this.budgets.maxTotalOutputTokens) {
         throw new ReviewBudgetError(

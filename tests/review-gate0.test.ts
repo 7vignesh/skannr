@@ -741,6 +741,18 @@ describe('enforceable output budgets', () => {
     requestTracker.releaseCall(100);
     requestTracker.releaseCall(50);
     expect(requestTracker.beforeCall({ ...call, purpose: 'verification' })).toBeTruthy();
+
+    const overshootTracker = new ReviewBudgetTracker({ ...budgets, maxRequests: 5, maxTotalOutputTokens: 300 });
+    overshootTracker.setVerificationReserve({ inputTokens: 0, outputTokens: 150, requests: 0 });
+    overshootTracker.beforeCall(call);
+    overshootTracker.recordUsage({ available: true, source: 'provider', outputTokens: 100 });
+    const reviewAllowance = overshootTracker.beforeCall(call);
+    expect(reviewAllowance).toEqual({ maxOutputTokens: 50 });
+    expect(() => overshootTracker.recordUsage(
+      { available: true, source: 'provider', outputTokens: 60 },
+      undefined,
+      reviewAllowance.maxOutputTokens,
+    )).toThrow(/reserved review allowance|maxTotalOutputTokens/);
   });
 });
 

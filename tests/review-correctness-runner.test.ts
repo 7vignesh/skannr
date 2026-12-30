@@ -684,6 +684,45 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(report.completeness).toMatch(/partial|complete/);
   }, 30000);
 
+  it('reserves time for verification instead of starting another correctness batch near the deadline', async () => {
+    const makeBody = (n: number) => `export function f${n}(x: number) {\n  return x + ${n};\n}\n`;
+    const repo = track(makeRepo(
+      { 'src/a.ts': makeBody(1), 'src/b.ts': makeBody(2) },
+      { 'src/a.ts': makeBody(10), 'src/b.ts': makeBody(20) },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      correctnessMaxUnitsPerBatch: 1,
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 5,
+        timeoutMs: 1500,
+        maxParallel: 1,
+      },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') {
+          return { text: JSON.stringify({ verifications: [] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1300));
+        const file = request.userPrompt.includes('src/a.ts') ? 'src/a.ts' : 'src/b.ts';
+        return { text: JSON.stringify({ candidates: [candidateFor(snapshot, file)] }), usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 } };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    const reviewCalls = fake.calls.filter((call) => call.purpose !== 'verification');
+    expect(reviewCalls).toHaveLength(1);
+    expect(report.verification.verifier?.attempted).toBe(true);
+    expect(report.verification.verifier?.requests).toBeGreaterThanOrEqual(1);
+    expect(report.model.error).toMatch(/reserve time for verification/i);
+  }, 10000);
+
   it('enforces the correctness timeout budget and reports useful uncertainty', async () => {
     const repo = track(makeRepo(
       { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
