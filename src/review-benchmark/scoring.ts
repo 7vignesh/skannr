@@ -376,6 +376,10 @@ function normalizeText(value: string): string {
   return value.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+function normalizeEvidence(value: string): string {
+  return value.replace(/\r\n/g, '\n').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 function findingSearchText(finding: NormalizedFinding): string {
   return normalizeText([
     finding.ruleId ?? '',
@@ -385,14 +389,40 @@ function findingSearchText(finding: NormalizedFinding): string {
   ].join('\n'));
 }
 
+function lineRangeOverlapsDefect(defect: OracleDefect, finding: NormalizedFinding, file: string): boolean {
+  if (finding.lineStart === null) return false;
+  const findingStart = finding.lineStart;
+  const findingEnd = finding.lineEnd ?? finding.lineStart;
+  return defect.locations.some((loc) =>
+    normalizePath(loc.file) === file &&
+    findingStart <= loc.lineEnd &&
+    loc.lineStart <= findingEnd,
+  );
+}
+
+function hasCausalEvidence(defect: OracleDefect, finding: NormalizedFinding, file: string): boolean {
+  const findingEvidence = finding.evidence ? normalizeEvidence(finding.evidence) : '';
+  if (!findingEvidence) return false;
+  return defect.evidence.some((item) => {
+    if (normalizePath(item.file) !== file) return false;
+    const quote = normalizeEvidence(item.quote);
+    if (!quote) return false;
+    if (findingEvidence.includes(quote)) return true;
+    return quote.includes(findingEvidence) && findingEvidence.length >= Math.min(16, quote.length);
+  });
+}
+
 function defectMatchesFinding(defect: OracleDefect, finding: NormalizedFinding): boolean {
   const file = normalizePath(finding.file);
   const files = defect.match.files.map(normalizePath);
   if (!files.includes(file)) return false;
+  if (!lineRangeOverlapsDefect(defect, finding, file)) return false;
   const text = findingSearchText(finding);
   const flawHit = defect.match.flawTerms.some((term) => text.includes(normalizeText(term)));
   if (!flawHit) return false;
-  return defect.match.consequenceTerms.some((term) => text.includes(normalizeText(term)));
+  const consequenceHit = defect.match.consequenceTerms.some((term) => text.includes(normalizeText(term)));
+  if (!consequenceHit) return false;
+  return hasCausalEvidence(defect, finding, file);
 }
 
 function findingAttributedToDefect(finding: NormalizedFinding, defect: OracleDefect): boolean {
