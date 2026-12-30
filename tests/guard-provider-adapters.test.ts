@@ -534,6 +534,60 @@ describe('Qoder CLI structured output, credits, errors and model pinning', () =>
     expect(parsed.reportedModels).toEqual(['Sonus']);
   });
 
+  it('falls back to modelUsage when result.usage reports placeholder zeros, and to unavailable when all token counts are zero while preserving credits', () => {
+    const withModelFallback = parseQoderCliOutput(JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      total_credits: 9.2,
+      modelUsage: {
+        smodel: { inputTokens: 1200, outputTokens: 250, credits: 9.2 },
+      },
+    }));
+    expect(withModelFallback.usage).toEqual({
+      inputTokens: 1200,
+      outputTokens: 250,
+      credits: 9.2,
+      available: true,
+      source: 'provider',
+    });
+
+    const allZeroTokens = parseQoderCliOutput(JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      total_credits: 41.585216,
+      modelUsage: {
+        smodel: { inputTokens: 0, outputTokens: 0, credits: 41.585216 },
+      },
+    }));
+    expect(allZeroTokens.usage).toEqual({
+      credits: 41.585216,
+      available: false,
+      source: 'unavailable',
+    });
+
+    const cachedOnlyInput = parseQoderCliOutput(JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 0, cache_read_input_tokens: 1500, output_tokens: 64 },
+      total_credits: 1.5,
+    }));
+    expect(cachedOnlyInput.usage).toEqual({
+      inputTokens: 1500,
+      outputTokens: 64,
+      credits: 1.5,
+      available: true,
+      source: 'provider',
+    });
+  });
+
   it('does not double-count assistant request credits when result.total_credits is present', () => {
     const stream = [
       JSON.stringify({
