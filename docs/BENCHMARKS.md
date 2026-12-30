@@ -186,3 +186,21 @@ as scanners-only rather than semantic Guard LLM review; no semantic Guard
 baseline, live model or frontier comparison has been run or authorized
 (`liveModelRunsAuthorized: false`). `npm run bench:review -- --report-only`
 re-scores committed raw records without rerunning the reviewer.
+
+## Subscription-backed Guard review execution (prepared only)
+
+A separate preparation for running the Guard review-quality corpus through a
+user's existing subscription login lives in
+`src/review-benchmark/subscription.ts` and is invoked with
+`--provider kiro-cli|codex-cli --model <id> [--mode rules|correctness|deep]`.
+No live inference, purchase, automatic billing or provider fallback is
+performed, and the frozen Gate 0 protocol still has
+`liveModelRunsAuthorized: false`; the command refuses before discovery or any
+CLI call while that remains false. The prepared path documents two provider
+limitations: Kiro CLI reports no token usage in its headless invocation, so its
+token usage is estimated (chars/4) only; Codex CLI reports token usage only
+when `codex exec --json` emits usage events, otherwise it is also an estimate.
+Neither CLI exposes a provider-side output-token ceiling through Guard, so
+output budgets are enforced after each call from reported or estimated output,
+and cost remains unavailable because no subscription price schedule is
+configured. See [`benchmarks/review/README.md`](../benchmarks/review/README.md).

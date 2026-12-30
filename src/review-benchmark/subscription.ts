@@ -1,0 +1,438 @@
+/**
+ * Subscription-backed benchmark execution.
+ *
+ * The execution path uses an explicitly selected installed coding-agent CLI
+ * (Kiro CLI first, plus the existing Codex CLI adapter) with the user's
+ * existing login. It never auto-selects another provider or model, never buys
+ * credits, and never converts subscription usage into an invented USD price.
+ *
+ * The frozen Gate 0 protocol does not authorize live model runs. Every entry
+ * point that could execute inference checks that authorization before provider
+ * discovery or any call, so the prepared path is inert until a separate,
+ * explicitly authorized protocol change is made.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
+import { DEFAULT_REVIEW_ROOT, loadBaseline, validateCorpus } from './corpus';
+import { ExperimentBudgetLedger, runEvaluationCase } from './evaluation';
+import { loadEvaluationProtocol, protocolMode, type LoadedEvaluationProtocol } from './protocol';
+import {
+  loadRawRecord,
+  type RawReviewRecord,
+  type ReviewerDescriptor,
+} from './records';
+import { writeCaseRecord } from './runner';
+import type { Baseline, EvaluationMode } from './schema';
+import { getProviderAdapter, ProviderError } from '../guard/providers';
+import type {
+  ProcessRunner,
+  ProviderAdapter,
+  ProviderCapabilities,
+  ProviderDiscoveryResult,
+} from '../guard/providers';
+
+export const SUBSCRIPTION_BENCHMARK_PROVIDERS = ['kiro-cli', 'codex-cli'] as const;
+export type SubscriptionBenchmarkProvider = (typeof SUBSCRIPTION_BENCHMARK_PROVIDERS)[number];
+export type SemanticEvaluationMode = Exclude<EvaluationMode, 'scanners-only'>;
+
+export const SEMANTIC_EVALUATION_MODES: SemanticEvaluationMode[] = ['rules', 'correctness', 'deep'];
+
+export function isSubscriptionBenchmarkProvider(
+  value: string,
+): value is SubscriptionBenchmarkProvider {
+  return (SUBSCRIPTION_BENCHMARK_PROVIDERS as readonly string[]).includes(value);
+}
+
+export function isSemanticEvaluationMode(value: string): value is SemanticEvaluationMode {
+  return (SEMANTIC_EVALUATION_MODES as readonly string[]).includes(value);
+}
+
+export interface SubscriptionProviderProfile {
+  provider: SubscriptionBenchmarkProvider;
+  displayName: string;
+  transport: 'subscription';
+  /** True when the CLI may emit token counts; false means all token usage is estimated. */
+  reportsUsage: boolean;
+  usageReporting: 'estimated-only' | 'provider-or-estimated';
+  /** Neither supported CLI exposes a provider-side output token ceiling through Guard. */
+  providerOutputTokenCap: false;
+  modelSelection: boolean;
+  readOnly: boolean;
+  toolAccess: string;
+  limitations: string[];
+}
+
+export function subscriptionProviderProfile(
+  provider: SubscriptionBenchmarkProvider,
+): SubscriptionProviderProfile {
+  switch (provider) {
+    case 'kiro-cli':
+      return {
+        provider,
+        displayName: 'Kiro CLI',
+        transport: 'subscription',
+        reportsUsage: false,
+        usageReporting: 'estimated-only',
+        providerOutputTokenCap: false,
+        modelSelection: true,
+        readOnly: true,
+        toolAccess: 'none (kiro-cli chat --no-interactive --trust-tools=; prompt on stdin)',
+        limitations: [
+          'Kiro CLI does not report token usage in this headless path; input and output usage are recorded as chars/4 estimates, never as provider-reported usage.',
+          'Guard does not pass a provider-side output token ceiling to Kiro CLI; maxOutputTokensPerCall and maxTotalOutputTokens are enforced after each call from reported or estimated output.',
+          'Each call is a fresh non-interactive Kiro CLI process with no trusted tools (--trust-tools=), the prompt on stdin, and optional --model pinning.',
+          'Subscription quota and credits are not converted to a USD price schedule; costUsd remains unavailable and no purchase or automatic billing is performed.',
+          'No fallback provider or model is selected when Kiro CLI is unavailable, unauthenticated, or fails.',
+        ],
+      };
+    case 'codex-cli':
+      return {
+        provider,
+        displayName: 'Codex CLI',
+        transport: 'subscription',
+        reportsUsage: true,
+        usageReporting: 'provider-or-estimated',
+        providerOutputTokenCap: false,
+        modelSelection: true,
+        readOnly: true,
+        toolAccess: 'read-only sandbox (codex exec --json --sandbox read-only --skip-git-repo-check; prompt on stdin)',
+        limitations: [
+          'Codex CLI reports token usage only when codex exec --json emits token-usage events; calls without usage events are recorded as chars/4 estimates rather than provider-reported usage.',
+          'Guard does not pass a provider-side output token ceiling to Codex CLI; maxOutputTokensPerCall and maxTotalOutputTokens are enforced after each call from reported or estimated output.',
+          'Each call is a fresh process in a read-only sandbox with the prompt on stdin and optional -m model pinning.',
+          'Subscription quota and credits are not converted to a USD price schedule; costUsd remains unavailable and no purchase or automatic billing is performed.',
+          'No fallback provider or model is selected when Codex CLI is unavailable, unauthenticated, or fails.',
+        ],
+      };
+    default: {
+      const unsupported = provider as string;
+      throw new Error(
+        `Unsupported subscription benchmark provider: ${unsupported}. ` +
+        `Supported providers: ${SUBSCRIPTION_BENCHMARK_PROVIDERS.join(', ')}.`,
+      );
+    }
+  }
+}
+
+function requireSubscriptionCapabilities(
+  provider: SubscriptionBenchmarkProvider,
+  capabilities: ProviderCapabilities,
+  requireVerification: boolean,
+): void {
+  const missing: string[] = [];
+  if (!capabilities.review) missing.push('review');
+  if (requireVerification && !capabilities.verification) missing.push('verification');
+  if (!capabilities.structuredJson) missing.push('structuredJson');
+  if (!capabilities.freshSession) missing.push('freshSession');
+  if (!capabilities.readOnly) missing.push('readOnly');
+  const profile = subscriptionProviderProfile(provider);
+  if (capabilities.reportsUsage !== profile.reportsUsage) {
+    missing.push(
+      `truthful usage capability (${profile.reportsUsage ? 'provider may report usage' : 'provider reports no usage'})`,
+    );
+  }
+  if (missing.length > 0) {
+    throw new ProviderError(
+      'missing-capability',
+      provider,
+      `Provider ${provider} is not usable for subscription benchmark review: missing ${missing.join(', ')}.`,
+    );
+  }
+}
+
+export interface PrepareSubscriptionReviewerOptions {
+  provider: SubscriptionBenchmarkProvider;
+  model: string;
+  mode: SemanticEvaluationMode;
+  protocol: LoadedEvaluationProtocol;
+  adapter?: ProviderAdapter;
+  runner?: ProcessRunner;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  effort?: string;
+}
+
+export interface PreparedSubscriptionReviewer {
+  provider: SubscriptionBenchmarkProvider;
+  model: string;
+  adapter: ProviderAdapter;
+  discovery: ProviderDiscoveryResult;
+  profile: SubscriptionProviderProfile;
+  reviewer: ReviewerDescriptor;
+}
+
+export interface SubscriptionReviewerDescriptorOptions {
+  provider: SubscriptionBenchmarkProvider;
+  model: string;
+  toolVersion: string;
+  mode: SemanticEvaluationMode;
+  protocol: LoadedEvaluationProtocol;
+  effort?: string;
+}
+
+/** Build the strict reviewer descriptor recorded for a subscription benchmark arm. */
+export function subscriptionReviewerDescriptor(
+  options: SubscriptionReviewerDescriptorOptions,
+): ReviewerDescriptor {
+  const profile = subscriptionProviderProfile(options.provider);
+  const model = options.model.trim();
+  if (!model) {
+    throw new Error('subscription benchmark execution requires a non-empty model id');
+  }
+  const toolVersion = options.toolVersion.trim();
+  if (!toolVersion) {
+    throw new Error('subscription benchmark execution requires a discovered CLI tool version');
+  }
+  const modeConfig = protocolMode(options.protocol.protocol, options.mode);
+  const effort = options.effort?.trim() || 'provider-default';
+  return {
+    id: options.provider,
+    name: `${profile.displayName} (subscription benchmark)`,
+    kind: 'external-model',
+    toolVersion,
+    model,
+    modelVersion: null,
+    effort,
+    allowances: {
+      maxRequests: modeConfig.budgets.maxRequests,
+      maxTokens: modeConfig.budgets.maxTotalOutputTokens,
+      timeoutMs: modeConfig.budgets.timeoutMs,
+      notes: [
+        'Subscription CLI transport uses the existing installed login; the harness adds no per-call API key, purchase, or automatic billing.',
+        `Mode ${options.mode} budgets come from the evaluation protocol; output limits are enforced after each call from provider-reported or chars/4-estimated output.`,
+        ...profile.limitations,
+      ],
+    },
+    promptAccess: [
+      'opaque reviewer id, case requirements, base snapshot files and candidate.patch',
+      `Guard ${options.mode} review prompts compiled from the materialized snapshot`,
+    ],
+    toolAccess: [profile.toolAccess],
+  };
+}
+
+/**
+ * Discover the explicitly selected CLI, verify its capabilities and build the
+ * reviewer descriptor. This performs no inference (only the CLI version check).
+ */
+export async function prepareSubscriptionReviewer(
+  options: PrepareSubscriptionReviewerOptions,
+): Promise<PreparedSubscriptionReviewer> {
+  if (!isSemanticEvaluationMode(options.mode)) {
+    throw new Error('subscription benchmark execution requires a semantic evaluation mode');
+  }
+  const model = options.model.trim();
+  if (!model) {
+    throw new Error('subscription benchmark execution requires a non-empty model id');
+  }
+  const profile = subscriptionProviderProfile(options.provider);
+  const adapter = options.adapter ?? getProviderAdapter(options.provider, {
+    ...(options.runner ? { runner: options.runner } : {}),
+  });
+  if (adapter.name !== options.provider) {
+    throw new ProviderError(
+      'configuration',
+      options.provider,
+      `Expected adapter ${options.provider}, received ${adapter.name}.`,
+    );
+  }
+  if (adapter.transport !== 'subscription') {
+    throw new ProviderError(
+      'configuration',
+      options.provider,
+      `Provider ${options.provider} is not a subscription transport (got ${adapter.transport}).`,
+    );
+  }
+  const requireVerification = options.mode !== 'rules';
+  requireSubscriptionCapabilities(options.provider, adapter.capabilities, requireVerification);
+  adapter.checkCapability('review');
+  if (requireVerification) adapter.checkCapability('verification');
+
+  const discovery = await adapter.discover({
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+  });
+  if (!discovery.available) {
+    throw new ProviderError(
+      'unavailable',
+      options.provider,
+      `Subscription provider ${options.provider} is unavailable: ${discovery.reason ?? 'not installed or unsupported'}`,
+      { version: discovery.version },
+    );
+  }
+  if (discovery.transport !== 'subscription') {
+    throw new ProviderError(
+      'configuration',
+      options.provider,
+      `Provider ${options.provider} discovery reported transport ${discovery.transport}, expected subscription.`,
+    );
+  }
+  requireSubscriptionCapabilities(options.provider, discovery.capabilities, requireVerification);
+  if (!discovery.version) {
+    throw new ProviderError(
+      'unavailable',
+      options.provider,
+      `Subscription provider ${options.provider} did not report a CLI version.`,
+    );
+  }
+
+  const reviewer = subscriptionReviewerDescriptor({
+    provider: options.provider,
+    model,
+    toolVersion: discovery.version,
+    mode: options.mode,
+    protocol: options.protocol,
+    ...(options.effort ? { effort: options.effort } : {}),
+  });
+
+  return {
+    provider: options.provider,
+    model,
+    adapter,
+    discovery,
+    profile,
+    reviewer,
+  };
+}
+
+export interface SubscriptionBenchmarkRunOptions {
+  root?: string;
+  provider: SubscriptionBenchmarkProvider;
+  model: string;
+  mode: SemanticEvaluationMode;
+  protocol?: LoadedEvaluationProtocol;
+  adapter?: ProviderAdapter;
+  runner?: ProcessRunner;
+  ledger?: ExperimentBudgetLedger;
+  now?: () => number;
+  log?: (message: string) => void;
+  /** Optional subset for targeted reruns; defaults to every corpus case. */
+  caseIds?: string[];
+}
+
+export interface SubscriptionBenchmarkRunResult {
+  root: string;
+  provider: SubscriptionBenchmarkProvider;
+  mode: SemanticEvaluationMode;
+  model: string;
+  protocol: LoadedEvaluationProtocol;
+  baseline: Baseline;
+  discovery: ProviderDiscoveryResult;
+  profile: SubscriptionProviderProfile;
+  reviewer: ReviewerDescriptor;
+  ledger: ExperimentBudgetLedger;
+  records: RawReviewRecord[];
+  recordsWritten: string[];
+}
+
+/**
+ * Execute every requested corpus case through a subscription CLI adapter and
+ * write strict raw records under records/<reviewer-id>/.
+ *
+ * Refuses before discovery or any provider call unless the loaded protocol
+ * explicitly authorizes live model runs.
+ */
+export async function runSubscriptionBenchmark(
+  options: SubscriptionBenchmarkRunOptions,
+): Promise<SubscriptionBenchmarkRunResult> {
+  const root = path.resolve(options.root ?? DEFAULT_REVIEW_ROOT);
+  if (!isSubscriptionBenchmarkProvider(options.provider)) {
+    subscriptionProviderProfile(options.provider as SubscriptionBenchmarkProvider);
+  }
+  if (!isSemanticEvaluationMode(options.mode)) {
+    throw new Error('subscription benchmark execution requires a semantic evaluation mode');
+  }
+  const protocol = options.protocol ?? loadEvaluationProtocol(root);
+  if (!protocol.protocol.liveModelRunsAuthorized) {
+    throw new Error(
+      'subscription-backed benchmark execution is not authorized by the frozen protocol ' +
+      '(liveModelRunsAuthorized=false); no provider was discovered or called',
+    );
+  }
+
+  const validation = validateCorpus(root, { verifyPatches: true });
+  if (validation.problems.length > 0) {
+    throw new Error(`Corpus validation failed:\n${validation.problems.map((problem) => `  - ${problem}`).join('\n')}`);
+  }
+  const baseline = loadBaseline(root);
+  let cases = validation.cases;
+  if (options.caseIds) {
+    if (options.caseIds.length === 0) {
+      throw new Error('caseIds must not be empty when supplied');
+    }
+    const selected = new Set(options.caseIds);
+    const known = new Set(cases.map((loaded) => loaded.manifest.id));
+    const unknown = options.caseIds.filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw new Error(`Unknown case id(s): ${unknown.join(', ')}`);
+    }
+    cases = cases.filter((loaded) => selected.has(loaded.manifest.id));
+  }
+
+  const prepared = await prepareSubscriptionReviewer({
+    provider: options.provider,
+    model: options.model,
+    mode: options.mode,
+    protocol,
+    ...(options.adapter ? { adapter: options.adapter } : {}),
+    ...(options.runner ? { runner: options.runner } : {}),
+  });
+
+  const recordsDir = path.join(root, 'records', prepared.reviewer.id);
+  if (fs.existsSync(recordsDir)) {
+    for (const name of fs.readdirSync(recordsDir).filter((file) => file.endsWith('.json')).sort()) {
+      const existing = loadRawRecord(path.join(recordsDir, name));
+      if (!isDeepStrictEqual(existing.reviewer, prepared.reviewer)) {
+        throw new Error(
+          `Existing records in records/${prepared.reviewer.id} use a different reviewer descriptor ` +
+          `(${name}); use a separate benchmark root or remove/replace those records first.`,
+        );
+      }
+    }
+  }
+
+  const ledger = options.ledger ?? new ExperimentBudgetLedger(protocol.protocol.experimentBudget);
+  const log = options.log ?? (() => undefined);
+  const records: RawReviewRecord[] = [];
+  const recordsWritten: string[] = [];
+  for (const loaded of cases) {
+    const record = await runEvaluationCase(loaded, {
+      root,
+      baseline,
+      protocol,
+      mode: options.mode,
+      execution: 'live-provider',
+      reviewer: prepared.reviewer,
+      adapter: prepared.adapter,
+      provider: options.provider,
+      model: prepared.model,
+      ledger,
+      ...(options.now ? { now: options.now } : {}),
+    });
+    const file = writeCaseRecord(recordsDir, record);
+    records.push(record);
+    recordsWritten.push(file);
+    log(
+      `${loaded.manifest.id}: ${record.status}, ${record.findings.length} finding(s), ` +
+      `usage input=${record.usage.inputTokens.status} output=${record.usage.outputTokens.status} ` +
+      `requests=${record.usage.requests.status} -> ${path.relative(root, file).split(path.sep).join('/')}`,
+    );
+  }
+
+  return {
+    root,
+    provider: options.provider,
+    mode: options.mode,
+    model: prepared.model,
+    protocol,
+    baseline,
+    discovery: prepared.discovery,
+    profile: prepared.profile,
+    reviewer: prepared.reviewer,
+    ledger,
+    records,
+    recordsWritten,
+  };
+}

@@ -166,7 +166,11 @@ describe('typed CLI provider adapters (#47)', () => {
     const runner = makeRunner(GOOD);
     const calls = await Promise.all(
       expected.map((spec) =>
-        getProviderAdapter(spec.name, { runner }).call(request({ restricted: true, model: 'a-model' })),
+        getProviderAdapter(spec.name, { runner }).call(request({
+          restricted: true,
+          model: 'a-model',
+          maxOutputTokens: 99,
+        })),
       ),
     );
     expect(calls).toHaveLength(4);
@@ -176,13 +180,17 @@ describe('typed CLI provider adapters (#47)', () => {
 
     expect(argsFor('claude')).toEqual(['--print', '--permission-mode', 'plan', '--model', 'a-model']);
     expect(argsFor('gemini')).toEqual(['-m', 'a-model', '--approval-mode', 'plan', '-p', 'SYSTEM RULES\n\nUSER DIFF']);
-    expect(argsFor('kiro-cli')).toEqual(['chat', '--no-interactive', '--trust-tools=']);
+    expect(argsFor('kiro-cli')).toEqual([
+      'chat', '--no-interactive', '--trust-tools=', '--model', 'a-model',
+    ]);
     expect(argsFor('codex')).toEqual([
       'exec', '--json', '--sandbox', 'read-only', '--skip-git-repo-check', '-m', 'a-model', '-',
     ]);
     for (const [command, args] of runner.mock.calls) {
       const all = [command, ...args].join(' ');
       expect(all).not.toMatch(/\b(cat|continue|resume)\b/);
+      // CLI adapters do not expose a provider-side max output token flag.
+      expect(args).not.toContain('99');
     }
   });
 

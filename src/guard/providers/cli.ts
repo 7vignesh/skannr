@@ -186,10 +186,11 @@ function geminiArgs(request: ProviderCallRequest, fullPrompt: string): string[] 
 }
 
 function kiroArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
-  void request;
   void fullPrompt;
   // No tools trusted, non-interactive, prompt on stdin.
-  return ['chat', '--no-interactive', '--trust-tools='];
+  const args = ['chat', '--no-interactive', '--trust-tools='];
+  if (request.model) args.push('--model', request.model);
+  return args;
 }
 
 function codexArgs(request: ProviderCallRequest, fullPrompt: string): string[] {
