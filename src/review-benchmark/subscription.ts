@@ -25,7 +25,8 @@ import {
 } from './records';
 import { writeCaseRecord } from './runner';
 import type { Baseline, EvaluationMode } from './schema';
-import { getProviderAdapter, ProviderError } from '../guard/providers';
+import { CreditAccountingError, CreditAccountingLedger } from '../guard/budgets';
+import { getProviderAdapter, ProviderError, providerMetersCredits } from '../guard/providers';
 import type {
   ProcessRunner,
   ProviderAdapter,
@@ -339,6 +340,12 @@ export interface SubscriptionBenchmarkRunOptions {
   adapter?: ProviderAdapter;
   runner?: ProcessRunner;
   ledger?: ExperimentBudgetLedger;
+  /** Optional shared persistent credit ledger across cases/invocations. */
+  creditLedger?: CreditAccountingLedger;
+  /** Optional cumulative credit stopping cap enforced before every request and case. */
+  maxCredits?: number;
+  /** Optional JSON file path to persist fail-closed credit state across restarts. */
+  creditStateFile?: string;
   now?: () => number;
   log?: (message: string) => void;
   /** Optional subset for targeted reruns; defaults to every corpus case. */
@@ -356,6 +363,10 @@ export interface SubscriptionBenchmarkRunResult {
   profile: SubscriptionProviderProfile;
   reviewer: ReviewerDescriptor;
   ledger: ExperimentBudgetLedger;
+  creditLedger?: CreditAccountingLedger;
+  creditHalted: boolean;
+  creditHaltReason?: string;
+  skippedCaseIds: string[];
   records: RawReviewRecord[];
   recordsWritten: string[];
 }
@@ -404,6 +415,26 @@ export async function runSubscriptionBenchmark(
     cases = cases.filter((loaded) => selected.has(loaded.manifest.id));
   }
 
+  const creditLedger = options.creditLedger ?? (
+    providerMetersCredits(options.provider)
+    || options.maxCredits !== undefined
+    || options.creditStateFile !== undefined
+      ? new CreditAccountingLedger({
+          provider: options.provider,
+          metered: providerMetersCredits(options.provider) || options.maxCredits !== undefined,
+          strictMonitoring: true,
+          ...(options.maxCredits !== undefined ? { maxCredits: options.maxCredits, reserveRequestHeadroom: true } : {}),
+          ...(options.creditStateFile ? { stateFile: options.creditStateFile } : {}),
+        })
+      : undefined
+  );
+  if (creditLedger?.isHalted()) {
+    throw new CreditAccountingError(
+      creditLedger.hasUnknownCredits() ? 'unknown-credits' : 'credit-cap',
+      creditLedger.haltReason() ?? 'Credit ledger is already halted; reconcile account balance before starting inference.',
+    );
+  }
+
   const prepared = await prepareSubscriptionReviewer({
     provider: options.provider,
     model: options.model,
@@ -430,20 +461,47 @@ export async function runSubscriptionBenchmark(
   const log = options.log ?? (() => undefined);
   const records: RawReviewRecord[] = [];
   const recordsWritten: string[] = [];
+  const skippedCaseIds: string[] = [];
+  let creditHalted = false;
+  let creditHaltReason: string | undefined;
   for (const loaded of cases) {
-    const record = await runEvaluationCase(loaded, {
-      root,
-      baseline,
-      protocol,
-      mode: options.mode,
-      execution: 'live-provider',
-      reviewer: prepared.reviewer,
-      adapter: prepared.adapter,
-      provider: options.provider,
-      model: prepared.model,
-      ledger,
-      ...(options.now ? { now: options.now } : {}),
-    });
+    if (creditHalted) {
+      skippedCaseIds.push(loaded.manifest.id);
+      log(`${loaded.manifest.id}: skipped (${creditHaltReason ?? 'credit monitoring halted'})`);
+      continue;
+    }
+    if (creditLedger) {
+      const check = creditLedger.canStartCase(loaded.manifest.id);
+      if (!check.allowed) {
+        creditHalted = true;
+        creditHaltReason = check.reason;
+        skippedCaseIds.push(loaded.manifest.id);
+        log(`${loaded.manifest.id}: skipped (${check.reason ?? 'credit monitoring halted'})`);
+        continue;
+      }
+    }
+    const creditsBeforeCase = creditLedger?.snapshot().reportedCredits ?? 0;
+    creditLedger?.setActiveCase(loaded.manifest.id);
+    let record: RawReviewRecord;
+    try {
+      record = await runEvaluationCase(loaded, {
+        root,
+        baseline,
+        protocol,
+        mode: options.mode,
+        execution: 'live-provider',
+        reviewer: prepared.reviewer,
+        adapter: prepared.adapter,
+        provider: options.provider,
+        model: prepared.model,
+        ledger,
+        ...(creditLedger ? { creditLedger } : {}),
+        ...(options.now ? { now: options.now } : {}),
+      });
+    } finally {
+      creditLedger?.recordCaseCompleted(loaded.manifest.id, creditsBeforeCase);
+      creditLedger?.setActiveCase(undefined);
+    }
     const file = writeCaseRecord(recordsDir, record);
     records.push(record);
     recordsWritten.push(file);
@@ -452,6 +510,10 @@ export async function runSubscriptionBenchmark(
       `usage input=${record.usage.inputTokens.status} output=${record.usage.outputTokens.status} ` +
       `requests=${record.usage.requests.status} -> ${path.relative(root, file).split(path.sep).join('/')}`,
     );
+    if (creditLedger?.isHalted()) {
+      creditHalted = true;
+      creditHaltReason = creditLedger.haltReason();
+    }
   }
 
   return {
@@ -465,6 +527,10 @@ export async function runSubscriptionBenchmark(
     profile: prepared.profile,
     reviewer: prepared.reviewer,
     ledger,
+    ...(creditLedger ? { creditLedger } : {}),
+    creditHalted,
+    ...(creditHaltReason ? { creditHaltReason } : {}),
+    skippedCaseIds,
     records,
     recordsWritten,
   };

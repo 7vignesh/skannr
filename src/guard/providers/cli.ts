@@ -17,9 +17,15 @@ import type {
   ProviderCapabilities,
   ProviderDiscoveryOptions,
   ProviderDiscoveryResult,
+  ProviderName,
   ProviderPurpose,
   ProviderUsage,
 } from './types';
+
+/** True when a provider meters subscription credits per request. */
+export function providerMetersCredits(provider: ProviderName): boolean {
+  return provider === 'qoder-cli';
+}
 
 interface CliSpec {
   name: ProviderAdapter['name'];
@@ -223,7 +229,12 @@ function totalInputTokensFromUsage(u: Record<string, unknown>): number | undefin
 
 /** Parse Qoder CLI headless --output-format json (and stream-json) output, token usage and credits. */
 export function parseQoderCliOutput(stdout: string): ParsedQoderOutput {
-  const emptyUsage: ProviderUsage = { available: false, source: 'unavailable' };
+  const emptyUsage: ProviderUsage = {
+    available: false,
+    source: 'unavailable',
+    creditStatus: 'unknown',
+    creditUnknownReason: 'qodercli response did not report numeric credits',
+  };
   const trimmed = stdout.trim();
   if (!trimmed) return { text: '', usage: emptyUsage };
 
@@ -398,17 +409,25 @@ export function parseQoderCliOutput(stdout: string): ParsedQoderOutput {
   // Cumulative result.total_credits takes precedence; never add request-level credits to it.
   const credits = resultCredits ?? (hasAssistantCredits ? assistantCredits : undefined);
 
+  const creditMissingFields: Partial<ProviderUsage> =
+    credits !== undefined
+      ? { credits }
+      : {
+          creditStatus: 'unknown',
+          creditUnknownReason: 'qodercli response did not report numeric credits',
+        };
+
   const usage: ProviderUsage =
     inputTokens !== undefined || outputTokens !== undefined
       ? {
           inputTokens,
           outputTokens,
-          ...(credits !== undefined ? { credits } : {}),
+          ...creditMissingFields,
           available: true,
           source: 'provider',
         }
       : {
-          ...(credits !== undefined ? { credits } : {}),
+          ...creditMissingFields,
           available: false,
           source: 'unavailable',
         };
@@ -660,11 +679,29 @@ export function createCliAdapter(
         signal: request.signal,
       });
 
+      const qoderCreditDiag = (): Record<string, unknown> => {
+        if (!providerMetersCredits(spec.name)) return {};
+        if (r.stdout && r.stdout.trim()) {
+          const partial = parseQoderCliOutput(r.stdout);
+          if (typeof partial.usage.credits === 'number' && Number.isFinite(partial.usage.credits)) {
+            return { providerCredits: partial.usage.credits, creditStatus: 'reported' };
+          }
+        }
+        return { creditStatus: 'unknown' };
+      };
+
       if (r.aborted) {
         throw new ProviderError(
           'cancelled',
           spec.name,
           `Provider call cancelled (${spec.name}).`,
+          {
+            command: spec.command,
+            args: sanitizeArgs(args, fullPrompt),
+            exitCode: r.status,
+            aborted: true,
+            ...qoderCreditDiag(),
+          },
         );
       }
       if (r.timedOut) {
@@ -672,6 +709,14 @@ export function createCliAdapter(
           'timeout',
           spec.name,
           `Provider call timed out after ${timeoutMs}ms (${spec.name}).`,
+          {
+            command: spec.command,
+            args: sanitizeArgs(args, fullPrompt),
+            exitCode: r.status,
+            timedOut: true,
+            timeoutMs,
+            ...qoderCreditDiag(),
+          },
         );
       }
       if (r.error) {
@@ -683,18 +728,28 @@ export function createCliAdapter(
           code === 'ENOENT' ? 'unavailable' : 'nonzero-exit',
           spec.name,
           `Provider call failed (${spec.name}): ${detail}`,
-          { command: spec.command, args: sanitizeArgs(args, fullPrompt) },
+          {
+            command: spec.command,
+            args: sanitizeArgs(args, fullPrompt),
+            ...(code === 'ENOENT' ? { creditStatus: 'not-applicable' } : qoderCreditDiag()),
+          },
         );
       }
 
       if (r.status !== 0) {
         const diagnostic = compactDiagnostic(`${r.stderr}\n${r.stdout}`, secrets);
+        const exitDiag = {
+          command: spec.command,
+          args: sanitizeArgs(args, fullPrompt),
+          exitCode: r.status,
+          ...qoderCreditDiag(),
+        };
         if (spec.name === 'qoder-cli' && r.status === 130) {
           throw new ProviderError(
             'cancelled',
             spec.name,
             `Provider call cancelled (${spec.name}).`,
-            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+            exitDiag,
           );
         }
         const authFailure =
@@ -705,7 +760,7 @@ export function createCliAdapter(
             'authentication',
             spec.name,
             `Provider authentication failed (${spec.name}): ${diagnostic || 'not authorized'}. ${spec.authHint}`,
-            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+            exitDiag,
           );
         }
         if (spec.name === 'qoder-cli' && (r.status === 42 || r.status === 52)) {
@@ -713,7 +768,7 @@ export function createCliAdapter(
             'configuration',
             spec.name,
             `Provider configuration error (${spec.name}, exit ${r.status})${diagnostic ? `: ${diagnostic}` : ''}`,
-            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+            exitDiag,
           );
         }
         throw new ProviderError(
@@ -721,7 +776,7 @@ export function createCliAdapter(
           spec.name,
           `Provider call failed (${spec.name}): exited with status ${r.status}` +
             `${diagnostic ? `: ${diagnostic}` : ''}`,
-          { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+          exitDiag,
         );
       }
 
@@ -733,7 +788,12 @@ export function createCliAdapter(
             'configuration',
             spec.name,
             `Provider ${spec.name} could not honor requested model "${requestedModel}": ${modelDiagnostic}`,
-            { command: spec.command, args: sanitizeArgs(args, fullPrompt), exitCode: r.status },
+            {
+              command: spec.command,
+              args: sanitizeArgs(args, fullPrompt),
+              exitCode: r.status,
+              ...qoderCreditDiag(),
+            },
           );
         }
       }
@@ -752,6 +812,9 @@ export function createCliAdapter(
             exitCode: r.status,
             ...(code !== undefined ? { errorCode: code } : {}),
             ...(qoder.error.subtype ? { subtype: qoder.error.subtype } : {}),
+            ...(typeof qoder.usage.credits === 'number' && Number.isFinite(qoder.usage.credits)
+              ? { providerCredits: qoder.usage.credits, creditStatus: 'reported' }
+              : { creditStatus: 'unknown' }),
           };
           if (code === 105 || AUTH_FAILURE_PATTERN.test(detail)) {
             throw new ProviderError(
