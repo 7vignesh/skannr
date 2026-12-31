@@ -224,41 +224,65 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(cfg.privacyDisclosure).toMatch(/does not leave this machine/i);
   });
 
-  it('resolves tunable correctness batching defaults with file, env and flag precedence', () => {
+  it('resolves mode-specific adaptive batching defaults with file, env and flag precedence', () => {
     const root = temp({
       provider: 'ollama',
       correctnessMaxUnitsPerBatch: 4,
       correctnessTargetInputTokensPerBatch: 8000,
+      correctnessContextTokensPerBatch: 1500,
       correctnessPerBatchTimeoutMs: 15000,
     });
     expect(resolveReviewConfig(temp({ provider: 'ollama' }), {}, {}).correctnessBatching).toEqual({
-      maxUnitsPerBatch: 8,
-      targetInputTokensPerBatch: 12000,
+      maxUnitsPerBatch: 32,
+      targetInputTokensPerBatch: 24000,
+      contextTokensPerBatch: 2500,
+      perBatchTimeoutMs: 60000,
+    });
+    expect(resolveReviewConfig(temp({ provider: 'ollama' }), {}, {}).deepBatching).toEqual({
+      maxUnitsPerBatch: 1000,
+      targetInputTokensPerBatch: 24000,
+      contextTokensPerBatch: 2500,
       perBatchTimeoutMs: 60000,
     });
     expect(resolveReviewConfig(root, {}, {}).correctnessBatching).toEqual({
       maxUnitsPerBatch: 4,
       targetInputTokensPerBatch: 8000,
+      contextTokensPerBatch: 1500,
       perBatchTimeoutMs: 15000,
     });
     expect(resolveReviewConfig(root, {}, {
       SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH: '3',
       SKANNR_REVIEW_CORRECTNESS_TARGET_INPUT_TOKENS_PER_BATCH: '7000',
+      SKANNR_REVIEW_CORRECTNESS_CONTEXT_TOKENS_PER_BATCH: '1200',
       SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS: '9000',
+      SKANNR_REVIEW_DEEP_MAX_UNITS_PER_BATCH: '12',
+      SKANNR_REVIEW_DEEP_CONTEXT_TOKENS_PER_BATCH: '2000',
     }).correctnessBatching).toEqual({
       maxUnitsPerBatch: 3,
       targetInputTokensPerBatch: 7000,
+      contextTokensPerBatch: 1200,
       perBatchTimeoutMs: 9000,
+    });
+    expect(resolveReviewConfig(root, {}, {
+      SKANNR_REVIEW_DEEP_MAX_UNITS_PER_BATCH: '12',
+      SKANNR_REVIEW_DEEP_CONTEXT_TOKENS_PER_BATCH: '2000',
+    }).deepBatching).toEqual({
+      maxUnitsPerBatch: 12,
+      targetInputTokensPerBatch: 24000,
+      contextTokensPerBatch: 2000,
+      perBatchTimeoutMs: 60000,
     });
     expect(resolveReviewConfig(root, {
       correctnessMaxUnitsPerBatch: 2,
       correctnessTargetInputTokensPerBatch: 5000,
+      correctnessContextTokensPerBatch: 900,
       correctnessPerBatchTimeoutMs: 4000,
     }, {
       SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH: '3',
     }).correctnessBatching).toEqual({
       maxUnitsPerBatch: 2,
       targetInputTokensPerBatch: 5000,
+      contextTokensPerBatch: 900,
       perBatchTimeoutMs: 4000,
     });
     expect(() => resolveReviewConfig(temp({ provider: 'ollama' }), { correctnessMaxUnitsPerBatch: 0 }, {}))

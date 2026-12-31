@@ -206,6 +206,16 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[0]).toMatchObject({ restricted: true, root: repo, purpose: 'review' });
     expect(fake.calls[1]).toMatchObject({ restricted: true, root: repo, purpose: 'verification' });
+    expect(report.promptDiagnostics?.map((diag) => diag.purpose)).toEqual(['review', 'verification']);
+    const reviewDiagnostic = report.promptDiagnostics![0];
+    expect(reviewDiagnostic).toMatchObject({ mode: 'correctness', batchIndex: 0 });
+    expect(reviewDiagnostic.units).toBeGreaterThan(0);
+    expect(reviewDiagnostic.systemPromptTokens).toBeGreaterThan(0);
+    expect(reviewDiagnostic.basePromptTokens).toBeGreaterThan(0);
+    expect(reviewDiagnostic.userPromptTokens).toBeGreaterThan(0);
+    expect(reviewDiagnostic.totalInputTokens).toBeGreaterThan(0);
+    expect(reviewDiagnostic.status).toBe('completed');
+    expect(new Set(reviewDiagnostic.contextSpanKeys ?? []).size).toBe((reviewDiagnostic.contextSpanKeys ?? []).length);
 
     // Deterministic pilot comparison: legacy rules mode misses the same defect.
     const rulesFake = createFakeAdapter({
@@ -638,7 +648,7 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     for (const call of fake.calls) {
       const unitHeaders = call.userPrompt.match(/^--- src\/big\.ts :: .* ---$/gm) ?? [];
       expect(unitHeaders.length).toBeGreaterThan(0);
-      expect(unitHeaders.length).toBeLessThanOrEqual(8);
+      expect(unitHeaders.length).toBeLessThanOrEqual(32);
     }
   }, 30000);
 

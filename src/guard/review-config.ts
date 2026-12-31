@@ -45,13 +45,25 @@ export type PrivacyMode = 'standard' | 'offline';
 export interface CorrectnessBatchingConfig {
   maxUnitsPerBatch: number;
   targetInputTokensPerBatch: number;
+  contextTokensPerBatch: number;
   perBatchTimeoutMs: number;
 }
 
+export type DeepBatchingConfig = CorrectnessBatchingConfig;
+
 /** Tunable correctness batching defaults; protocol budgets remain authoritative caps. */
 export const DEFAULT_CORRECTNESS_BATCHING: CorrectnessBatchingConfig = {
-  maxUnitsPerBatch: 8,
-  targetInputTokensPerBatch: 12000,
+  maxUnitsPerBatch: 32,
+  targetInputTokensPerBatch: 24000,
+  contextTokensPerBatch: 2500,
+  perBatchTimeoutMs: 60000,
+};
+
+/** Deep passes use token-packed batches and a bounded per-batch context slice. */
+export const DEFAULT_DEEP_BATCHING: DeepBatchingConfig = {
+  maxUnitsPerBatch: 1000,
+  targetInputTokensPerBatch: 24000,
+  contextTokensPerBatch: 2500,
   perBatchTimeoutMs: 60000,
 };
 
@@ -70,7 +82,12 @@ export interface ReviewOverrides {
   maxParallel?: number;
   correctnessMaxUnitsPerBatch?: number;
   correctnessTargetInputTokensPerBatch?: number;
+  correctnessContextTokensPerBatch?: number;
   correctnessPerBatchTimeoutMs?: number;
+  deepMaxUnitsPerBatch?: number;
+  deepTargetInputTokensPerBatch?: number;
+  deepContextTokensPerBatch?: number;
+  deepPerBatchTimeoutMs?: number;
   exclude?: string[];
   /** Explicit local intent/acceptance file (relative to root). */
   intentFile?: string;
@@ -90,6 +107,7 @@ export interface ResolvedReviewConfig {
   privacyDisclosure: string;
   budgets: ReviewBudgets;
   correctnessBatching: CorrectnessBatchingConfig;
+  deepBatching: DeepBatchingConfig;
   exclude: string[];
   intentFile?: string;
   intentText?: string;
@@ -106,7 +124,12 @@ export interface ReviewConfigFile {
   budgets?: Partial<ReviewBudgets>;
   correctnessMaxUnitsPerBatch?: number;
   correctnessTargetInputTokensPerBatch?: number;
+  correctnessContextTokensPerBatch?: number;
   correctnessPerBatchTimeoutMs?: number;
+  deepMaxUnitsPerBatch?: number;
+  deepTargetInputTokensPerBatch?: number;
+  deepContextTokensPerBatch?: number;
+  deepPerBatchTimeoutMs?: number;
   exclude?: string[];
   intentFile?: string;
   intentText?: string;
@@ -139,7 +162,12 @@ const RawReviewConfigSchema = z.object({
   budgets: BudgetSchema.optional(),
   correctnessMaxUnitsPerBatch: positiveInt.optional(),
   correctnessTargetInputTokensPerBatch: positiveInt.optional(),
+  correctnessContextTokensPerBatch: positiveInt.optional(),
   correctnessPerBatchTimeoutMs: positiveInt.optional(),
+  deepMaxUnitsPerBatch: positiveInt.optional(),
+  deepTargetInputTokensPerBatch: positiveInt.optional(),
+  deepContextTokensPerBatch: positiveInt.optional(),
+  deepPerBatchTimeoutMs: positiveInt.optional(),
   exclude: z.array(z.string().min(1)).optional(),
   intentFile: z.string().min(1).optional(),
   intentText: z.string().min(1).optional(),
@@ -340,7 +368,12 @@ const REVIEW_TRIGGER_ENV_KEYS = [
   'SKANNR_GUARD_MAX_PARALLEL',
   'SKANNR_REVIEW_CORRECTNESS_MAX_UNITS_PER_BATCH',
   'SKANNR_REVIEW_CORRECTNESS_TARGET_INPUT_TOKENS_PER_BATCH',
+  'SKANNR_REVIEW_CORRECTNESS_CONTEXT_TOKENS_PER_BATCH',
   'SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS',
+  'SKANNR_REVIEW_DEEP_MAX_UNITS_PER_BATCH',
+  'SKANNR_REVIEW_DEEP_TARGET_INPUT_TOKENS_PER_BATCH',
+  'SKANNR_REVIEW_DEEP_CONTEXT_TOKENS_PER_BATCH',
+  'SKANNR_REVIEW_DEEP_PER_BATCH_TIMEOUT_MS',
   'SKANNR_GUARD_EXCLUDE',
 ];
 
@@ -364,7 +397,12 @@ export function isReviewModeRequested(
     overrides.maxParallel !== undefined ||
     overrides.correctnessMaxUnitsPerBatch !== undefined ||
     overrides.correctnessTargetInputTokensPerBatch !== undefined ||
-    overrides.correctnessPerBatchTimeoutMs !== undefined
+    overrides.correctnessContextTokensPerBatch !== undefined ||
+    overrides.correctnessPerBatchTimeoutMs !== undefined ||
+    overrides.deepMaxUnitsPerBatch !== undefined ||
+    overrides.deepTargetInputTokensPerBatch !== undefined ||
+    overrides.deepContextTokensPerBatch !== undefined ||
+    overrides.deepPerBatchTimeoutMs !== undefined
   ) {
     return true;
   }
@@ -712,12 +750,49 @@ export function resolveReviewConfig(
       fileCfg?.correctnessTargetInputTokensPerBatch,
       DEFAULT_CORRECTNESS_BATCHING.targetInputTokensPerBatch,
     ),
+    contextTokensPerBatch: resolvePositiveSetting(
+      'correctnessContextTokensPerBatch',
+      overrides.correctnessContextTokensPerBatch,
+      'SKANNR_REVIEW_CORRECTNESS_CONTEXT_TOKENS_PER_BATCH',
+      fileCfg?.correctnessContextTokensPerBatch,
+      DEFAULT_CORRECTNESS_BATCHING.contextTokensPerBatch,
+    ),
     perBatchTimeoutMs: resolvePositiveSetting(
       'correctnessPerBatchTimeoutMs',
       overrides.correctnessPerBatchTimeoutMs,
       'SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS',
       fileCfg?.correctnessPerBatchTimeoutMs,
       DEFAULT_CORRECTNESS_BATCHING.perBatchTimeoutMs,
+    ),
+  };
+  const deepBatching: DeepBatchingConfig = {
+    maxUnitsPerBatch: resolvePositiveSetting(
+      'deepMaxUnitsPerBatch',
+      overrides.deepMaxUnitsPerBatch,
+      'SKANNR_REVIEW_DEEP_MAX_UNITS_PER_BATCH',
+      fileCfg?.deepMaxUnitsPerBatch,
+      DEFAULT_DEEP_BATCHING.maxUnitsPerBatch,
+    ),
+    targetInputTokensPerBatch: resolvePositiveSetting(
+      'deepTargetInputTokensPerBatch',
+      overrides.deepTargetInputTokensPerBatch,
+      'SKANNR_REVIEW_DEEP_TARGET_INPUT_TOKENS_PER_BATCH',
+      fileCfg?.deepTargetInputTokensPerBatch,
+      DEFAULT_DEEP_BATCHING.targetInputTokensPerBatch,
+    ),
+    contextTokensPerBatch: resolvePositiveSetting(
+      'deepContextTokensPerBatch',
+      overrides.deepContextTokensPerBatch,
+      'SKANNR_REVIEW_DEEP_CONTEXT_TOKENS_PER_BATCH',
+      fileCfg?.deepContextTokensPerBatch,
+      DEFAULT_DEEP_BATCHING.contextTokensPerBatch,
+    ),
+    perBatchTimeoutMs: resolvePositiveSetting(
+      'deepPerBatchTimeoutMs',
+      overrides.deepPerBatchTimeoutMs,
+      'SKANNR_REVIEW_DEEP_PER_BATCH_TIMEOUT_MS',
+      fileCfg?.deepPerBatchTimeoutMs,
+      DEFAULT_DEEP_BATCHING.perBatchTimeoutMs,
     ),
   };
 
@@ -749,6 +824,7 @@ export function resolveReviewConfig(
     privacyDisclosure: buildDisclosure(provider, transport, privacy, baseUrl),
     budgets,
     correctnessBatching,
+    deepBatching,
     exclude,
     ...(intentFile ? { intentFile } : {}),
     ...(intentText ? { intentText } : {}),
