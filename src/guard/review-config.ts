@@ -85,8 +85,8 @@ export function resolveVerificationTiming(
   if (overrideReserveMs !== undefined) {
     const reserve = Math.min(overrideReserveMs, Math.max(0, timeoutMs - 1));
     const minTime = transport === 'subscription'
-      ? Math.min(20_000, Math.floor(reserve * 0.5))
-      : Math.min(1_000, Math.floor(reserve * 0.25));
+      ? Math.min(20_000, Math.floor(reserve / 2))
+      : Math.min(1_000, Math.floor(reserve / 4));
     return { verificationTimeReserveMs: reserve, minVerificationTimeMs: minTime };
   }
   if (transport === 'subscription') {

@@ -276,6 +276,7 @@ async function runSemanticVerificationBatches(input: {
         if (err instanceof ProviderError && err.code === 'cancelled' && external?.aborted) {
           throw err;
         }
+        const isProviderTimeout = err instanceof ProviderError && err.code === 'timeout';
         const reason = timedOut
           ? formatVerificationTimeout()
           : err instanceof Error
@@ -286,7 +287,13 @@ async function runSemanticVerificationBatches(input: {
           diagnostic.failureReason = reason;
         }
         error = error ?? reason;
-        if (timedOut || err instanceof ReviewBudgetError || err instanceof CreditAccountingError || tracker.isCreditHalted()) break;
+        if (
+          timedOut
+          || isProviderTimeout
+          || err instanceof ReviewBudgetError
+          || err instanceof CreditAccountingError
+          || tracker.isCreditHalted()
+        ) break;
       }
     }
   } finally {
@@ -1789,6 +1796,8 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
     if (external.aborted) controller.abort();
     else external.addEventListener('abort', onExternalAbort, { once: true });
   }
+  const reviewStarted = Date.now();
+  const deadline = reviewStarted + cfg.budgets.timeoutMs;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -1807,7 +1816,7 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
   try {
     const concurrency = tracker.requiresSequentialExecution() ? 1 : Math.max(1, cfg.budgets.maxParallel);
     for (let i = 0; i < batches.length; i += concurrency) {
-      if (timedOut) {
+      if (timedOut || Date.now() >= deadline) {
         throw new ProviderError(
           'timeout',
           cfg.provider,
@@ -1827,12 +1836,14 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
       const chunk = batches.slice(i, i + concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
+          const remaining = Math.max(1, deadline - Date.now());
+          const batchTimeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const result = await runLlmReviewWithDetails(cfg.config, rules, batch, {
             restricted: true,
             validateCapability: true,
             root: options.root,
             signal: controller.signal,
-            timeoutMs: cfg.budgets.timeoutMs,
+            timeoutMs: batchTimeoutMs,
             ...(fullDiff ? { fullDiff: true } : {}),
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
@@ -2456,6 +2467,11 @@ async function runDeepPassBatches(input: {
                 error = `Provider call cancelled (${cfg.provider}).`;
                 reason = error;
                 terminationReason = 'aborted';
+              } else if (err instanceof ProviderError && err.code === 'timeout') {
+                // Preserve exact per-batch timeout diagnostic while classifying the pass as timed_out.
+                error = message;
+                reason = message;
+                terminationReason = 'time_budget';
               } else if (
                 isTimedOut()
                 || isReviewTimedOut()

@@ -794,8 +794,9 @@ describe('subscription benchmark execution with fake CLI processes', () => {
     const record = loadRawRecord(result.recordsWritten[0]);
     expect(record.status).toBe('incomplete');
     expect(record.failure).not.toBeNull();
-    // Original timeout diagnostic is preserved rather than masked by a wrapper error.
-    expect(record.failure?.reason).toMatch(/timed out/i);
+    expect(record.failure?.stage).toBe('credit-accounting');
+    // Original timeout diagnostic is preserved and explicitly annotated as unknown consumption.
+    expect(record.failure?.reason).toMatch(/timed out.*credit consumption unknown/i);
     // Partial finding from batch 1 is preserved.
     expect(record.findings.length).toBeGreaterThanOrEqual(1);
     const guardResult = record.rawOutput as GuardResult;
@@ -928,5 +929,38 @@ describe('subscription benchmark execution with fake CLI processes', () => {
     // Next request would leave 10 < maxRequestCredits (15) headroom -> fail closed before exceeding cap.
     expect(() => cleanLedger.assertCanStartRequest({ purpose: 'review' })).toThrow(CreditAccountingError);
     expect(cleanLedger.isHalted()).toBe(true);
+
+    // Non-object JSON (array) in persisted state must fail closed.
+    const arrayFile = path.join(dir, 'array.json');
+    fs.writeFileSync(arrayFile, '[]', 'utf-8');
+    const arrayLedger = new CreditAccountingLedger({ provider: 'qoder-cli', stateFile: arrayFile });
+    expect(arrayLedger.isHalted()).toBe(true);
+    expect(arrayLedger.hasUnknownCredits()).toBe(true);
+
+    // Simulated mid-request crash: inFlightRequests persisted on disk converts to unknown on reload.
+    const crashFile = path.join(dir, 'crash.json');
+    const beforeCrash = new CreditAccountingLedger({ provider: 'qoder-cli', maxCredits: 100, stateFile: crashFile });
+    beforeCrash.markRequestStarted();
+    expect(beforeCrash.snapshot().inFlightRequests).toBe(1);
+    const afterRestart = new CreditAccountingLedger({ provider: 'qoder-cli', maxCredits: 100, stateFile: crashFile });
+    expect(afterRestart.isHalted()).toBe(true);
+    expect(afterRestart.hasUnknownCredits()).toBe(true);
+    expect(afterRestart.snapshot().inFlightRequests).toBe(0);
+    expect(afterRestart.snapshot().unknownRequests).toBe(1);
+    expect(afterRestart.haltReason()).toMatch(/unsettled in-flight/i);
+    expect(() => afterRestart.assertCanStartRequest()).toThrow(CreditAccountingError);
+
+    // Reloading persisted reported credits against a stricter maxCredits latches halted immediately.
+    const spentFile = path.join(dir, 'spent.json');
+    const first = new CreditAccountingLedger({ provider: 'qoder-cli', maxCredits: 100, stateFile: spentFile });
+    first.markRequestStarted();
+    first.recordCallResult({ available: true, source: 'provider', credits: 30 });
+    expect(first.isHalted()).toBe(false);
+    const stricter = new CreditAccountingLedger({ provider: 'qoder-cli', maxCredits: 25, stateFile: spentFile });
+    expect(stricter.isHalted()).toBe(true);
+    expect(stricter.hasUnknownCredits()).toBe(false);
+    expect(() => stricter.assertCanStartRequest()).toThrow(CreditAccountingError);
+
+    expect(() => new CreditAccountingLedger({ provider: 'qoder-cli', maxCredits: 0 })).toThrow(/Invalid maxCredits/);
   });
 });

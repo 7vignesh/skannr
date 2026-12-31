@@ -400,23 +400,28 @@ export function classifyEvaluationOutcome(
   const usage = result.review?.usage ?? result.report?.usage;
   const creditUnknown = usage?.providerCreditsStatus === 'unknown';
   const creditReason = usage?.providerCreditsUnknownReason ?? 'Credit consumption is unknown.';
+  const isCreditError = (reason: string): boolean => /credit\s+(?:cap|consumption|ledger)/i.test(reason);
+  const annotateReason = (base: string): string =>
+    creditUnknown && !/credit/i.test(base) ? `${base} (credit consumption unknown)` : base;
 
   if (result.report) {
     if (result.report.completeness === 'unavailable') {
+      const baseReason = result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason);
       return {
         status: 'failed',
         failure: {
-          stage: creditUnknown ? 'credit-accounting' : 'review',
-          reason: result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason),
+          stage: creditUnknown || isCreditError(baseReason) ? 'credit-accounting' : 'review',
+          reason: annotateReason(baseReason),
         },
       };
     }
     if (result.report.completeness === 'partial' || creditUnknown) {
+      const baseReason = result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason);
       return {
         status: 'incomplete',
         failure: {
-          stage: creditUnknown ? 'credit-accounting' : 'review',
-          reason: result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason),
+          stage: creditUnknown || isCreditError(baseReason) ? 'credit-accounting' : 'review',
+          reason: annotateReason(baseReason),
         },
       };
     }

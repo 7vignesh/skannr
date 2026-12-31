@@ -44,6 +44,7 @@ export interface CreditAccountingSnapshot {
   totalCreditsKnown: boolean;
   reportedCredits: number;
   reportedRequests: number;
+  inFlightRequests: number;
   unknownRequests: number;
   unknownEvents: UnknownCreditEvent[];
   maxCredits?: number;
@@ -92,6 +93,7 @@ export class CreditAccountingLedger {
 
   private reportedCredits = 0;
   private reportedRequests = 0;
+  private inFlightRequests = 0;
   private unknownRequests = 0;
   private unknownEvents: UnknownCreditEvent[] = [];
   private maxRequestCredits = 0;
@@ -101,6 +103,21 @@ export class CreditAccountingLedger {
   private activeCaseId?: string;
 
   constructor(options: CreditAccountingLedgerOptions) {
+    if (options.maxCredits !== undefined && (!Number.isFinite(options.maxCredits) || options.maxCredits <= 0)) {
+      throw new Error(`Invalid maxCredits (${options.maxCredits}): expected a positive finite number.`);
+    }
+    if (
+      options.minRequestHeadroomCredits !== undefined
+      && (!Number.isFinite(options.minRequestHeadroomCredits) || options.minRequestHeadroomCredits < 0)
+    ) {
+      throw new Error(`Invalid minRequestHeadroomCredits (${options.minRequestHeadroomCredits}): expected a non-negative finite number.`);
+    }
+    if (
+      options.minCaseHeadroomCredits !== undefined
+      && (!Number.isFinite(options.minCaseHeadroomCredits) || options.minCaseHeadroomCredits < 0)
+    ) {
+      throw new Error(`Invalid minCaseHeadroomCredits (${options.minCaseHeadroomCredits}): expected a non-negative finite number.`);
+    }
     this.provider = options.provider;
     this.metered = options.metered ?? (providerMetersCredits(options.provider) || options.maxCredits !== undefined);
     this.strictMonitoring = options.strictMonitoring ?? (this.metered || options.maxCredits !== undefined);
@@ -117,7 +134,11 @@ export class CreditAccountingLedger {
 
   private loadPersistedState(filePath: string): void {
     try {
-      const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<CreditAccountingSnapshot>;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('persisted state must be a JSON object');
+      }
+      const raw = parsed as Partial<CreditAccountingSnapshot>;
       if (raw.provider && raw.provider !== this.provider) {
         throw new CreditAccountingError(
           'unknown-credits',
@@ -146,13 +167,39 @@ export class CreditAccountingLedger {
       if (typeof raw.maxCaseCredits === 'number' && Number.isFinite(raw.maxCaseCredits) && raw.maxCaseCredits >= 0) {
         this.maxCaseCredits = roundCredits(raw.maxCaseCredits);
       }
+      let settledStaleInFlight = false;
+      if (typeof raw.inFlightRequests === 'number' && Number.isInteger(raw.inFlightRequests) && raw.inFlightRequests > 0) {
+        this.unknownRequests += raw.inFlightRequests;
+        this.halted = true;
+        const staleReason =
+          `Prior process exited with ${raw.inFlightRequests} unsettled in-flight provider request(s); credit consumption is unknown.`;
+        this.haltReasonText = this.haltReasonText ?? staleReason;
+        this.unknownEvents.push({
+          timestamp: new Date().toISOString(),
+          reason: staleReason,
+        });
+        settledStaleInFlight = true;
+      }
+      if (raw.status === 'unknown' || raw.totalCreditsKnown === false) {
+        this.unknownRequests = Math.max(1, this.unknownRequests);
+        this.halted = true;
+      }
       if (raw.halted === true || this.unknownRequests > 0) {
         this.halted = true;
-        this.haltReasonText = typeof raw.haltReason === 'string' && raw.haltReason.trim()
-          ? raw.haltReason
-          : this.unknownRequests > 0
-            ? `Persisted credit ledger records ${this.unknownRequests} request(s) with unknown credit consumption; reconcile balance before resuming.`
-            : 'Persisted credit ledger is halted; reconcile balance before resuming.';
+        this.haltReasonText = this.haltReasonText
+          ?? (typeof raw.haltReason === 'string' && raw.haltReason.trim()
+            ? raw.haltReason
+            : this.unknownRequests > 0
+              ? `Persisted credit ledger records ${this.unknownRequests} request(s) with unknown credit consumption; reconcile balance before resuming.`
+              : 'Persisted credit ledger is halted; reconcile balance before resuming.');
+      }
+      if (this.maxCredits !== undefined && this.reportedCredits >= this.maxCredits) {
+        this.halted = true;
+        this.haltReasonText = this.haltReasonText
+          ?? `Persisted credit ledger already reached credit cap (${this.reportedCredits}/${this.maxCredits} reported credits); halting subsequent inference.`;
+      }
+      if (settledStaleInFlight) {
+        this.persist();
       }
     } catch (err) {
       if (err instanceof CreditAccountingError) throw err;
@@ -323,11 +370,25 @@ export class CreditAccountingLedger {
     }
   }
 
+  /** Persist an in-flight marker right before launching a metered request so crashes fail closed. */
+  markRequestStarted(): void {
+    if (!this.metered && this.maxCredits === undefined) return;
+    this.inFlightRequests += 1;
+    this.persist();
+  }
+
   recordCallResult(
     usage: ProviderUsage,
     context?: { caseId?: string; purpose?: ProviderPurpose },
   ): void {
-    if (!this.metered) return;
+    if (!this.metered) {
+      if (this.inFlightRequests > 0) {
+        this.inFlightRequests = Math.max(0, this.inFlightRequests - 1);
+        this.persist();
+      }
+      return;
+    }
+    this.inFlightRequests = Math.max(0, this.inFlightRequests - 1);
     if (
       typeof usage.credits === 'number'
       && Number.isFinite(usage.credits)
@@ -346,15 +407,24 @@ export class CreditAccountingLedger {
     error: unknown,
     context?: { caseId?: string; purpose?: ProviderPurpose },
   ): void {
-    if (!this.metered) return;
+    if (!this.metered) {
+      if (this.inFlightRequests > 0) {
+        this.inFlightRequests = Math.max(0, this.inFlightRequests - 1);
+        this.persist();
+      }
+      return;
+    }
     if (error instanceof CreditAccountingError || error instanceof ReviewBudgetError) {
       return;
     }
+    this.inFlightRequests = Math.max(0, this.inFlightRequests - 1);
     if (error instanceof ProviderError) {
       if (error.code === 'missing-capability' || error.code === 'unavailable') {
+        this.persist();
         return;
       }
       if (error.diagnostics?.creditStatus === 'not-applicable') {
+        this.persist();
         return;
       }
       const diagCredits = error.diagnostics?.providerCredits;
@@ -393,9 +463,10 @@ export class CreditAccountingLedger {
       metered: this.metered,
       strictMonitoring: this.strictMonitoring,
       status,
-      totalCreditsKnown: !this.metered || this.unknownRequests === 0,
+      totalCreditsKnown: !this.metered || (this.unknownRequests === 0 && this.inFlightRequests === 0),
       reportedCredits: this.reportedCredits,
       reportedRequests: this.reportedRequests,
+      inFlightRequests: this.inFlightRequests,
       unknownRequests: this.unknownRequests,
       unknownEvents: this.unknownEvents.map((event) => ({ ...event })),
       ...(this.maxCredits !== undefined
@@ -594,6 +665,7 @@ export class ReviewBudgetTracker {
     this.estimatedInputTotal += input;
     this.reservedOutputTokens += maxOutputTokens;
     this.pendingOutputReservations.push(maxOutputTokens);
+    this.creditLedger?.markRequestStarted();
     return { maxOutputTokens };
   }
 
