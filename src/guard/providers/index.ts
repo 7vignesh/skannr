@@ -94,6 +94,6 @@ export async function verifyProviderCapability(
 
 export * from './types';
 export * from './errors';
-export { createCliAdapter, parseCodexCliOutput, parseQoderCliOutput, parseVersion } from './cli';
+export { createCliAdapter, parseCodexCliOutput, parseQoderCliOutput, parseVersion, providerMetersCredits } from './cli';
 export { defaultProcessRunner, runProcess } from './process';
 export { isLoopbackUrl } from './http';

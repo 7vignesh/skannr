@@ -911,4 +911,76 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     expect(adaptiveFake.calls.filter((c) => c.purpose === 'review').length)
       .toBeGreaterThan(singleFake.calls.filter((c) => c.purpose === 'review').length);
   });
+
+  it('applies deepPerBatchTimeoutMs to deep pass provider calls and records it in promptDiagnostics', async () => {
+    const { repo } = boundaryFixture();
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      deepPerBatchTimeoutMs: 42000,
+      budgets: { timeoutMs: 300000, maxParallel: 1 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') return emptyVerificationResult();
+        return candidatesResult([]);
+      },
+    });
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'deep',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    const reviewCalls = fake.calls.filter((c) => c.purpose === 'review');
+    expect(reviewCalls.length).toBeGreaterThan(0);
+    for (const call of reviewCalls) {
+      expect(call.timeoutMs).toBeLessThanOrEqual(42000);
+    }
+    const reviewDiags = report.promptDiagnostics!.filter((d) => d.purpose === 'review');
+    expect(reviewDiags.length).toBe(reviewCalls.length);
+    for (const diag of reviewDiags) {
+      expect(diag.timeoutMs).toBeLessThanOrEqual(42000);
+      expect(diag.durationMs).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('classifies a per-batch deep timeout before reviewDeadline as timed_out/time_budget while preserving the provider diagnostic', async () => {
+    const { repo, candidate } = boundaryFixture();
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      deepPerBatchTimeoutMs: 42000,
+      budgets: { timeoutMs: 300000, maxParallel: 1 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') return emptyVerificationResult();
+        if (request.systemPrompt?.includes('DEEP REVIEW PASS: functional_correctness')) {
+          return candidatesResult([candidate]);
+        }
+        throw new ProviderError('timeout', 'ollama', 'Provider call timed out after 42000ms (ollama).');
+      },
+    });
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'deep',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(report.findings).toHaveLength(1);
+    expect(report.deep!.termination.reason).toBe('time_budget');
+    expect(report.deep!.termination.detail).toContain('Provider call timed out after 42000ms (ollama).');
+    const boundaryPass = report.deep!.passes.find((p) => p.kind === 'boundary')!;
+    expect(boundaryPass.status).toBe('timed_out');
+    expect(boundaryPass.error).toContain('42000ms');
+  });
 });

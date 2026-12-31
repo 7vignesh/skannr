@@ -676,6 +676,36 @@ describe('Qoder CLI structured output, credits, errors and model pinning', () =>
     }, 'Sonus');
     expect(notFoundWarn?.code).toBe('configuration');
     expect(notFoundWarn?.message).toMatch(/could not honor requested model "Sonus"/);
+
+    const timedOut = await callWith({ status: null, stdout: '', stderr: '', timedOut: true });
+    expect(timedOut?.code).toBe('timeout');
+    expect(timedOut?.diagnostics).toMatchObject({ timedOut: true, exitCode: null, creditStatus: 'unknown' });
+
+    const aborted = await callWith({ status: null, stdout: '', stderr: '', aborted: true });
+    expect(aborted?.code).toBe('cancelled');
+    expect(aborted?.diagnostics).toMatchObject({ aborted: true, exitCode: null, creditStatus: 'unknown' });
+
+    const jsonErrWithZeroCredits = await callWith(ok(JSON.stringify({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      error_code: 118,
+      total_credits: 0,
+      errors: ['Personal Credits exhausted'],
+    })));
+    expect(jsonErrWithZeroCredits?.code).toBe('configuration');
+    expect(jsonErrWithZeroCredits?.diagnostics).toMatchObject({ providerCredits: 0, creditStatus: 'reported' });
+
+    const missingCredits = parseQoderCliOutput(JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: GOOD,
+      usage: { input_tokens: 100, output_tokens: 20 },
+    }));
+    expect(missingCredits.usage.credits).toBeUndefined();
+    expect(missingCredits.usage.creditStatus).toBe('unknown');
+    expect(missingCredits.usage.creditUnknownReason).toMatch(/numeric credits/i);
   });
 
   it('validates Qoder CLI minimum version 1.2.0 during discovery', async () => {

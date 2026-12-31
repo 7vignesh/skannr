@@ -1,0 +1,595 @@
+{
+  "schemaVersion": 1,
+  "calibrationId": "qoder-sonus-2026-12-31-staged",
+  "status": "pending-human-adjudication",
+  "humanConfirmationRequired": true,
+  "agentLabelsProvisional": true,
+  "source": "archived-calibration-records",
+  "note": "Calibration-only unmatched findings pending independent human adjudication; provisional labels are not modified and no entry is human-confirmed.",
+  "items": [
+    {
+      "itemId": "um-185f19135130",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-d6a6520828ec11b7",
+          "findingId": "finding-6",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 310,
+          "lineEnd": 310,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Model overrides cannot use OpenAI reasoning models with different request parameters\nTrigger: Run the live evaluation with the OpenAI provider and `--model o3`.\nExpected: Send completion parameters supported by the selected model, including `max_completion_tokens` rather than `max_tokens` for o3.\nActual: Every request unconditionally supplies `max_tokens` and `temperature: 0`, which o3 does not support.\nImpact: All requests are rejected instead of producing accuracy measurements for the selected model.",
+          "evidence": "      body: JSON.stringify({ model: provider.model, messages, temperature: 0, max_tokens: MAX_ANSWER_TOKENS }),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-21e04d3fcb39",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-80591eca96600ac9",
+          "findingId": "finding-6",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 542,
+          "lineEnd": 542,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Empty model and endpoint arguments silently select provider defaults\nTrigger: Run with a valid API key and `--base-url \"\"` or `--model \"\"`, for example when a shell variable expands to an empty string.\nExpected: Reject the missing argument value with exit code 2 before issuing requests.\nActual: The parser accepts the empty string, and resolveProvider ignores the falsy override and retains the provider default.\nImpact: The evaluation can issue paid requests to an unintended endpoint or model instead of reporting invalid arguments.",
+          "evidence": "    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-36095a6e29ea",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-1ef3373d03267d97",
+          "findingId": "finding-8",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/queries.json",
+          "lineStart": 76,
+          "lineEnd": 76,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Initializer scoring omits the opening-brace exclusion\nTrigger: An answer states that src/languages/TypeScriptAdapter.ts processVariableStatement keeps every initializer shorter than 50 characters without =>, omitting the opening-brace condition.\nExpected: The answer should fail because the cited source and ground truth also require the initializer to contain no opening brace.\nActual: The required terms check only 50 and =>, allowing the incomplete rule to pass.\nImpact: The benchmark credits answers that incorrectly predict preservation of short object literal initializers.",
+          "evidence": "      \"terms\": [\"50\", \"=>\"]"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-382724fc5f30",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-ba8fb5c52b0aa0c5",
+          "findingId": "finding-2",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 154,
+          "lineEnd": 156,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Decimal thresholds can incorrectly satisfy integer scoring requirements\nTrigger: An answer to strip-variable-initializer names src/languages/TypeScriptAdapter.ts, processVariableStatement and =>, but states that the initializer must be shorter than 50.5 characters.\nExpected: The required numeric term 50 should be missing because 50.5 is a different threshold.\nActual: The trailing word-boundary assertion accepts the decimal point after 50, so the answer passes.\nImpact: The benchmark credits an incorrect threshold that changes whether an initializer of exactly 50 characters is retained.",
+          "evidence": "  const before = /^\\w/.test(token) ? '(?<!\\\\w)' : '';\n  const after = /\\w$/.test(token) ? '(?!\\\\w)' : '';\n  return new RegExp(before + escaped + after).test(text);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-3aa02bad9200",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-66e52fb18dd90f4d",
+          "findingId": "finding-5",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 307,
+          "lineEnd": 307,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Base URLs containing query parameters produce incorrect request paths\nTrigger: A live run supplies --base-url http://localhost:8080/v1?api-version=preview.\nExpected: The request should target /v1/chat/completions while preserving api-version=preview, or the unsupported base URL should be rejected before the run.\nActual: The URL passes validation, but string concatenation produces /v1?api-version=preview/chat/completions, leaving the request path at /v1 and changing the query parameter.\nImpact: Every request can fail against an otherwise compatible endpoint requiring a query parameter.",
+          "evidence": "    response = await fetchFn(`${provider.baseUrl}/chat/completions`, {"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-3d149a7daf32",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-351455f7fce9a672",
+          "findingId": "finding-10",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "tests/accuracy-eval.test.ts",
+          "lineStart": 121,
+          "lineEnd": 122,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Filtered test runs leave temporary fixture directories behind\nTrigger: Run the test file with a test-name filter that excludes the validateQueries suite, such as one selecting only parseQueries tests.\nExpected: Temporary fixture directories are created only for enabled suites and removed after use.\nActual: The describe callback creates the directory during test collection, but the excluded suite's afterAll hook does not run. The contexts and prompts suite uses the same pattern.\nImpact: Repeated filtered test runs accumulate orphaned skannr-ae-* directories and fixture files in the system temporary directory.",
+          "evidence": "  const root = tree({ 'src/a.ts': 'export function runGuard() {}\\nconst limit = 0.7;\\r\\n' });\n  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-4f8309bc4ca7",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-8f6ac8ac5c154eab",
+          "findingId": "finding-8",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 405,
+          "lineEnd": 406,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Local-path detection rejects legitimate repository-relative file headers\nTrigger: Run the supplied benchmark from a checkout rooted at /guard. The entry-guard-command prompt contains the required header src/guard/index.ts.\nExpected: The repo-relative header should pass validation because it does not contain an absolute checkout path.\nActual: The substring check finds /guard within src/guard/index.ts and reports that the prompt contains the local repository path.\nImpact: Both dry runs and live evaluations abort for this checkout location despite valid prompts.",
+          "evidence": "      const text = prompt.messages.map((m) => m.content).join('\\n').toLowerCase();\n      if (forms.some((f) => text.includes(f.toLowerCase()))) problems.push(`${p.query.id}: ${kind} prompt contains the local repository path`);"
+        },
+        {
+          "observationId": "obs-bea0bd6b352573f5",
+          "findingId": "finding-4",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 406,
+          "lineEnd": 406,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Repository path check rejects unrelated relative file paths\nTrigger: Use `/app` as the repository root and include the relative file path `src/app.ts` in a prompt.\nExpected: Accept the prompt because it contains a relative file path, not the absolute repository path.\nActual: The substring comparison matches `/app` within `src/app.ts` and reports that the prompt contains the local repository path.\nImpact: Both dry and live evaluations abort with exit code 1 despite otherwise valid prompts.",
+          "evidence": "      if (forms.some((f) => text.includes(f.toLowerCase()))) problems.push(`${p.query.id}: ${kind} prompt contains the local repository path`);"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-6380ca08fd06",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-a1978bbff62aefb2",
+          "findingId": "finding-7",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 317,
+          "lineEnd": 317,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Response body read failures bypass request error handling\nTrigger: The fetch promise resolves after receiving headers, but the connection drops or the request times out while response.text() is reading the body.\nExpected: Network failures during body consumption should receive the same request-error wrapping and redaction as failures before headers arrive.\nActual: The response.text() await is outside the request try/catch, so its rejection propagates unchanged to askAndScore.\nImpact: The evaluation records an unwrapped network error in the results file and bypasses the error-message redaction applied to other request failures.",
+          "evidence": "  const body = await response.text();"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-804e677b495b",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-2d4a55ef8dd8d585",
+          "findingId": "finding-5",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 474,
+          "lineEnd": 474,
+          "severity": "low",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Empty dry-run input produces a negative-infinity token count\nTrigger: Call renderDryRun([], 1000).\nExpected: Report zero tokens or indicate that no largest prompt exists.\nActual: Math.max receives no arguments and returns negative infinity, which is formatted as the largest prompt token count.\nImpact: The dry-run report contains an impossible token count for an empty evaluation.",
+          "evidence": "  const largest = Math.max(...prepared.flatMap((p) => [p.raw.tokens, p.skeleton.tokens]));"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-8ae7f2fecc2e",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-fcc8967f6211c721",
+          "findingId": "finding-1",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 154,
+          "lineEnd": 155,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Whole-identifier matching accepts fragments of valid TypeScript identifiers\nTrigger: Score an answer that names `$runGuard` instead of the required `runGuard`, with all other requirements satisfied.\nExpected: Treat `$runGuard` as a distinct TypeScript identifier and report `runGuard` as missing.\nActual: The `\\w` boundary checks exclude `$` and non-ASCII identifier characters, so the required symbol matches inside a longer valid identifier.\nImpact: Both source validation and answer scoring can accept a different symbol from the one specified by the query.",
+          "evidence": "  const before = /^\\w/.test(token) ? '(?<!\\\\w)' : '';\n  const after = /\\w$/.test(token) ? '(?!\\\\w)' : '';"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-cddbbe48d75d",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-148c4da3ad5c0bcd",
+          "findingId": "finding-3",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 196,
+          "lineEnd": 196,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Root redaction corrupts relative imports in skeleton context\nTrigger: The repository root is /app and a generated skeleton contains import { App } from './app';.\nExpected: The relative import remains unchanged because it does not reference the absolute repository root.\nActual: The unrestricted replacement removes /app from ./app, changing the import target to '.'.\nImpact: The skeleton benchmark supplies incorrect module references and can report evidence as missing even though skeleton generation preserved it.",
+          "evidence": "    out = out.replace(new RegExp(form.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'), 'gi'), '');"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-d5cb2051f864",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-4e4492acccace88d",
+          "findingId": "finding-2",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 169,
+          "lineEnd": 169,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "A filename alone can satisfy a required symbol\nTrigger: A query requires file src/parse.ts, symbol parse and no terms, and the entire answer is src/parse.ts.\nExpected: The answer fails because it only names the file and does not independently mention the required symbol.\nActual: The slash and period surrounding parse in the filename satisfy both word boundaries, so scoreAnswer returns pass: true.\nImpact: Queries whose required symbols coincide with filename components can pass without an answer beyond the filename, defeating the schema's stated safeguard.",
+          "evidence": "    symbols: query.requires.symbols.filter((s) => !mentions(answer, s)),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-e7a983df20b2",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-3e8636127bf60622",
+          "findingId": "finding-7",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/queries.json",
+          "lineStart": 41,
+          "lineEnd": 41,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "LanguageAdapter scoring omits the required name member\nTrigger: An answer names src/languages/LanguageAdapter.ts, LanguageAdapter, extensions, canHandle, generateSkeleton, extractSymbols and extractImports but omits name.\nExpected: The answer should fail because the question asks for every required member and the ground truth explicitly includes a name string.\nActual: The required symbol list omits name, so the incomplete answer passes mechanical scoring.\nImpact: The benchmark records an incorrect answer as correct and can overstate context accuracy.",
+          "evidence": "      \"symbols\": [\"LanguageAdapter\", \"extensions\", \"canHandle\", \"generateSkeleton\", \"extractSymbols\", \"extractImports\"],"
+        },
+        {
+          "observationId": "obs-2530860e3d99a7ba",
+          "findingId": "finding-9",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/queries.json",
+          "lineStart": 41,
+          "lineEnd": 41,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "LanguageAdapter question accepts answers omitting the required name member\nTrigger: Answer `interface-language-adapter` with the required file path, interface name, extensions and all four methods, but omit the `name` property.\nExpected: Fail the answer because the question asks for every required member and its ground truth explicitly includes a name string.\nActual: The query's required symbols omit `name`, so the incomplete interface description passes.\nImpact: The benchmark credits an incomplete description of the exported interface and does not detect removal of that member during source validation.",
+          "evidence": "      \"symbols\": [\"LanguageAdapter\", \"extensions\", \"canHandle\", \"generateSkeleton\", \"extractSymbols\", \"extractImports\"],"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    },
+    {
+      "itemId": "um-f804f2656529",
+      "caseId": "clean-accuracy-harness",
+      "reviewerId": "rv-ebdb84615153",
+      "split": "development",
+      "title": "feat(benchmarks): add accuracy evaluation harness (#26)",
+      "changedPaths": [
+        "benchmarks/accuracy-eval.ts",
+        "benchmarks/queries.json",
+        "tests/accuracy-eval.test.ts"
+      ],
+      "requirements": [
+        "Add a reproducible accuracy evaluation harness and query fixtures without changing production CLI or runtime behavior."
+      ],
+      "observations": [
+        {
+          "observationId": "obs-498d580adf99fe60",
+          "findingId": "finding-1",
+          "sourceRecord": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "File scoring accepts references to different repository paths\nTrigger: A query requires src/index.ts and the answer names only other/src/index.ts while satisfying all symbol and term requirements.\nExpected: The required file remains missing because the answer names a different repo-relative path.\nActual: The generic word-boundary matcher accepts the slash preceding src/index.ts, so the file requirement passes.\nImpact: Answers citing the wrong source file receive passing scores, inflating measured accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        },
+        {
+          "observationId": "obs-60d32b4b17082aa1",
+          "findingId": "finding-3",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Incorrect file paths can satisfy an exact repo-relative path requirement\nTrigger: Score an answer naming `src/index.ts.bak` instead of the required `src/index.ts`, with all other required files and symbols present.\nExpected: Report `src/index.ts` as missing because the answer names a different file.\nActual: The generic word-boundary matcher accepts the period after `ts` as a valid boundary and counts the longer filename as a match.\nImpact: Answers citing nonexistent or incorrect files can receive passing accuracy scores.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        },
+        {
+          "observationId": "obs-512347b87fc6be06",
+          "findingId": "finding-4",
+          "sourceRecord": "records/deep/qoder-cli/clean-accuracy-harness.json",
+          "file": "benchmarks/accuracy-eval.ts",
+          "lineStart": 168,
+          "lineEnd": 168,
+          "severity": "medium",
+          "ruleId": null,
+          "symbol": null,
+          "message": "Incorrect file paths can satisfy required file citations\nTrigger: For entry-skeleton-call, the answer says `analyzeProject in other/src/index.ts calls buildSkeletonForFile in src/skeletonizer.ts`.\nExpected: The answer should fail because it does not name the required repo-relative path src/index.ts.\nActual: The generic word-boundary matcher accepts src/index.ts inside other/src/index.ts because the preceding slash is not a word character.\nImpact: Answers citing different files receive passing scores, inflating measured accuracy.",
+          "evidence": "    files: query.requires.files.filter((f) => !mentions(withSlashes, f)),"
+        }
+      ],
+      "status": "pending-human-adjudication",
+      "humanConfirmed": false,
+      "independentReview": {
+        "reviewer": null,
+        "reviewedAt": null,
+        "decision": null,
+        "notes": null
+      }
+    }
+  ]
+}

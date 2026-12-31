@@ -30,7 +30,15 @@ import {
 } from './review-config';
 import type { ReviewOverrides, ResolvedReviewConfig } from './review-config';
 import { createSourceFilter } from './source-filter';
-import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens, estimateTokens, verificationBudgetReserve } from './budgets';
+import {
+  CreditAccountingError,
+  CreditAccountingLedger,
+  ReviewBudgetError,
+  ReviewBudgetTracker,
+  estimateCallInputTokens,
+  estimateTokens,
+  verificationBudgetReserve,
+} from './budgets';
 import { ProviderError, redactCredentials } from './providers';
 import type { ProcessRunner, ProviderAdapter } from './providers';
 import {
@@ -193,6 +201,10 @@ async function runSemanticVerificationBatches(input: {
     else external.addEventListener('abort', onExternalAbort, { once: true });
   }
   const effectiveTimeoutMs = Math.max(1, input.timeoutMs ?? cfg.budgets.timeoutMs);
+  const verifyStarted = Date.now();
+  const verifyDeadline = verifyStarted + effectiveTimeoutMs;
+  const formatVerificationTimeout = (): string =>
+    `Verification timed out after ${effectiveTimeoutMs}ms (case timeout budget ${cfg.budgets.timeoutMs}ms).`;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -205,11 +217,15 @@ async function runSemanticVerificationBatches(input: {
       if (external?.aborted) {
         throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
-      if (timedOut) {
-        error = error ?? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`;
+      if (timedOut || Date.now() >= verifyDeadline) {
+        timedOut = true;
+        error = error ?? formatVerificationTimeout();
         break;
       }
       attempted = true;
+      const callStarted = Date.now();
+      const remainingBudgetMs = Math.max(0, verifyDeadline - callStarted);
+      const batchTimeoutMs = Math.max(1, remainingBudgetMs);
       const verificationUserIdPrompt = buildVerificationUserPrompt(batch.findings, snapshot, intent);
       const diagnostic: PromptDiagnostic | undefined = input.promptDiagnostics
         ? {
@@ -221,6 +237,8 @@ async function runSemanticVerificationBatches(input: {
             systemPromptTokens: estimateTokens(systemPrompt),
             userPromptTokens: estimateTokens(verificationUserIdPrompt),
             totalInputTokens: estimateCallInputTokens(systemPrompt, verificationUserIdPrompt),
+            timeoutMs: batchTimeoutMs,
+            remainingBudgetMs,
             status: 'completed',
           }
         : undefined;
@@ -233,23 +251,34 @@ async function runSemanticVerificationBatches(input: {
           requireReadOnlyFreshSession: true,
           root: options.root,
           signal: controller.signal,
-          timeoutMs: effectiveTimeoutMs,
+          timeoutMs: batchTimeoutMs,
           ...(intent ? { intent } : {}),
           ...(options.adapter ? { adapter: options.adapter } : {}),
           ...(options.runner ? { runner: options.runner } : {}),
           sanitizePrompt: (text) => redactCredentials(text, secrets),
           beforeCall: (info) => tracker.beforeCall({ ...info, purpose: 'verification' }),
-          onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-          onCallFailed: (reserved) => tracker.releaseCall(reserved),
+          onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved, 'verification'),
+          onCallFailed: (reserved, err) => tracker.releaseCall(reserved, err, 'verification'),
         });
+        if (diagnostic) {
+          diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
+        }
         items.push(...response.items);
         rejected.push(...response.rejected);
+        if (tracker.isCreditHalted()) {
+          error = error ?? tracker.creditHaltReason();
+          break;
+        }
       } catch (err) {
+        if (diagnostic) {
+          diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
+        }
         if (err instanceof ProviderError && err.code === 'cancelled' && external?.aborted) {
           throw err;
         }
+        const isProviderTimeout = err instanceof ProviderError && err.code === 'timeout';
         const reason = timedOut
-          ? `Verification timed out after ${cfg.budgets.timeoutMs}ms.`
+          ? formatVerificationTimeout()
           : err instanceof Error
             ? err.message.split('\n')[0]
             : String(err);
@@ -258,7 +287,13 @@ async function runSemanticVerificationBatches(input: {
           diagnostic.failureReason = reason;
         }
         error = error ?? reason;
-        if (timedOut || err instanceof ReviewBudgetError) break;
+        if (
+          timedOut
+          || isProviderTimeout
+          || err instanceof ReviewBudgetError
+          || err instanceof CreditAccountingError
+          || tracker.isCreditHalted()
+        ) break;
       }
     }
   } finally {
@@ -333,6 +368,9 @@ export interface RunOptions {
   maxRequests?: number;
   timeoutMs?: number;
   maxParallel?: number;
+  verificationTimeReserveMs?: number;
+  correctnessPerBatchTimeoutMs?: number;
+  deepPerBatchTimeoutMs?: number;
   exclude?: string[];
   /** Explicit local intent/acceptance file (relative to root). */
   intentFile?: string;
@@ -346,6 +384,8 @@ export interface RunOptions {
   /** Injected adapter/process runner for deterministic tests (new profile). */
   adapter?: ProviderAdapter;
   runner?: ProcessRunner;
+  /** Shared fail-closed credit ledger across requests/cases (optional). */
+  creditLedger?: CreditAccountingLedger;
 }
 
 /** Same threshold the LLM findings have always used: a confident high/critical finding fails the review. */
@@ -367,6 +407,9 @@ function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
     maxRequests: options.maxRequests,
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
+    verificationTimeReserveMs: options.verificationTimeReserveMs,
+    correctnessPerBatchTimeoutMs: options.correctnessPerBatchTimeoutMs,
+    deepPerBatchTimeoutMs: options.deepPerBatchTimeoutMs,
     exclude: options.exclude,
     intentFile: options.intentFile,
     intentText: options.intentText,
@@ -590,7 +633,14 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     );
   }
 
-  const tracker = new ReviewBudgetTracker(reviewCfg?.budgets ?? DEFAULT_REVIEW_BUDGETS, options.signal);
+  const tracker = new ReviewBudgetTracker(
+    reviewCfg?.budgets ?? DEFAULT_REVIEW_BUDGETS,
+    options.signal,
+    {
+      ...(reviewCfg?.provider ? { provider: reviewCfg.provider } : {}),
+      ...(options.creditLedger ? { creditLedger: options.creditLedger } : {}),
+    },
+  );
   const excludedFiles: Array<{ file: string; reason: string }> = [];
   const sourceFilter = reviewCfg ? createSourceFilter(root, { exclude: reviewCfg.exclude }) : undefined;
   const symbolOptions = sourceFilter
@@ -827,21 +877,38 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
 
     const external = options.signal;
     const controller = new AbortController();
+    const reviewController = new AbortController();
     let timedOut = false;
-    const onExternalAbort = (): void => controller.abort();
+    let reviewTimedOut = false;
+    const onExternalAbort = (): void => {
+      controller.abort();
+      reviewController.abort();
+    };
     if (external) {
-      if (external.aborted) controller.abort();
-      else external.addEventListener('abort', onExternalAbort, { once: true });
+      if (external.aborted) {
+        controller.abort();
+        reviewController.abort();
+      } else {
+        external.addEventListener('abort', onExternalAbort, { once: true });
+      }
     }
-    const deadline = started + reviewCfg!.budgets.timeoutMs;
-    const verificationTimeReserve = Math.min(30_000, Math.floor(reviewCfg!.budgets.timeoutMs * 0.2));
-    const reviewDeadline = Math.max(started, deadline - verificationTimeReserve);
-    const remainingMs = (): number => Math.max(1, deadline - Date.now());
+    const reviewStarted = Date.now();
+    const deadline = reviewStarted + reviewCfg!.budgets.timeoutMs;
+    const verificationTimeReserve = reviewCfg!.verificationTimeReserveMs;
+    const reviewDeadline = Math.max(reviewStarted, deadline - verificationTimeReserve);
+    const remainingMs = (): number => deadline - Date.now();
     const timer = setTimeout(() => {
       timedOut = true;
+      reviewTimedOut = true;
       controller.abort();
+      reviewController.abort();
     }, Math.max(1, deadline - Date.now()));
     timer.unref?.();
+    const reviewTimer = setTimeout(() => {
+      reviewTimedOut = true;
+      reviewController.abort();
+    }, Math.max(1, reviewDeadline - Date.now()));
+    reviewTimer.unref?.();
 
     let brokerInventory: ContextBrokerInventory | undefined;
     let brokerSpans: ContextSpan[] = [];
@@ -904,11 +971,19 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run after ${stopReason}`));
           continue;
         }
+        if (tracker.isCreditHalted()) {
+          stopReason = 'model_error';
+          const detail = tracker.creditHaltReason() ?? 'Credit monitoring halted review.';
+          terminationDetail = terminationDetail ?? detail;
+          modelError = modelError ?? detail;
+          deepPassReports.push(emptyPassReport(entry.kind, 'not_run', 'not run: credit monitoring halted'));
+          continue;
+        }
         if (unitsToSend.length === 0) {
           deepPassReports.push(emptyPassReport(entry.kind, 'skipped', 'no reviewable units'));
           continue;
         }
-        if (external?.aborted || timedOut || Date.now() >= reviewDeadline) {
+        if (external?.aborted || timedOut || Date.now() >= deadline) {
           stopReason = external?.aborted ? 'aborted' : 'time_budget';
           const detail = stopReason === 'time_budget'
             ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
@@ -918,9 +993,11 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
           continue;
         }
-        if (Date.now() >= reviewDeadline) {
+        if (reviewTimedOut || Date.now() >= reviewDeadline) {
           stopReason = 'time_budget';
-          terminationDetail = terminationDetail ?? 'Stopped deep passes early to reserve time for verification.';
+          const detail = `Stopped deep passes early to reserve time for verification (${verificationTimeReserve}ms reserved).`;
+          terminationDetail = terminationDetail ?? detail;
+          modelError = modelError ?? detail;
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', 'not run: time reserved for verification'));
           continue;
         }
@@ -983,9 +1060,10 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           batches,
           snapshot: snapshot!,
           ...(intent ? { intent } : {}),
-          controller,
+          controller: reviewController,
           deadline: passDeadline,
           isTimedOut: () => timedOut,
+          isReviewTimedOut: () => reviewTimedOut,
           mode: 'deep',
           passKind: entry.kind,
           promptDiagnostics,
@@ -1082,13 +1160,16 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         if (
           stopReason === 'aborted'
           || external?.aborted
+          || tracker.isCreditHalted()
           || (budgetStopWithoutReserve && !hasUsableVerificationReserve)
         ) {
-          const reason = stopReason === 'time_budget'
-            ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
-            : stopReason === 'aborted'
-              ? `Provider call cancelled (${reviewCfg!.provider}).`
-              : terminationDetail ?? `Deep review stopped before verification (${stopReason}).`;
+          const reason = tracker.isCreditHalted()
+            ? tracker.creditHaltReason() ?? 'Verification halted: unknown credit consumption or credit cap reached.'
+            : stopReason === 'time_budget'
+              ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
+              : stopReason === 'aborted'
+                ? `Provider call cancelled (${reviewCfg!.provider}).`
+                : terminationDetail ?? `Deep review stopped before verification (${stopReason}).`;
           run = {
             attempted: false,
             completed: false,
@@ -1096,20 +1177,33 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             unavailableReason: reason,
           };
         } else {
-          const verificationCfg = reviewCfg!.secondModel
-            ? { ...reviewCfg!, config: { ...reviewCfg!.config, model: reviewCfg!.secondModel } }
-            : reviewCfg!;
-          run = await runSemanticVerificationBatches({
-            options,
-            cfg: verificationCfg,
-            tracker,
-            findings: verifiedFindings,
-            snapshot: snapshot!,
-            timeoutMs: remainingMs(),
-            ...(intent ? { intent } : {}),
-            mode: 'deep',
-            promptDiagnostics,
-          });
+          const verifyRemainingMs = remainingMs();
+          if (verifyRemainingMs <= 0 || verifyRemainingMs < reviewCfg!.minVerificationTimeMs) {
+            run = {
+              attempted: false,
+              completed: false,
+              requests: 0,
+              unavailableReason:
+                `Verification not attempted: insufficient remaining time budget ` +
+                `(${Math.max(0, verifyRemainingMs)}ms remaining, minimum ${reviewCfg!.minVerificationTimeMs}ms required ` +
+                `of ${reviewCfg!.budgets.timeoutMs}ms case budget).`,
+            };
+          } else {
+            const verificationCfg = reviewCfg!.secondModel
+              ? { ...reviewCfg!, config: { ...reviewCfg!.config, model: reviewCfg!.secondModel } }
+              : reviewCfg!;
+            run = await runSemanticVerificationBatches({
+              options,
+              cfg: verificationCfg,
+              tracker,
+              findings: verifiedFindings,
+              snapshot: snapshot!,
+              timeoutMs: verifyRemainingMs,
+              ...(intent ? { intent } : {}),
+              mode: 'deep',
+              promptDiagnostics,
+            });
+          }
         }
         secondModelUsed = Boolean(reviewCfg!.secondModel && run.attempted);
         const applied = applyVerificationResults({
@@ -1302,6 +1396,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       };
     } finally {
       clearTimeout(timer);
+      clearTimeout(reviewTimer);
       if (external) external.removeEventListener('abort', onExternalAbort);
     }
   }
@@ -1345,6 +1440,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     );
     const delivered = new Set<string>();
     const promptDiagnostics: PromptDiagnostic[] = [];
+    const reviewStarted = Date.now();
     const batchOutcome = await runCorrectnessBatches({
       options,
       cfg: reviewCfg!,
@@ -1352,6 +1448,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      started: reviewStarted,
       promptDiagnostics,
       rebatch: (units) => batchCorrectnessUnitsByBudget(
         units,
@@ -1397,7 +1494,14 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     if (verifiedFindings.length > 0) {
       let run: SemanticVerificationRun;
       const correctnessReserve = tracker.getVerificationReserve();
-      if (modelError && !(correctnessReserve && correctnessReserve.requests > 0)) {
+      if (tracker.isCreditHalted()) {
+        run = {
+          attempted: false,
+          completed: false,
+          requests: 0,
+          unavailableReason: tracker.creditHaltReason() ?? 'Verification halted: unknown credit consumption or credit cap reached.',
+        };
+      } else if (modelError && !(correctnessReserve && correctnessReserve.requests > 0)) {
         run = {
           attempted: false,
           completed: false,
@@ -1405,17 +1509,30 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           unavailableReason: `model review incomplete: ${modelError}`,
         };
       } else {
-        run = await runSemanticVerificationBatches({
-          options,
-          cfg: reviewCfg!,
-          tracker,
-          findings: verifiedFindings,
-          snapshot: snapshot!,
-          timeoutMs: Math.max(1, started + reviewCfg!.budgets.timeoutMs - Date.now()),
-          ...(intent ? { intent } : {}),
-          mode: 'correctness',
-          promptDiagnostics,
-        });
+        const verifyRemainingMs = reviewStarted + reviewCfg!.budgets.timeoutMs - Date.now();
+        if (verifyRemainingMs <= 0 || verifyRemainingMs < reviewCfg!.minVerificationTimeMs) {
+          run = {
+            attempted: false,
+            completed: false,
+            requests: 0,
+            unavailableReason:
+              `Verification not attempted: insufficient remaining time budget ` +
+              `(${Math.max(0, verifyRemainingMs)}ms remaining, minimum ${reviewCfg!.minVerificationTimeMs}ms required ` +
+              `of ${reviewCfg!.budgets.timeoutMs}ms case budget).`,
+          };
+        } else {
+          run = await runSemanticVerificationBatches({
+            options,
+            cfg: reviewCfg!,
+            tracker,
+            findings: verifiedFindings,
+            snapshot: snapshot!,
+            timeoutMs: verifyRemainingMs,
+            ...(intent ? { intent } : {}),
+            mode: 'correctness',
+            promptDiagnostics,
+          });
+        }
       }
       const applied = applyVerificationResults({
         findings: verifiedFindings,
@@ -1679,6 +1796,8 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
     if (external.aborted) controller.abort();
     else external.addEventListener('abort', onExternalAbort, { once: true });
   }
+  const reviewStarted = Date.now();
+  const deadline = reviewStarted + cfg.budgets.timeoutMs;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -1695,9 +1814,9 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
   ];
 
   try {
-    const concurrency = cfg.budgets.maxParallel;
+    const concurrency = tracker.requiresSequentialExecution() ? 1 : Math.max(1, cfg.budgets.maxParallel);
     for (let i = 0; i < batches.length; i += concurrency) {
-      if (timedOut) {
+      if (timedOut || Date.now() >= deadline) {
         throw new ProviderError(
           'timeout',
           cfg.provider,
@@ -1711,22 +1830,27 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
           `Provider call cancelled (${cfg.provider}).`,
         );
       }
+      if (tracker.isCreditHalted()) {
+        break;
+      }
       const chunk = batches.slice(i, i + concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch) => {
+          const remaining = Math.max(1, deadline - Date.now());
+          const batchTimeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const result = await runLlmReviewWithDetails(cfg.config, rules, batch, {
             restricted: true,
             validateCapability: true,
             root: options.root,
             signal: controller.signal,
-            timeoutMs: cfg.budgets.timeoutMs,
+            timeoutMs: batchTimeoutMs,
             ...(fullDiff ? { fullDiff: true } : {}),
             ...(options.adapter ? { adapter: options.adapter } : {}),
             ...(options.runner ? { runner: options.runner } : {}),
             sanitizePrompt: (text) => redactCredentials(text, secrets),
             beforeCall: (info) => tracker.beforeCall(info),
-            onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-            onCallFailed: (reserved) => tracker.releaseCall(reserved),
+            onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved, 'review'),
+            onCallFailed: (reserved, err) => tracker.releaseCall(reserved, err, 'review'),
           });
           for (const unit of batch) {
             if (unit.coverageId) delivered.add(unit.coverageId);
@@ -1743,6 +1867,7 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
         }
       }
       if (firstError !== undefined) throw firstError;
+      if (tracker.isCreditHalted()) break;
     }
   } catch (err) {
     if (!controller.signal.aborted) controller.abort();
@@ -1926,6 +2051,7 @@ interface CorrectnessBatchContext {
   batches: CorrectnessBatchPlan[];
   snapshot: ReviewSnapshot;
   delivered: Set<string>;
+  started?: number;
   intent?: IntentExtraction;
   rebatch?: (units: SymbolDiffUnit[]) => CorrectnessBatchPlan[];
   promptDiagnostics?: PromptDiagnostic[];
@@ -1939,9 +2065,15 @@ interface CorrectnessBatchOutcome {
 
 async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<CorrectnessBatchOutcome> {
   const { options, cfg, tracker, batches, snapshot, delivered, intent } = ctx;
+  const started = ctx.started ?? Date.now();
+  const deadline = started + cfg.budgets.timeoutMs;
+  const verificationTimeReserve = cfg.verificationTimeReserveMs;
+  const reviewDeadline = Math.max(started, deadline - verificationTimeReserve);
+
   const external = options.signal;
   const controller = new AbortController();
   let timedOut = false;
+  let reviewTimedOut = false;
   const onExternalAbort = (): void => controller.abort();
   if (external) {
     if (external.aborted) controller.abort();
@@ -1949,9 +2081,15 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   }
   const timer = setTimeout(() => {
     timedOut = true;
+    reviewTimedOut = true;
     controller.abort();
-  }, cfg.budgets.timeoutMs);
+  }, Math.max(1, deadline - Date.now()));
   timer.unref?.();
+  const reviewTimer = setTimeout(() => {
+    reviewTimedOut = true;
+    controller.abort();
+  }, Math.max(1, reviewDeadline - Date.now()));
+  reviewTimer.unref?.();
 
   const env = options.env ?? process.env;
   const secrets = [
@@ -1966,30 +2104,32 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   const rejected: RejectedCorrectnessCandidate[] = [];
   let indexOffset = 0;
   let error: string | undefined;
-  const started = Date.now();
-  const deadline = started + cfg.budgets.timeoutMs;
-  const verificationTimeReserve = Math.min(30_000, Math.floor(cfg.budgets.timeoutMs * 0.2));
-  const reviewDeadline = Math.max(started, deadline - verificationTimeReserve);
 
   try {
-    const concurrency = Math.max(1, cfg.budgets.maxParallel);
+    const concurrency = tracker.requiresSequentialExecution() ? 1 : Math.max(1, cfg.budgets.maxParallel);
     const pending = [...batches];
     while (pending.length > 0) {
       if (external?.aborted) {
         throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
+      if (tracker.isCreditHalted()) {
+        error = error ?? tracker.creditHaltReason() ?? 'Credit monitoring halted review.';
+        break;
+      }
       if (timedOut || Date.now() >= deadline) {
         error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
         break;
       }
-      if (Date.now() >= reviewDeadline) {
-        error = error ?? 'Review stopped early to reserve time for verification.';
+      if (reviewTimedOut || Date.now() >= reviewDeadline) {
+        error = error ?? `Review stopped early to reserve time for verification (${verificationTimeReserve}ms reserved).`;
         break;
       }
       const chunk = pending.splice(0, concurrency);
       const settled = await Promise.allSettled(
         chunk.map(async (batch, batchIndex) => {
-          const remaining = Math.max(1, reviewDeadline - Date.now());
+          const callStarted = Date.now();
+          const remainingBudgetMs = Math.max(0, reviewDeadline - callStarted);
+          const remaining = Math.max(1, remainingBudgetMs);
           const timeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
           const systemPrompt = buildCorrectnessSystemPrompt();
           const basePrompt = buildCorrectnessUserPrompt(batch.units, snapshot, undefined, intent);
@@ -2011,6 +2151,8 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
                   `${span.kind}|${span.side}|${span.path}:${span.lineStart}-${span.lineEnd}`,
                 ),
                 totalInputTokens: estimateCallInputTokens(systemPrompt, fullPrompt),
+                timeoutMs,
+                remainingBudgetMs,
                 status: 'completed',
               }
             : undefined;
@@ -2029,12 +2171,16 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
               ...(intent ? { intent } : {}),
               sanitizePrompt: (text) => redactCredentials(text, secrets),
               beforeCall: (info) => tracker.beforeCall(info),
-              onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-              onCallFailed: (reserved) => tracker.releaseCall(reserved),
+              onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved, 'review'),
+              onCallFailed: (reserved, err) => tracker.releaseCall(reserved, err, 'review'),
             });
+            if (diagnostic) {
+              diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
+            }
             return { batch, result };
           } catch (err) {
             if (diagnostic) {
+              diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
               diagnostic.status = 'failed';
               diagnostic.failureReason = err instanceof Error ? err.message.split('\n')[0] : String(err);
             }
@@ -2066,7 +2212,11 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
           }
           const retryableTimeout = outcome.reason instanceof ProviderError
             && outcome.reason.code === 'timeout'
+            && outcome.reason.diagnostics?.creditStatus !== 'unknown'
+            && !tracker.hasUnknownCredits()
+            && !tracker.isCreditHalted()
             && !timedOut
+            && !reviewTimedOut
             && !external?.aborted
             && Date.now() < reviewDeadline
             && batch.units.length > 1;
@@ -2085,9 +2235,13 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             continue;
           }
           if (!error) {
-            const reason = outcome.reason instanceof Error
-              ? outcome.reason.message.split('\n')[0]
-              : String(outcome.reason);
+            const reason = timedOut
+              ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
+              : reviewTimedOut && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled'
+                ? `Review timed out before verification reserve (${verificationTimeReserve}ms reserved of ${cfg.budgets.timeoutMs}ms case budget, provider ${cfg.provider}).`
+                : outcome.reason instanceof Error
+                  ? outcome.reason.message.split('\n')[0]
+                  : String(outcome.reason);
             error = reason;
             chunkFailed = true;
           }
@@ -2097,6 +2251,10 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
         if (timedOut) {
           error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
         }
+        break;
+      }
+      if (tracker.isCreditHalted()) {
+        error = error ?? tracker.creditHaltReason() ?? 'Credit monitoring halted review.';
         break;
       }
       if (timedOut) {
@@ -2111,11 +2269,14 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
     }
     error = timedOut
       ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
-      : err instanceof Error
-        ? err.message.split('\n')[0]
-        : String(err);
+      : reviewTimedOut
+        ? `Review timed out before verification reserve (${verificationTimeReserve}ms reserved of ${cfg.budgets.timeoutMs}ms case budget, provider ${cfg.provider}).`
+        : err instanceof Error
+          ? err.message.split('\n')[0]
+          : String(err);
   } finally {
     clearTimeout(timer);
+    clearTimeout(reviewTimer);
     if (external) external.removeEventListener('abort', onExternalAbort);
   }
 
@@ -2153,11 +2314,13 @@ async function runDeepPassBatches(input: {
   controller: AbortController;
   deadline: number;
   isTimedOut: () => boolean;
+  isReviewTimedOut?: () => boolean;
   mode?: 'deep';
   passKind?: DeepPassKind;
   promptDiagnostics?: PromptDiagnostic[];
 }): Promise<DeepPassRunOutcome> {
   const { options, cfg, tracker, systemPrompt, batches, snapshot, intent, controller, deadline, isTimedOut } = input;
+  const isReviewTimedOut = input.isReviewTimedOut ?? (() => false);
   const external = options.signal;
   const before = tracker.snapshot();
   const candidates: IndexedCorrectnessCandidate[] = [];
@@ -2189,7 +2352,7 @@ async function runDeepPassBatches(input: {
       reason = error;
       terminationReason = 'aborted';
     } else {
-      const concurrency = Math.max(1, cfg.budgets.maxParallel);
+      const concurrency = tracker.requiresSequentialExecution() ? 1 : Math.max(1, cfg.budgets.maxParallel);
       for (let i = 0; i < batches.length; i += concurrency) {
         if (external?.aborted) {
           error = `Provider call cancelled (${cfg.provider}).`;
@@ -2197,16 +2360,26 @@ async function runDeepPassBatches(input: {
           terminationReason = 'aborted';
           break;
         }
-        if (isTimedOut() || Date.now() >= deadline) {
-          error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        if (tracker.isCreditHalted()) {
+          error = error ?? tracker.creditHaltReason() ?? 'Credit monitoring halted review.';
+          reason = reason ?? error;
+          terminationReason = terminationReason ?? 'model_error';
+          break;
+        }
+        if (isTimedOut() || isReviewTimedOut() || Date.now() >= deadline) {
+          error = isTimedOut()
+            ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
+            : `Review timed out before verification reserve (${cfg.verificationTimeReserveMs}ms reserved of ${cfg.budgets.timeoutMs}ms case budget, provider ${cfg.provider}).`;
           reason = error;
           terminationReason = 'time_budget';
           break;
         }
-        const remaining = Math.max(1, deadline - Date.now());
         const chunk = batches.slice(i, i + concurrency);
         const settled = await Promise.allSettled(
           chunk.map(async (batch, chunkIndex) => {
+            const callStarted = Date.now();
+            const remainingBudgetMs = Math.max(0, deadline - callStarted);
+            const timeoutMs = Math.min(Math.max(1, remainingBudgetMs), cfg.deepBatching.perBatchTimeoutMs);
             const basePrompt = buildCorrectnessUserPrompt(batch.units, snapshot, undefined, intent);
             const fullPrompt = buildCorrectnessUserPrompt(batch.units, snapshot, batch.context, intent);
             const diagnostic: PromptDiagnostic | undefined = input.promptDiagnostics
@@ -2227,6 +2400,8 @@ async function runDeepPassBatches(input: {
                     `${span.kind}|${span.side}|${span.path}:${span.lineStart}-${span.lineEnd}`,
                   ),
                   totalInputTokens: estimateCallInputTokens(systemPrompt, fullPrompt),
+                  timeoutMs,
+                  remainingBudgetMs,
                   status: 'completed',
                 }
               : undefined;
@@ -2238,7 +2413,7 @@ async function runDeepPassBatches(input: {
                 requireReadOnlyFreshSession: true,
                 root: options.root,
                 signal: controller.signal,
-                timeoutMs: remaining,
+                timeoutMs,
                 systemPrompt,
                 ...(options.adapter ? { adapter: options.adapter } : {}),
                 ...(options.runner ? { runner: options.runner } : {}),
@@ -2246,12 +2421,16 @@ async function runDeepPassBatches(input: {
                 ...(intent ? { intent } : {}),
                 sanitizePrompt: (text) => redactCredentials(text, secrets),
                 beforeCall: (info) => tracker.beforeCall(info),
-                onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-                onCallFailed: (reserved) => tracker.releaseCall(reserved),
+                onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved, 'review'),
+                onCallFailed: (reserved, err) => tracker.releaseCall(reserved, err, 'review'),
               });
+              if (diagnostic) {
+                diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
+              }
               return { batch, result };
             } catch (err) {
               if (diagnostic) {
+                diagnostic.durationMs = Math.max(0, Date.now() - callStarted);
                 diagnostic.status = 'failed';
                 diagnostic.failureReason = err instanceof Error ? err.message.split('\n')[0] : String(err);
               }
@@ -2288,12 +2467,20 @@ async function runDeepPassBatches(input: {
                 error = `Provider call cancelled (${cfg.provider}).`;
                 reason = error;
                 terminationReason = 'aborted';
+              } else if (err instanceof ProviderError && err.code === 'timeout') {
+                // Preserve exact per-batch timeout diagnostic while classifying the pass as timed_out.
+                error = message;
+                reason = message;
+                terminationReason = 'time_budget';
               } else if (
                 isTimedOut()
+                || isReviewTimedOut()
                 || Date.now() >= deadline
                 || (err instanceof ProviderError && err.code === 'cancelled' && controller.signal.aborted)
               ) {
-                error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+                error = isTimedOut()
+                  ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
+                  : `Review timed out before verification reserve (${cfg.verificationTimeReserveMs}ms reserved of ${cfg.budgets.timeoutMs}ms case budget, provider ${cfg.provider}).`;
                 reason = error;
                 terminationReason = 'time_budget';
               } else {
@@ -2305,8 +2492,16 @@ async function runDeepPassBatches(input: {
           }
         }
         if (chunkFailed) break;
-        if (isTimedOut() || Date.now() >= deadline) {
-          error = error ?? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
+        if (tracker.isCreditHalted()) {
+          error = error ?? tracker.creditHaltReason() ?? 'Credit monitoring halted review.';
+          reason = reason ?? error;
+          terminationReason = terminationReason ?? 'model_error';
+          break;
+        }
+        if (isTimedOut() || isReviewTimedOut() || Date.now() >= deadline) {
+          error = error ?? (isTimedOut()
+            ? `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`
+            : `Review timed out before verification reserve (${cfg.verificationTimeReserveMs}ms reserved of ${cfg.budgets.timeoutMs}ms case budget, provider ${cfg.provider}).`);
           reason = reason ?? error;
           terminationReason = terminationReason ?? 'time_budget';
           break;

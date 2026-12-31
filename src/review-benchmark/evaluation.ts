@@ -26,6 +26,7 @@ import {
 import { validatePendingAdjudicationQueue } from './adjudication';
 import {
   loadRawRecord,
+  type Failure,
   type NormalizedFinding,
   type RawReviewRecord,
   type ReviewerDescriptor,
@@ -42,6 +43,7 @@ import {
 } from './runner';
 import type { EvaluationMode, EvaluationProtocol, Baseline } from './schema';
 import type { GuardResult } from '../guard/types';
+import type { CreditAccountingLedger } from '../guard/budgets';
 import { runGuardReview, type RunOptions } from '../guard/review-runner';
 import type { ProviderAdapter } from '../guard/providers';
 
@@ -385,6 +387,62 @@ export interface EvaluationCaseOptions {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   ledger?: ExperimentBudgetLedger;
+  creditLedger?: CreditAccountingLedger;
+}
+
+/**
+ * Classify a resolved GuardResult truthfully as completed, incomplete or failed
+ * while preserving partial findings and raw provider diagnostics.
+ */
+export function classifyEvaluationOutcome(
+  result: GuardResult,
+): { status: RawReviewRecord['status']; failure: Failure | null } {
+  const usage = result.review?.usage ?? result.report?.usage;
+  const creditUnknown = usage?.providerCreditsStatus === 'unknown';
+  const creditReason = usage?.providerCreditsUnknownReason ?? 'Credit consumption is unknown.';
+  const isCreditError = (reason: string): boolean => /credit\s+(?:cap|consumption|ledger)/i.test(reason);
+  const annotateReason = (base: string): string =>
+    creditUnknown && !/credit/i.test(base) ? `${base} (credit consumption unknown)` : base;
+
+  if (result.report) {
+    if (result.report.completeness === 'unavailable') {
+      const baseReason = result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason);
+      return {
+        status: 'failed',
+        failure: {
+          stage: creditUnknown || isCreditError(baseReason) ? 'credit-accounting' : 'review',
+          reason: annotateReason(baseReason),
+        },
+      };
+    }
+    if (result.report.completeness === 'partial' || creditUnknown) {
+      const baseReason = result.report.model.error ?? (creditUnknown ? creditReason : result.report.completenessReason);
+      return {
+        status: 'incomplete',
+        failure: {
+          stage: creditUnknown || isCreditError(baseReason) ? 'credit-accounting' : 'review',
+          reason: annotateReason(baseReason),
+        },
+      };
+    }
+    return { status: 'completed', failure: null };
+  }
+
+  if (creditUnknown) {
+    const zeroUnits = result.coverage ? result.coverage.counts.reviewedUnits === 0 : false;
+    return {
+      status: zeroUnits ? 'failed' : 'incomplete',
+      failure: { stage: 'credit-accounting', reason: creditReason },
+    };
+  }
+  if (result.coverage && !result.coverage.complete && result.coverage.counts.incompleteHunks > 0) {
+    const zeroUnits = result.coverage.counts.reviewedUnits === 0;
+    return {
+      status: zeroUnits ? 'failed' : 'incomplete',
+      failure: { stage: 'review', reason: result.response.summary || 'Model review did not complete all hunks.' },
+    };
+  }
+  return { status: 'completed', failure: null };
 }
 
 /** Run one corpus case in a selected protocol mode and return a mode-aware record. */
@@ -467,19 +525,21 @@ export async function runEvaluationCase(
           env,
           ...budgetOptions,
           ...(options.adapter ? { adapter: options.adapter } : {}),
+          ...(options.creditLedger ? { creditLedger: options.creditLedger } : {}),
           ...(provider ? { provider } : {}),
           ...(options.model ? { model: options.model } : {}),
           ...(modeConfig.settings.scannerPolicy === 'disabled' ? { noScanners: true } : {}),
         };
     const result = await runReview(runOptions);
     const finishedMs = now();
+    const outcome = classifyEvaluationOutcome(result);
     const record: RawReviewRecord = {
       ...baseRecord,
       startedAt: new Date(startedMs).toISOString(),
       finishedAt: new Date(Math.max(startedMs, finishedMs)).toISOString(),
       durationMs: Math.max(0, finishedMs - startedMs),
-      status: 'completed',
-      failure: null,
+      status: outcome.status,
+      failure: outcome.failure,
       findings: normalizeEvaluationFindings(result),
       usage: usageRecordFromGuardResult(result),
       rawOutput: result,

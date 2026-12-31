@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "calibrationId": "qoder-sonus-2026-12-31-staged",
+  "createdAt": "2026-12-31T00:00:00.000Z",
+  "provider": "qoder-cli",
+  "toolVersion": "1.2.8",
+  "model": "Sonus",
+  "status": "non-holdout-calibration-archive",
+  "labelsProvisional": true,
+  "liveInferenceThisCommit": false,
+  "holdoutCases": [],
+  "frozenProtocol": {
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "sha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "liveModelRunsAuthorized": false
+  },
+  "frozenInputs": {
+    "protocolSha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "baselineSha256": "c9480acf0dd7346ec533a43008c5a10cd2b54f2f51392bc882d2f31e293cd828",
+    "adjudicationPendingSha256": "4c49f96e83409088398c39bdad1e3bbbbdabdf2749ecb1c18779ed6ccf48e18f"
+  },
+  "sensitivityAudit": {
+    "passed": true,
+    "filesScanned": 3,
+    "patterns": [
+      "private-key",
+      "github-token",
+      "provider-key",
+      "bearer-token",
+      "email-address",
+      "windows-absolute-user-path",
+      "posix-absolute-user-path",
+      "temp-directory-path",
+      "secret-env-assignment"
+    ]
+  },
+  "records": [
+    {
+      "mode": "correctness",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "1f8fdbfed10cc92a32d13bc9dbc992491910e791ac2e42d16b0d4a1d49b963ea",
+      "findings": 8,
+      "durationMs": 180916,
+      "providerCredits": 76.757408
+    },
+    {
+      "mode": "correctness",
+      "caseId": "guard-core-symbol-review",
+      "path": "records/correctness/qoder-cli/guard-core-symbol-review.json",
+      "sha256": "7bb78648d8cd782860772571f4d5bfb823ce65969ed6baba5a15ba47e4eb6eaa",
+      "findings": 0,
+      "durationMs": 69448,
+      "providerCredits": null
+    },
+    {
+      "mode": "deep",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/deep/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "34407a2b9660373b1da5b6c69feab8e16e2184df1fd895d43380b7afcb0f1ce9",
+      "findings": 10,
+      "durationMs": 300969,
+      "providerCredits": 139.200592
+    }
+  ],
+  "modes": [
+    {
+      "mode": "correctness",
+      "totalCredits": 76.757408,
+      "totalDurationMs": 250364,
+      "recordCount": 2
+    },
+    {
+      "mode": "deep",
+      "totalCredits": 139.200592,
+      "totalDurationMs": 300969,
+      "recordCount": 1
+    }
+  ],
+  "runLedger": {
+    "creditCap": 500,
+    "reportedCreditsSpent": 215.958,
+    "reportedRemaining": 284.042,
+    "reportedRequests": 9,
+    "maxReportedRequestCredits": 42.97831,
+    "maxReportedCaseCredits": 139.200592,
+    "notes": [
+      "Only 9 provider responses reported numeric credits: 4 correctness clean-accuracy reviews and 5 deep clean-accuracy reviews.",
+      "Five additional provider attempts did not report numeric credits: correctness clean-accuracy verification timed out at the case deadline; correctness guard-core review returned status=null twice and the staged credit monitor rejected both; deep boundary review returned status=null once and the staged credit monitor rejected it; deep verification timed out at the case deadline.",
+      "Credits consumed by those five failed or nonnumeric attempts are unknown and are not included in the 215.958 reported total.",
+      "Correctness guard-core-symbol-review recorded 0 retained findings and 0 reviewed units because the credit monitor rejected its nonnumeric responses before the guard could surface them."
+    ]
+  }
+}

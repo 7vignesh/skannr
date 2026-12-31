@@ -79,13 +79,15 @@ const DEFAULT_CAPS: ProviderCapabilities = {
 };
 
 function createFakeAdapter(opts: {
+  name?: ProviderName;
+  transport?: ProviderTransport;
   capabilities?: Partial<ProviderCapabilities>;
   discoverAvailable?: boolean;
   discoverReason?: string;
   call?: (request: ProviderCallRequest, index: number) => Promise<ProviderCallResult>;
 } = {}) {
-  const name: ProviderName = 'ollama';
-  const transport: ProviderTransport = 'local';
+  const name: ProviderName = opts.name ?? 'ollama';
+  const transport: ProviderTransport = opts.transport ?? 'local';
   const capabilities = { ...DEFAULT_CAPS, ...opts.capabilities };
   const calls: ProviderCallRequest[] = [];
   const usage = { available: true, source: 'provider' as const, inputTokens: 40, outputTokens: 10 };
@@ -786,4 +788,156 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: 'cancelled' });
   });
+
+  it('reports actual effective verification timeout and records timing in promptDiagnostics', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
+      { 'src/a.ts': 'export function f(x: number) {\n  return x + 1;\n}\n' },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: { timeoutMs: 1200, maxParallel: 1 },
+      verificationTimeReserveMs: 300,
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') {
+          return await new Promise<ProviderCallResult>((_, reject) => {
+            request.signal?.addEventListener('abort', () => {
+              reject(new ProviderError('cancelled', 'ollama', 'Provider call cancelled (ollama).'));
+            });
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return {
+          text: JSON.stringify({ candidates: [candidateFor(snapshot, 'src/a.ts')] }),
+          usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 },
+        };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(report.verification.semantic).toBe('unavailable');
+    expect(report.verification.verifier?.attempted).toBe(true);
+    // Must report the actual remaining verification window (< 1200ms), not pretend it waited 1200ms.
+    expect(report.verification.verifier?.unavailableReason).toMatch(/Verification timed out after \d+ms \(case timeout budget 1200ms\)/);
+    const match = report.verification.verifier?.unavailableReason?.match(/Verification timed out after (\d+)ms/);
+    expect(Number(match?.[1])).toBeLessThan(900);
+    const reviewDiag = report.promptDiagnostics!.find((d) => d.purpose === 'review')!;
+    const verifyDiag = report.promptDiagnostics!.find((d) => d.purpose === 'verification')!;
+    expect(reviewDiag.timeoutMs).toBeGreaterThan(0);
+    expect(reviewDiag.remainingBudgetMs).toBeGreaterThanOrEqual(0);
+    expect(reviewDiag.durationMs).toBeGreaterThanOrEqual(0);
+    expect(verifyDiag.timeoutMs).toBeLessThan(900);
+    expect(verifyDiag.durationMs).toBeGreaterThanOrEqual(0);
+    expect(verifyDiag.status).toBe('failed');
+  }, 15000);
+
+  it('skips verification instead of launching a doomed call when remaining time is below the minimum threshold', async () => {
+    const repo = track(makeRepo(
+      { 'src/a.ts': 'export function f(x: number) {\n  return x;\n}\n' },
+      { 'src/a.ts': 'export function f(x: number) {\n  return x + 1;\n}\n' },
+    ));
+    const snapshot = captureStagedSnapshot(repo);
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: { timeoutMs: 600, maxParallel: 1 },
+      verificationTimeReserveMs: 400,
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') {
+          throw new Error('verification must not be launched when remaining time is below minimum');
+        }
+        // Sleep past the entire 600ms case budget without honoring signal.
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        return {
+          text: JSON.stringify({ candidates: [candidateFor(snapshot, 'src/a.ts')] }),
+          usage: { available: true, source: 'provider', inputTokens: 20, outputTokens: 5 },
+        };
+      },
+    });
+    const result = await runGuardReview({ root: repo, mode: 'correctness', noScanners: true, adapter: fake.adapter, env: {} });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    expect(fake.calls.filter((c) => c.purpose === 'verification')).toHaveLength(0);
+    expect(report.findings).toHaveLength(1);
+    expect(report.verification.semantic).toBe('unavailable');
+    expect(report.verification.verifier?.attempted).toBe(false);
+    expect(report.verification.verifier?.requests).toBe(0);
+    expect(report.verification.verifier?.unavailableReason).toMatch(/Verification not attempted: insufficient remaining time budget/i);
+  }, 15000);
+
+  it('uses provider-aware per-batch timeout for subscription CLIs and forbids split-retry after an unknown-credit timeout', async () => {
+    const makeBody = (n: number, version: number) =>
+      `export function sym${n}(x: number) {\n  return x + ${version};\n}\n`;
+    const bigBase: string[] = [];
+    const bigStaged: string[] = [];
+    for (let n = 0; n < 70; n += 1) {
+      bigBase.push(makeBody(n, 1));
+      bigStaged.push(makeBody(n, 2));
+    }
+    const repo = track(makeRepo({ 'src/core.ts': bigBase.join('') }, { 'src/core.ts': bigStaged.join('') }));
+    writeReviewConfig(repo, {
+      provider: 'qoder-cli',
+      privacy: 'standard',
+      model: 'Sonus',
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 10,
+        timeoutMs: 180000,
+        maxParallel: 2,
+      },
+    });
+    const observedTimeouts: number[] = [];
+    let callCount = 0;
+    const fake = createFakeAdapter({
+      name: 'qoder-cli',
+      transport: 'subscription',
+      call: async (request) => {
+        callCount += 1;
+        if (request.timeoutMs !== undefined) observedTimeouts.push(request.timeoutMs);
+        if (callCount === 1) {
+          return {
+            text: JSON.stringify({ candidates: [] }),
+            usage: { available: true, source: 'provider', inputTokens: 100, outputTokens: 20, credits: 14 },
+          };
+        }
+        throw new ProviderError(
+          'timeout',
+          'qoder-cli',
+          `Provider call timed out after ${request.timeoutMs}ms (qoder-cli).`,
+          { timedOut: true, timeoutMs: request.timeoutMs, creditStatus: 'unknown' },
+        );
+      },
+    });
+
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'correctness',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    // Provider-aware timeout for qoder-cli correctness (180s budget - 63s reserve = 117s) exceeds the legacy 60s cap.
+    expect(observedTimeouts[0]).toBeGreaterThan(60000);
+    expect(observedTimeouts[0]).toBeLessThanOrEqual(117000);
+    // Must halt after batch 2 timed out with unknown credits: no split-and-retry, no batch 3, no verification.
+    expect(fake.calls).toHaveLength(2);
+    expect(report.completeness).toBe('partial');
+    expect(report.model.error).toMatch(/Provider call timed out/i);
+    expect(report.usage.providerCredits).toBe(14);
+    expect(report.usage.providerCreditsStatus).toBe('unknown');
+    expect(report.usage.providerCreditsUnknownRequests).toBe(1);
+    expect(result.coverage?.counts.reviewedUnits).toBe(32);
+  }, 30000);
 });

@@ -105,6 +105,9 @@ export interface PromptDiagnostic {
   contextSpans?: number;
   contextSpanKeys?: string[];
   totalInputTokens: number;
+  timeoutMs?: number;
+  remainingBudgetMs?: number;
+  durationMs?: number;
   status: 'completed' | 'failed';
   failureReason?: string;
 }
@@ -236,6 +239,10 @@ const UsageSchema = z.object({
   providerUsageComplete: z.boolean(),
   providerInputTokens: z.number().nonnegative().optional(),
   providerOutputTokens: z.number().nonnegative().optional(),
+  providerCredits: z.number().nonnegative().optional(),
+  providerCreditsStatus: z.enum(['reported', 'unknown', 'not-applicable']).optional(),
+  providerCreditsUnknownRequests: z.number().int().nonnegative().optional(),
+  providerCreditsUnknownReason: z.string().min(1).optional(),
   estimatedOutputTokens: z.number().nonnegative().optional(),
   source: z.enum(['provider', 'mixed', 'estimated', 'none']),
   note: z.string(),
@@ -274,6 +281,9 @@ const PromptDiagnosticSchema = z.object({
   contextSpans: z.number().int().nonnegative().optional(),
   contextSpanKeys: z.array(z.string()).optional(),
   totalInputTokens: z.number().int().nonnegative(),
+  timeoutMs: z.number().int().positive().optional(),
+  remainingBudgetMs: z.number().int().nonnegative().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
   status: z.enum(['completed', 'failed']),
   failureReason: z.string().min(1).optional(),
 }).strict();

@@ -534,4 +534,67 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(loopback.remoteSourceTransfer).toBe(false);
     expect(loopback.privacy).toBe('offline');
   });
+
+  it('resolves provider-aware verification time reserves and enforces override precedence', () => {
+    const qoderCorrectness = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {});
+    expect(qoderCorrectness.verificationTimeReserveMs).toBe(63000);
+    expect(qoderCorrectness.minVerificationTimeMs).toBe(20000);
+
+    const qoderDeep = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {}, { preset: 'deep' });
+    expect(qoderDeep.verificationTimeReserveMs).toBe(75000);
+    expect(qoderDeep.minVerificationTimeMs).toBe(20000);
+
+    const localStandard = resolveReviewConfig(temp({ provider: 'ollama', model: 'llama3' }), {}, {});
+    expect(localStandard.verificationTimeReserveMs).toBe(30000);
+    expect(localStandard.minVerificationTimeMs).toBe(1000);
+
+    const fromFile = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      {},
+      {},
+    );
+    expect(fromFile.verificationTimeReserveMs).toBe(45000);
+
+    const fromEnv = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      {},
+      { SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS: '50000' },
+    );
+    expect(fromEnv.verificationTimeReserveMs).toBe(50000);
+
+    const fromFlag = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      { verificationTimeReserveMs: 55000 },
+      { SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS: '50000' },
+    );
+    expect(fromFlag.verificationTimeReserveMs).toBe(55000);
+
+    expect(() => resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', budgets: { timeoutMs: 30000 } }),
+      { verificationTimeReserveMs: 30000 },
+      {},
+    )).toThrow(/verificationTimeReserveMs.*must be < timeoutMs/);
+  });
+
+  it('sizes per-batch timeouts per provider transport while honoring explicit overrides', () => {
+    const qoderCorrectness = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {});
+    expect(qoderCorrectness.correctnessBatching.perBatchTimeoutMs).toBe(117000);
+    expect(qoderCorrectness.deepBatching.perBatchTimeoutMs).toBe(117000);
+
+    const qoderDeep = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {}, { preset: 'deep' });
+    expect(qoderDeep.deepBatching.perBatchTimeoutMs).toBe(120000);
+
+    const localStandard = resolveReviewConfig(temp({ provider: 'ollama', model: 'llama3' }), {}, {});
+    expect(localStandard.correctnessBatching.perBatchTimeoutMs).toBe(60000);
+    expect(localStandard.deepBatching.perBatchTimeoutMs).toBe(60000);
+
+    const overridden = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', correctnessPerBatchTimeoutMs: 85000, deepPerBatchTimeoutMs: 95000 }),
+      { correctnessPerBatchTimeoutMs: 90000 },
+      { SKANNR_REVIEW_DEEP_PER_BATCH_TIMEOUT_MS: '105000' },
+      { preset: 'deep' },
+    );
+    expect(overridden.correctnessBatching.perBatchTimeoutMs).toBe(90000);
+    expect(overridden.deepBatching.perBatchTimeoutMs).toBe(105000);
+  });
 });

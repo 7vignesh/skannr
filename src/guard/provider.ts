@@ -75,7 +75,7 @@ export interface LlmReviewOptions {
     userPrompt: string;
   }) => void | { maxOutputTokens?: number } | Promise<void | { maxOutputTokens?: number }>;
   onUsage?: (usage: ProviderUsage, outputText?: string, reservedOutputTokens?: number) => void;
-  onCallFailed?: (reservedOutputTokens?: number) => void;
+  onCallFailed?: (reservedOutputTokens?: number, error?: unknown) => void;
   /**
    * Include every line of each unit's diff. New snapshot-backed reviews split
    * oversized hunks themselves and pass this so nothing is silently truncated.
@@ -353,7 +353,7 @@ export async function runLlmReviewWithDetails(
         options,
       });
     } catch (err) {
-      options.onCallFailed?.(reservedOutputTokens);
+      options.onCallFailed?.(reservedOutputTokens, err);
       throw err instanceof Error ? err : new Error(String(err));
     }
 
@@ -474,7 +474,7 @@ export async function runCorrectnessReviewWithDetails(
         options: { ...options, restricted: options.restricted ?? true },
       });
     } catch (err) {
-      options.onCallFailed?.(reservedOutputTokens);
+      options.onCallFailed?.(reservedOutputTokens, err);
       throw err;
     }
 
@@ -569,7 +569,7 @@ export async function runVerificationReviewWithDetails(
         options: { ...options, restricted: options.restricted ?? true },
       });
     } catch (err) {
-      options.onCallFailed?.(reservedOutputTokens);
+      options.onCallFailed?.(reservedOutputTokens, err);
       throw err;
     }
 

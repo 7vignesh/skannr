@@ -171,6 +171,12 @@ export interface ReviewUsageSummary {
   providerOutputTokens?: number;
   /** Provider-reported subscription credits consumed across requests, when emitted. */
   providerCredits?: number;
+  /** Tri-state credit accounting status when a credit-metered provider is used. */
+  providerCreditsStatus?: 'reported' | 'unknown' | 'not-applicable';
+  /** Number of attempted requests whose credit consumption could not be observed. */
+  providerCreditsUnknownRequests?: number;
+  /** First failure/omission reason that caused credit consumption to become unknown. */
+  providerCreditsUnknownReason?: string;
   /** Output tokens estimated from response text when the provider omitted usage. */
   estimatedOutputTokens?: number;
   source: 'provider' | 'mixed' | 'estimated' | 'none';

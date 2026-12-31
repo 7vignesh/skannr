@@ -31,11 +31,17 @@ export interface ProviderCapabilities {
   reportsUsage: boolean;
 }
 
+export type ProviderCreditStatus = 'reported' | 'unknown' | 'not-applicable';
+
 export interface ProviderUsage {
   inputTokens?: number;
   outputTokens?: number;
   /** Provider-reported subscription credits consumed by this call, when emitted. */
   credits?: number;
+  /** Tri-state credit accounting when credit metering applies. */
+  creditStatus?: ProviderCreditStatus;
+  /** Reason credits are unknown when creditStatus === 'unknown'. */
+  creditUnknownReason?: string;
   /** True only when the provider itself returned usage numbers. */
   available: boolean;
   source: 'provider' | 'unavailable';
