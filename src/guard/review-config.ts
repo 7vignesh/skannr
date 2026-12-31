@@ -67,6 +67,38 @@ export const DEFAULT_DEEP_BATCHING: DeepBatchingConfig = {
   perBatchTimeoutMs: 60000,
 };
 
+export interface VerificationTimingConfig {
+  verificationTimeReserveMs: number;
+  minVerificationTimeMs: number;
+}
+
+/**
+ * Provider-aware verification time reserve and minimum viable verification
+ * window. Subscription CLIs spawn a fresh process per call and require a
+ * larger tail reserve than local/HTTP providers.
+ */
+export function resolveVerificationTiming(
+  transport: ProviderTransport,
+  timeoutMs: number,
+  overrideReserveMs?: number,
+): VerificationTimingConfig {
+  if (overrideReserveMs !== undefined) {
+    const reserve = Math.min(overrideReserveMs, Math.max(0, timeoutMs - 1));
+    const minTime = transport === 'subscription'
+      ? Math.min(20_000, Math.floor(reserve * 0.5))
+      : Math.min(1_000, Math.floor(reserve * 0.25));
+    return { verificationTimeReserveMs: reserve, minVerificationTimeMs: minTime };
+  }
+  if (transport === 'subscription') {
+    const reserve = Math.min(75_000, Math.floor((timeoutMs * 35) / 100));
+    const minTime = Math.min(20_000, Math.floor(reserve / 2));
+    return { verificationTimeReserveMs: reserve, minVerificationTimeMs: minTime };
+  }
+  const reserve = Math.min(30_000, Math.floor((timeoutMs * 20) / 100));
+  const minTime = Math.min(1_000, Math.floor(reserve / 4));
+  return { verificationTimeReserveMs: reserve, minVerificationTimeMs: minTime };
+}
+
 export interface ReviewOverrides {
   profile?: string;
   privacy?: string;
@@ -80,6 +112,7 @@ export interface ReviewOverrides {
   maxRequests?: number;
   timeoutMs?: number;
   maxParallel?: number;
+  verificationTimeReserveMs?: number;
   correctnessMaxUnitsPerBatch?: number;
   correctnessTargetInputTokensPerBatch?: number;
   correctnessContextTokensPerBatch?: number;
@@ -106,6 +139,8 @@ export interface ResolvedReviewConfig {
   remoteSourceTransfer: boolean;
   privacyDisclosure: string;
   budgets: ReviewBudgets;
+  verificationTimeReserveMs: number;
+  minVerificationTimeMs: number;
   correctnessBatching: CorrectnessBatchingConfig;
   deepBatching: DeepBatchingConfig;
   exclude: string[];
@@ -122,6 +157,7 @@ export interface ReviewConfigFile {
   apiKey?: string;
   baseUrl?: string;
   budgets?: Partial<ReviewBudgets>;
+  verificationTimeReserveMs?: number;
   correctnessMaxUnitsPerBatch?: number;
   correctnessTargetInputTokensPerBatch?: number;
   correctnessContextTokensPerBatch?: number;
@@ -160,6 +196,7 @@ const RawReviewConfigSchema = z.object({
   apiKey: z.string().optional(),
   baseUrl: z.string().min(1).optional(),
   budgets: BudgetSchema.optional(),
+  verificationTimeReserveMs: positiveInt.optional(),
   correctnessMaxUnitsPerBatch: positiveInt.optional(),
   correctnessTargetInputTokensPerBatch: positiveInt.optional(),
   correctnessContextTokensPerBatch: positiveInt.optional(),
@@ -809,6 +846,29 @@ export function resolveReviewConfig(
     );
   }
 
+  const explicitVerificationReserve = (() => {
+    const flag = validateBudgetOverride('verificationTimeReserveMs', overrides.verificationTimeReserveMs);
+    if (flag !== undefined) return flag;
+    const fromEnv = parsePositiveIntEnv(
+      env,
+      ['SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS'],
+      'verificationTimeReserveMs',
+    );
+    if (fromEnv !== undefined) return fromEnv;
+    return fileCfg?.verificationTimeReserveMs;
+  })();
+  if (explicitVerificationReserve !== undefined && explicitVerificationReserve >= budgets.timeoutMs) {
+    throw new Error(
+      `Invalid review budgets: verificationTimeReserveMs (${explicitVerificationReserve}) ` +
+      `must be < timeoutMs (${budgets.timeoutMs}).`,
+    );
+  }
+  const verificationTiming = resolveVerificationTiming(
+    transport,
+    budgets.timeoutMs,
+    explicitVerificationReserve,
+  );
+
   return {
     profile: 'standard',
     privacy,
@@ -823,6 +883,8 @@ export function resolveReviewConfig(
     remoteSourceTransfer,
     privacyDisclosure: buildDisclosure(provider, transport, privacy, baseUrl),
     budgets,
+    verificationTimeReserveMs: verificationTiming.verificationTimeReserveMs,
+    minVerificationTimeMs: verificationTiming.minVerificationTimeMs,
     correctnessBatching,
     deepBatching,
     exclude,

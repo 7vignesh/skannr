@@ -105,6 +105,9 @@ export interface PromptDiagnostic {
   contextSpans?: number;
   contextSpanKeys?: string[];
   totalInputTokens: number;
+  timeoutMs?: number;
+  remainingBudgetMs?: number;
+  durationMs?: number;
   status: 'completed' | 'failed';
   failureReason?: string;
 }
@@ -274,6 +277,9 @@ const PromptDiagnosticSchema = z.object({
   contextSpans: z.number().int().nonnegative().optional(),
   contextSpanKeys: z.array(z.string()).optional(),
   totalInputTokens: z.number().int().nonnegative(),
+  timeoutMs: z.number().int().positive().optional(),
+  remainingBudgetMs: z.number().int().nonnegative().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
   status: z.enum(['completed', 'failed']),
   failureReason: z.string().min(1).optional(),
 }).strict();

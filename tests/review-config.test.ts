@@ -534,4 +534,45 @@ describe('resolveReviewConfig precedence and validation', () => {
     expect(loopback.remoteSourceTransfer).toBe(false);
     expect(loopback.privacy).toBe('offline');
   });
+
+  it('resolves provider-aware verification time reserves and enforces override precedence', () => {
+    const qoderCorrectness = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {});
+    expect(qoderCorrectness.verificationTimeReserveMs).toBe(63000);
+    expect(qoderCorrectness.minVerificationTimeMs).toBe(20000);
+
+    const qoderDeep = resolveReviewConfig(temp({ provider: 'qoder-cli', model: 'Sonus' }), {}, {}, { preset: 'deep' });
+    expect(qoderDeep.verificationTimeReserveMs).toBe(75000);
+    expect(qoderDeep.minVerificationTimeMs).toBe(20000);
+
+    const localStandard = resolveReviewConfig(temp({ provider: 'ollama', model: 'llama3' }), {}, {});
+    expect(localStandard.verificationTimeReserveMs).toBe(30000);
+    expect(localStandard.minVerificationTimeMs).toBe(1000);
+
+    const fromFile = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      {},
+      {},
+    );
+    expect(fromFile.verificationTimeReserveMs).toBe(45000);
+
+    const fromEnv = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      {},
+      { SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS: '50000' },
+    );
+    expect(fromEnv.verificationTimeReserveMs).toBe(50000);
+
+    const fromFlag = resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', verificationTimeReserveMs: 45000 }),
+      { verificationTimeReserveMs: 55000 },
+      { SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS: '50000' },
+    );
+    expect(fromFlag.verificationTimeReserveMs).toBe(55000);
+
+    expect(() => resolveReviewConfig(
+      temp({ provider: 'qoder-cli', model: 'Sonus', budgets: { timeoutMs: 30000 } }),
+      { verificationTimeReserveMs: 30000 },
+      {},
+    )).toThrow(/verificationTimeReserveMs.*must be < timeoutMs/);
+  });
 });
