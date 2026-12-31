@@ -362,6 +362,8 @@ export interface RunOptions {
   timeoutMs?: number;
   maxParallel?: number;
   verificationTimeReserveMs?: number;
+  correctnessPerBatchTimeoutMs?: number;
+  deepPerBatchTimeoutMs?: number;
   exclude?: string[];
   /** Explicit local intent/acceptance file (relative to root). */
   intentFile?: string;
@@ -399,6 +401,8 @@ function reviewOverridesFrom(options: RunOptions): ReviewOverrides {
     timeoutMs: options.timeoutMs,
     maxParallel: options.maxParallel,
     verificationTimeReserveMs: options.verificationTimeReserveMs,
+    correctnessPerBatchTimeoutMs: options.correctnessPerBatchTimeoutMs,
+    deepPerBatchTimeoutMs: options.deepPerBatchTimeoutMs,
     exclude: options.exclude,
     intentFile: options.intentFile,
     intentText: options.intentText,
@@ -2364,7 +2368,7 @@ async function runDeepPassBatches(input: {
           chunk.map(async (batch, chunkIndex) => {
             const callStarted = Date.now();
             const remainingBudgetMs = Math.max(0, deadline - callStarted);
-            const timeoutMs = Math.max(1, remainingBudgetMs);
+            const timeoutMs = Math.min(Math.max(1, remainingBudgetMs), cfg.deepBatching.perBatchTimeoutMs);
             const basePrompt = buildCorrectnessUserPrompt(batch.units, snapshot, undefined, intent);
             const fullPrompt = buildCorrectnessUserPrompt(batch.units, snapshot, batch.context, intent);
             const diagnostic: PromptDiagnostic | undefined = input.promptDiagnostics

@@ -99,6 +99,23 @@ export function resolveVerificationTiming(
   return { verificationTimeReserveMs: reserve, minVerificationTimeMs: minTime };
 }
 
+/**
+ * Provider-aware per-batch timeout default. Subscription CLIs spawn a fresh
+ * process per request and can exceed 60s on large diffs, so their default is
+ * sized to the available review window (capped at 120s).
+ */
+export function defaultPerBatchTimeoutMs(
+  transport: ProviderTransport,
+  timeoutMs: number,
+  verificationTimeReserveMs: number,
+): number {
+  if (transport === 'subscription') {
+    const reviewWindowMs = Math.max(1, timeoutMs - verificationTimeReserveMs);
+    return Math.min(120_000, reviewWindowMs);
+  }
+  return DEFAULT_CORRECTNESS_BATCHING.perBatchTimeoutMs;
+}
+
 export interface ReviewOverrides {
   profile?: string;
   privacy?: string;
@@ -759,6 +776,47 @@ export function resolveReviewConfig(
     fileCfg?.secondModel,
   ]);
 
+  const transport = classifyProviderTransport(provider, baseUrl);
+  const remoteSourceTransfer = transport !== 'local';
+  if (privacy === 'offline' && remoteSourceTransfer) {
+    const detail = transport === 'subscription'
+      ? 'a subscription CLI sends source to a remote service'
+      : 'this endpoint is not loopback and sends source over the network';
+    throw new Error(
+      `Offline privacy mode cannot use provider "${provider}" (${transport}): ${detail}. ` +
+      'Use a local model/provider (for example Ollama on loopback or an OpenAI-compatible loopback URL), ' +
+      'or switch to privacy mode "standard".',
+    );
+  }
+
+  const explicitVerificationReserve = (() => {
+    const flag = validateBudgetOverride('verificationTimeReserveMs', overrides.verificationTimeReserveMs);
+    if (flag !== undefined) return flag;
+    const fromEnv = parsePositiveIntEnv(
+      env,
+      ['SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS'],
+      'verificationTimeReserveMs',
+    );
+    if (fromEnv !== undefined) return fromEnv;
+    return fileCfg?.verificationTimeReserveMs;
+  })();
+  if (explicitVerificationReserve !== undefined && explicitVerificationReserve >= budgets.timeoutMs) {
+    throw new Error(
+      `Invalid review budgets: verificationTimeReserveMs (${explicitVerificationReserve}) ` +
+      `must be < timeoutMs (${budgets.timeoutMs}).`,
+    );
+  }
+  const verificationTiming = resolveVerificationTiming(
+    transport,
+    budgets.timeoutMs,
+    explicitVerificationReserve,
+  );
+  const providerDefaultPerBatchTimeoutMs = defaultPerBatchTimeoutMs(
+    transport,
+    budgets.timeoutMs,
+    verificationTiming.verificationTimeReserveMs,
+  );
+
   const resolvePositiveSetting = (
     name: string,
     flagValue: number | undefined,
@@ -799,7 +857,7 @@ export function resolveReviewConfig(
       overrides.correctnessPerBatchTimeoutMs,
       'SKANNR_REVIEW_CORRECTNESS_PER_BATCH_TIMEOUT_MS',
       fileCfg?.correctnessPerBatchTimeoutMs,
-      DEFAULT_CORRECTNESS_BATCHING.perBatchTimeoutMs,
+      providerDefaultPerBatchTimeoutMs,
     ),
   };
   const deepBatching: DeepBatchingConfig = {
@@ -829,45 +887,9 @@ export function resolveReviewConfig(
       overrides.deepPerBatchTimeoutMs,
       'SKANNR_REVIEW_DEEP_PER_BATCH_TIMEOUT_MS',
       fileCfg?.deepPerBatchTimeoutMs,
-      DEFAULT_DEEP_BATCHING.perBatchTimeoutMs,
+      providerDefaultPerBatchTimeoutMs,
     ),
   };
-
-  const transport = classifyProviderTransport(provider, baseUrl);
-  const remoteSourceTransfer = transport !== 'local';
-  if (privacy === 'offline' && remoteSourceTransfer) {
-    const detail = transport === 'subscription'
-      ? 'a subscription CLI sends source to a remote service'
-      : 'this endpoint is not loopback and sends source over the network';
-    throw new Error(
-      `Offline privacy mode cannot use provider "${provider}" (${transport}): ${detail}. ` +
-      'Use a local model/provider (for example Ollama on loopback or an OpenAI-compatible loopback URL), ' +
-      'or switch to privacy mode "standard".',
-    );
-  }
-
-  const explicitVerificationReserve = (() => {
-    const flag = validateBudgetOverride('verificationTimeReserveMs', overrides.verificationTimeReserveMs);
-    if (flag !== undefined) return flag;
-    const fromEnv = parsePositiveIntEnv(
-      env,
-      ['SKANNR_REVIEW_VERIFICATION_TIME_RESERVE_MS'],
-      'verificationTimeReserveMs',
-    );
-    if (fromEnv !== undefined) return fromEnv;
-    return fileCfg?.verificationTimeReserveMs;
-  })();
-  if (explicitVerificationReserve !== undefined && explicitVerificationReserve >= budgets.timeoutMs) {
-    throw new Error(
-      `Invalid review budgets: verificationTimeReserveMs (${explicitVerificationReserve}) ` +
-      `must be < timeoutMs (${budgets.timeoutMs}).`,
-    );
-  }
-  const verificationTiming = resolveVerificationTiming(
-    transport,
-    budgets.timeoutMs,
-    explicitVerificationReserve,
-  );
 
   return {
     profile: 'standard',

@@ -79,13 +79,15 @@ const DEFAULT_CAPS: ProviderCapabilities = {
 };
 
 function createFakeAdapter(opts: {
+  name?: ProviderName;
+  transport?: ProviderTransport;
   capabilities?: Partial<ProviderCapabilities>;
   discoverAvailable?: boolean;
   discoverReason?: string;
   call?: (request: ProviderCallRequest, index: number) => Promise<ProviderCallResult>;
 } = {}) {
-  const name: ProviderName = 'ollama';
-  const transport: ProviderTransport = 'local';
+  const name: ProviderName = opts.name ?? 'ollama';
+  const transport: ProviderTransport = opts.transport ?? 'local';
   const capabilities = { ...DEFAULT_CAPS, ...opts.capabilities };
   const calls: ProviderCallRequest[] = [];
   const usage = { available: true, source: 'provider' as const, inputTokens: 40, outputTokens: 10 };
@@ -871,4 +873,71 @@ describe('correctness mode runner integration (R3.a-2 / R3.b)', () => {
     expect(report.verification.verifier?.requests).toBe(0);
     expect(report.verification.verifier?.unavailableReason).toMatch(/Verification not attempted: insufficient remaining time budget/i);
   }, 15000);
+
+  it('uses provider-aware per-batch timeout for subscription CLIs and forbids split-retry after an unknown-credit timeout', async () => {
+    const makeBody = (n: number, version: number) =>
+      `export function sym${n}(x: number) {\n  return x + ${version};\n}\n`;
+    const bigBase: string[] = [];
+    const bigStaged: string[] = [];
+    for (let n = 0; n < 70; n += 1) {
+      bigBase.push(makeBody(n, 1));
+      bigStaged.push(makeBody(n, 2));
+    }
+    const repo = track(makeRepo({ 'src/core.ts': bigBase.join('') }, { 'src/core.ts': bigStaged.join('') }));
+    writeReviewConfig(repo, {
+      provider: 'qoder-cli',
+      privacy: 'standard',
+      model: 'Sonus',
+      budgets: {
+        maxInputTokensPerCall: 24000,
+        maxTotalInputTokens: 100000,
+        maxRequests: 10,
+        timeoutMs: 180000,
+        maxParallel: 2,
+      },
+    });
+    const observedTimeouts: number[] = [];
+    let callCount = 0;
+    const fake = createFakeAdapter({
+      name: 'qoder-cli',
+      transport: 'subscription',
+      call: async (request) => {
+        callCount += 1;
+        if (request.timeoutMs !== undefined) observedTimeouts.push(request.timeoutMs);
+        if (callCount === 1) {
+          return {
+            text: JSON.stringify({ candidates: [] }),
+            usage: { available: true, source: 'provider', inputTokens: 100, outputTokens: 20, credits: 14 },
+          };
+        }
+        throw new ProviderError(
+          'timeout',
+          'qoder-cli',
+          `Provider call timed out after ${request.timeoutMs}ms (qoder-cli).`,
+          { timedOut: true, timeoutMs: request.timeoutMs, creditStatus: 'unknown' },
+        );
+      },
+    });
+
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'correctness',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    expect(ReviewReportV1Schema.safeParse(report).success).toBe(true);
+    // Provider-aware timeout for qoder-cli correctness (180s budget - 63s reserve = 117s) exceeds the legacy 60s cap.
+    expect(observedTimeouts[0]).toBeGreaterThan(60000);
+    expect(observedTimeouts[0]).toBeLessThanOrEqual(117000);
+    // Must halt after batch 2 timed out with unknown credits: no split-and-retry, no batch 3, no verification.
+    expect(fake.calls).toHaveLength(2);
+    expect(report.completeness).toBe('partial');
+    expect(report.model.error).toMatch(/Provider call timed out/i);
+    expect(report.usage.providerCredits).toBe(14);
+    expect(report.usage.providerCreditsStatus).toBe('unknown');
+    expect(report.usage.providerCreditsUnknownRequests).toBe(1);
+    expect(result.coverage?.counts.reviewedUnits).toBe(32);
+  }, 30000);
 });
