@@ -458,6 +458,22 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
       expect(new Set(contextHeaders).size).toBe(contextHeaders.length);
     }
     expect(fake.calls.filter((call) => call.purpose === 'verification')).toHaveLength(1);
+    expect(report.promptDiagnostics).toBeDefined();
+    const deepReviewDiags = report.promptDiagnostics!.filter((diag) => diag.purpose === 'review');
+    expect(deepReviewDiags).toHaveLength(3);
+    expect(deepReviewDiags.every((diag) => diag.mode === 'deep' && diag.status === 'completed')).toBe(true);
+    expect(deepReviewDiags.map((diag) => diag.passKind)).toEqual([
+      'functional_correctness',
+      'boundary',
+      'test_adequacy',
+    ]);
+    for (const diag of deepReviewDiags) {
+      expect(diag.units).toBe(1);
+      expect(diag.totalInputTokens).toBeGreaterThanOrEqual(diag.systemPromptTokens);
+      expect(new Set(diag.contextSpanKeys ?? []).size).toBe((diag.contextSpanKeys ?? []).length);
+    }
+    const deepVerificationDiag = report.promptDiagnostics!.find((diag) => diag.purpose === 'verification');
+    expect(deepVerificationDiag).toMatchObject({ mode: 'deep', findings: 1, status: 'completed' });
 
     expect(report.contextBroker).toBeDefined();
     expect(ContextBrokerInventorySchema.safeParse(report.contextBroker).success).toBe(true);
@@ -536,6 +552,40 @@ describe('deep review passes and pipeline integration (R6.b #127)', () => {
     expect(report.verification.verifier?.attempted).toBe(false);
     expect(report.deep!.limitations.some((line) => /Pass coverage is partial/.test(line))).toBe(true);
   }, 15000);
+
+  it('reserves one request for verification before deep passes begin', async () => {
+    const { repo, candidate } = boundaryFixture();
+    writeReviewConfig(repo, {
+      provider: 'ollama',
+      privacy: 'offline',
+      model: 'fake',
+      budgets: { maxRequests: 2, timeoutMs: 30000, maxParallel: 1 },
+    });
+    const fake = createFakeAdapter({
+      call: async (request) => {
+        if (request.purpose === 'verification') return emptyVerificationResult();
+        if (request.systemPrompt?.includes('DEEP REVIEW PASS: functional_correctness')) {
+          return candidatesResult([candidate]);
+        }
+        return candidatesResult([]);
+      },
+    });
+    const result = await runGuardReview({
+      root: repo,
+      mode: 'deep',
+      noScanners: true,
+      adapter: fake.adapter,
+      env: {},
+    });
+    const report = result.report!;
+    const reviewCalls = fake.calls.filter((call) => call.purpose === 'review');
+    const verificationCalls = fake.calls.filter((call) => call.purpose === 'verification');
+    expect(reviewCalls).toHaveLength(1);
+    expect(verificationCalls).toHaveLength(1);
+    expect(report.verification.verifier?.attempted).toBe(true);
+    expect(report.verification.semantic).toBe('performed');
+    expect(report.deep!.termination.reason).toBe('request_budget');
+  }, 30000);
 
   it('preserves completed findings and marks remaining passes not_run on timeout', async () => {
     const { repo, candidate } = boundaryFixture();

@@ -627,6 +627,60 @@ export function selectContextForUnits(
   };
 }
 
+/**
+ * Unit-scoped context selection: include a span when it belongs to any unit in
+ * the batch (shared spans are included in every batch that needs them), plus
+ * global spans without unit ownership. Group membership alone never pulls
+ * unrelated unit spans into a batch.
+ */
+export function selectUnitScopedContextForUnits(
+  plan: ContextPlanResult,
+  units: SymbolDiffUnit[],
+  maxTokens: number,
+): ContextPromptSelection {
+  const keys = new Set(units.map(unitKeyOf));
+  const groupIds = Array.from(new Set(
+    plan.unitGroups
+      .filter((entry) => keys.has(entry.unitKey))
+      .map((entry) => entry.groupId),
+  )).sort();
+  const groupSet = new Set(groupIds);
+  const candidates = plan.spans
+    .filter((span) => {
+      if (span.unitKeys.length > 0) return span.unitKeys.some((key) => keys.has(key));
+      return true;
+    })
+    .sort(compareSpans);
+  const limit = Math.max(0, maxTokens);
+  const spans: ContextSpan[] = [];
+  let usedTokens = 0;
+  let changedTokens = 0;
+  let droppedSpans = 0;
+  for (const span of candidates) {
+    if (usedTokens + span.estimatedTokens <= limit) {
+      spans.push(span);
+      usedTokens += span.estimatedTokens;
+      if (span.priority === 0) changedTokens += span.estimatedTokens;
+    } else {
+      droppedSpans += 1;
+    }
+  }
+  const unresolved = plan.unresolved.filter((item) => {
+    if (item.unitKeys && item.unitKeys.length > 0) return item.unitKeys.some((key) => keys.has(key));
+    if (item.groupId) return groupSet.has(item.groupId);
+    return true;
+  });
+  return {
+    groupIds,
+    spans,
+    unresolved,
+    maxTokens: limit,
+    usedTokens,
+    changedTokens,
+    droppedSpans,
+  };
+}
+
 function compareSpans(a: ContextSpan, b: ContextSpan): number {
   return (
     a.priority - b.priority

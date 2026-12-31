@@ -89,6 +89,26 @@ export interface ReviewReportScannerResults {
   findings: Violation[];
 }
 
+export interface PromptDiagnostic {
+  sequence: number;
+  purpose: 'review' | 'verification';
+  mode: 'correctness' | 'deep' | 'rules';
+  passKind?: string;
+  batchIndex?: number;
+  findings?: number;
+  units?: number;
+  unitKeys?: string[];
+  systemPromptTokens: number;
+  basePromptTokens?: number;
+  userPromptTokens: number;
+  contextTokens?: number;
+  contextSpans?: number;
+  contextSpanKeys?: string[];
+  totalInputTokens: number;
+  status: 'completed' | 'failed';
+  failureReason?: string;
+}
+
 export interface ReviewReportV1 {
   schemaVersion: 1;
   /** Alias kept alongside schemaVersion for report consumers. */
@@ -123,6 +143,8 @@ export interface ReviewReportV1 {
   deep?: DeepReportMetadata;
   /** R6.a snapshot-only context broker request/result inventory (deep mode). */
   contextBroker?: ContextBrokerInventory;
+  /** Actual per-request prompt composition diagnostics for correctness/deep requests. */
+  promptDiagnostics?: PromptDiagnostic[];
 }
 
 export const ReviewVerdictSchema = z.enum(['pass', 'changes_required', 'needs_review']);
@@ -236,6 +258,26 @@ const CausalClusterSchema = z.object({
   statuses: z.array(z.enum(SEMANTIC_VERIFICATION_STATUSES)),
 }).strict();
 
+const PromptDiagnosticSchema = z.object({
+  sequence: z.number().int().positive(),
+  purpose: z.enum(['review', 'verification']),
+  mode: z.enum(['correctness', 'deep', 'rules']),
+  passKind: z.string().min(1).optional(),
+  batchIndex: z.number().int().nonnegative().optional(),
+  findings: z.number().int().nonnegative().optional(),
+  units: z.number().int().nonnegative().optional(),
+  unitKeys: z.array(z.string()).optional(),
+  systemPromptTokens: z.number().int().nonnegative(),
+  basePromptTokens: z.number().int().nonnegative().optional(),
+  userPromptTokens: z.number().int().nonnegative(),
+  contextTokens: z.number().int().nonnegative().optional(),
+  contextSpans: z.number().int().nonnegative().optional(),
+  contextSpanKeys: z.array(z.string()).optional(),
+  totalInputTokens: z.number().int().nonnegative(),
+  status: z.enum(['completed', 'failed']),
+  failureReason: z.string().min(1).optional(),
+}).strict();
+
 const RetrievalMetadataSchema = z.object({
   version: z.literal('r4-context-plan-v1'),
   groups: z.array(z.unknown()),
@@ -319,6 +361,7 @@ export const ReviewReportV1Schema = z.object({
   clusters: z.array(CausalClusterSchema).optional(),
   deep: DeepReportMetadataSchema.optional(),
   contextBroker: ContextBrokerInventorySchema.optional(),
+  promptDiagnostics: z.array(PromptDiagnosticSchema).optional(),
 }).strict();
 
 export const VERIFICATION_NOTE =
@@ -557,6 +600,7 @@ export interface BuildReviewReportInput {
   clusters?: CausalCluster[];
   deep?: DeepReportMetadata;
   contextBroker?: ContextBrokerInventory;
+  promptDiagnostics?: PromptDiagnostic[];
 }
 
 export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1 {
@@ -596,6 +640,9 @@ export function buildReviewReport(input: BuildReviewReportInput): ReviewReportV1
     ...(input.clusters ? { clusters: input.clusters } : {}),
     ...(input.deep ? { deep: input.deep } : {}),
     ...(input.contextBroker ? { contextBroker: input.contextBroker } : {}),
+    ...(input.promptDiagnostics && input.promptDiagnostics.length > 0
+      ? { promptDiagnostics: input.promptDiagnostics }
+      : {}),
   };
   void input.coverage;
   return report;

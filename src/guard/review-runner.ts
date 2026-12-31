@@ -30,7 +30,7 @@ import {
 } from './review-config';
 import type { ReviewOverrides, ResolvedReviewConfig } from './review-config';
 import { createSourceFilter } from './source-filter';
-import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens, estimateTokens } from './budgets';
+import { ReviewBudgetError, ReviewBudgetTracker, estimateCallInputTokens, estimateTokens, verificationBudgetReserve } from './budgets';
 import { ProviderError, redactCredentials } from './providers';
 import type { ProcessRunner, ProviderAdapter } from './providers';
 import {
@@ -54,7 +54,7 @@ import {
 } from './review/correctness';
 import {
   planReviewContext,
-  selectContextForUnits,
+  selectUnitScopedContextForUnits,
   toRetrievalMetadata,
   type ContextPlanResult,
   type ContextSpan,
@@ -82,6 +82,7 @@ import {
   deriveCompleteness,
   deriveModelStatus,
   deriveVerdict,
+  type PromptDiagnostic,
   type ReviewReportVerification,
 } from './review/report';
 import {
@@ -130,6 +131,8 @@ async function runSemanticVerificationBatches(input: {
   intent?: IntentExtraction;
   /** Remaining time from the shared review timeout budget. */
   timeoutMs?: number;
+  mode?: 'correctness' | 'deep';
+  promptDiagnostics?: PromptDiagnostic[];
 }): Promise<SemanticVerificationRun> {
   const { options, cfg, tracker, findings, snapshot, intent } = input;
   const beforeRequests = tracker.snapshot().requests;
@@ -197,7 +200,8 @@ async function runSemanticVerificationBatches(input: {
   timer.unref?.();
 
   try {
-    for (const batch of batches) {
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+      const batch = batches[batchIndex];
       if (external?.aborted) {
         throw new ProviderError('cancelled', cfg.provider, `Provider call cancelled (${cfg.provider}).`);
       }
@@ -206,6 +210,21 @@ async function runSemanticVerificationBatches(input: {
         break;
       }
       attempted = true;
+      const verificationUserIdPrompt = buildVerificationUserPrompt(batch.findings, snapshot, intent);
+      const diagnostic: PromptDiagnostic | undefined = input.promptDiagnostics
+        ? {
+            sequence: input.promptDiagnostics.length + 1,
+            purpose: 'verification',
+            mode: input.mode ?? 'correctness',
+            batchIndex,
+            findings: batch.findings.length,
+            systemPromptTokens: estimateTokens(systemPrompt),
+            userPromptTokens: estimateTokens(verificationUserIdPrompt),
+            totalInputTokens: estimateCallInputTokens(systemPrompt, verificationUserIdPrompt),
+            status: 'completed',
+          }
+        : undefined;
+      if (diagnostic) input.promptDiagnostics!.push(diagnostic);
       try {
         const response = await runVerificationReviewWithDetails(cfg.config, batch.findings, snapshot, {
           purpose: 'verification',
@@ -234,6 +253,10 @@ async function runSemanticVerificationBatches(input: {
           : err instanceof Error
             ? err.message.split('\n')[0]
             : String(err);
+        if (diagnostic) {
+          diagnostic.status = 'failed';
+          diagnostic.failureReason = reason;
+        }
         error = error ?? reason;
         if (timedOut || err instanceof ReviewBudgetError) break;
       }
@@ -812,6 +835,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     }
     const deadline = started + reviewCfg!.budgets.timeoutMs;
     const verificationTimeReserve = Math.min(30_000, Math.floor(reviewCfg!.budgets.timeoutMs * 0.2));
+    const reviewDeadline = Math.max(started, deadline - verificationTimeReserve);
     const remainingMs = (): number => Math.max(1, deadline - Date.now());
     const timer = setTimeout(() => {
       timedOut = true;
@@ -824,6 +848,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     const deepPassReports: DeepPassReport[] = [];
     const allCandidates: IndexedCorrectnessCandidate[] = [];
     const allRejected: RejectedCorrectnessCandidate[] = [];
+    const promptDiagnostics: PromptDiagnostic[] = [];
     const delivered = new Set<string>();
     let globalIndexOffset = 0;
     let stopReason: DeepTerminationReason | undefined;
@@ -855,6 +880,10 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
     });
 
     try {
+      const initialVerificationReserve = verificationBudgetReserve(reviewCfg!.budgets);
+      if (initialVerificationReserve.requests > 0) {
+        tracker.setVerificationReserve(initialVerificationReserve);
+      }
       if (routing.changeKind !== 'documentation_only' && !diffOnly && unitsToSend.length > 0) {
         brokerInventory = runDeepContextBroker({
           snapshot: snapshot!,
@@ -879,7 +908,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'skipped', 'no reviewable units'));
           continue;
         }
-        if (external?.aborted || timedOut || Date.now() >= deadline) {
+        if (external?.aborted || timedOut || Date.now() >= reviewDeadline) {
           stopReason = external?.aborted ? 'aborted' : 'time_budget';
           const detail = stopReason === 'time_budget'
             ? `Review timed out after ${reviewCfg!.budgets.timeoutMs}ms (provider ${reviewCfg!.provider}).`
@@ -889,7 +918,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', `not run: ${stopReason}`));
           continue;
         }
-        if (allCandidates.length > 0 && remainingMs() <= verificationTimeReserve) {
+        if (Date.now() >= reviewDeadline) {
           stopReason = 'time_budget';
           terminationDetail = terminationDetail ?? 'Stopped deep passes early to reserve time for verification.';
           deepPassReports.push(emptyPassReport(entry.kind, 'not_run', 'not run: time reserved for verification'));
@@ -913,8 +942,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             {
               systemPrompt,
               extraSpans: brokerSpans,
-              maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
-              targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+              maxUnitsPerBatch: reviewCfg!.deepBatching.maxUnitsPerBatch,
+              targetInputTokensPerBatch: reviewCfg!.deepBatching.targetInputTokensPerBatch,
+              contextTokensPerBatch: reviewCfg!.deepBatching.contextTokensPerBatch,
             },
           );
         } catch (err) {
@@ -944,9 +974,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           deepTokensDelivered += batch.contextTokens;
           deepMaxTokensPerBatch = Math.max(deepMaxTokensPerBatch, batch.contextTokens);
         }
-        const passDeadline = allCandidates.length > 0
-          ? Math.max(started, deadline - verificationTimeReserve)
-          : deadline;
+        const passDeadline = reviewDeadline;
         const outcome = await runDeepPassBatches({
           options,
           cfg: reviewCfg!,
@@ -958,6 +986,9 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           controller,
           deadline: passDeadline,
           isTimedOut: () => timedOut,
+          mode: 'deep',
+          passKind: entry.kind,
+          promptDiagnostics,
         });
         for (const id of outcome.delivered) delivered.add(id);
         const outcomeMax = Math.max(
@@ -986,9 +1017,6 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           stopReason = stopReason ?? outcome.terminationReason ?? 'model_error';
           modelError = modelError ?? outcome.error ?? outcome.reason ?? `Deep pass ${entry.kind} ${outcome.status}`;
           terminationDetail = terminationDetail ?? modelError;
-        }
-        if (allCandidates.length > 0) {
-          tracker.setVerificationReserve();
         }
       }
 
@@ -1079,6 +1107,8 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
             snapshot: snapshot!,
             timeoutMs: remainingMs(),
             ...(intent ? { intent } : {}),
+            mode: 'deep',
+            promptDiagnostics,
           });
         }
         secondModelUsed = Boolean(reviewCfg!.secondModel && run.attempted);
@@ -1252,6 +1282,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
         ...(clusters ? { clusters } : {}),
         deep: deepMetadata,
         ...(brokerInventory ? { contextBroker: brokerInventory } : {}),
+        promptDiagnostics,
       });
 
       return {
@@ -1290,9 +1321,19 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       ...(contextPlan ? { contextSpans: contextPlan.spans } : {}),
       ...(contextOptions?.includeFile ? { includeFile: contextOptions.includeFile } : {}),
     });
+    const initialVerificationReserve = verificationBudgetReserve(reviewCfg!.budgets);
+    if (initialVerificationReserve.requests > 0) {
+      tracker.setVerificationReserve(initialVerificationReserve);
+    }
+    const availableReviewRequests = Math.max(
+      1,
+      reviewCfg!.budgets.maxRequests - initialVerificationReserve.requests,
+    );
     const correctnessBatchOptions = {
       maxUnitsPerBatch: reviewCfg!.correctnessBatching.maxUnitsPerBatch,
       targetInputTokensPerBatch: reviewCfg!.correctnessBatching.targetInputTokensPerBatch,
+      contextTokensPerBatch: reviewCfg!.correctnessBatching.contextTokensPerBatch,
+      availableReviewRequests,
     };
     const correctnessBatches = batchCorrectnessUnitsByBudget(
       unitsToSend,
@@ -1303,6 +1344,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       correctnessBatchOptions,
     );
     const delivered = new Set<string>();
+    const promptDiagnostics: PromptDiagnostic[] = [];
     const batchOutcome = await runCorrectnessBatches({
       options,
       cfg: reviewCfg!,
@@ -1310,6 +1352,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       batches: correctnessBatches,
       snapshot: snapshot!,
       delivered,
+      promptDiagnostics,
       rebatch: (units) => batchCorrectnessUnitsByBudget(
         units,
         snapshot!,
@@ -1370,6 +1413,8 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
           snapshot: snapshot!,
           timeoutMs: Math.max(1, started + reviewCfg!.budgets.timeoutMs - Date.now()),
           ...(intent ? { intent } : {}),
+          mode: 'correctness',
+          promptDiagnostics,
         });
       }
       const applied = applyVerificationResults({
@@ -1467,6 +1512,7 @@ export async function runGuardReview(options: RunOptions): Promise<GuardResult> 
       ...(intent ? { intent } : {}),
       verification: verificationReport,
       ...(clusters ? { clusters } : {}),
+      promptDiagnostics,
     });
 
     return {
@@ -1714,18 +1760,20 @@ async function runProfileBatches(ctx: ProfileBatchContext): Promise<void> {
   }
 }
 
-interface CorrectnessBatchPlan {
+export interface CorrectnessBatchPlan {
   units: SymbolDiffUnit[];
   context?: CorrectnessContextPrompt;
   contextTokens: number;
   contextSpans: number;
 }
 
-interface CorrectnessBatchOptions {
+export interface CorrectnessBatchOptions {
   systemPrompt?: string;
   extraSpans?: ContextSpan[];
   maxUnitsPerBatch?: number;
   targetInputTokensPerBatch?: number;
+  contextTokensPerBatch?: number;
+  availableReviewRequests?: number;
 }
 
 function selectBatchContext(
@@ -1740,7 +1788,11 @@ function selectBatchContext(
   const basePrompt = buildCorrectnessUserPrompt(units, snapshot, undefined, intent);
   const baseEstimate = estimateCallInputTokens(systemPrompt, basePrompt);
   if (baseEstimate >= maxInputTokensPerCall) return { tokens: 0, spans: 0 };
-  const selection = selectContextForUnits(plan, units, maxInputTokensPerCall - baseEstimate);
+  const contextLimit = Math.min(
+    maxInputTokensPerCall - baseEstimate,
+    options.contextTokensPerBatch ?? maxInputTokensPerCall,
+  );
+  const selection = selectUnitScopedContextForUnits(plan, units, contextLimit);
   const batchUnitKeys = new Set(units.map(deepUnitKey));
   const batchPaths = new Set<string>();
   for (const unit of units) {
@@ -1802,7 +1854,7 @@ function selectBatchContext(
   return { context, tokens, spans: spans.length };
 }
 
-function batchCorrectnessUnitsByBudget(
+export function batchCorrectnessUnitsByBudget(
   units: SymbolDiffUnit[],
   snapshot: ReviewSnapshot,
   maxInputTokensPerCall: number,
@@ -1811,30 +1863,48 @@ function batchCorrectnessUnitsByBudget(
   options: CorrectnessBatchOptions = {},
 ): CorrectnessBatchPlan[] {
   const systemPrompt = options.systemPrompt ?? buildCorrectnessSystemPrompt();
-  const batches: SymbolDiffUnit[][] = [];
-  let current: SymbolDiffUnit[] = [];
-  const maxUnitsPerBatch = options.maxUnitsPerBatch ?? 8;
   const targetInputTokens = Math.min(maxInputTokensPerCall, options.targetInputTokensPerBatch ?? maxInputTokensPerCall);
   const fits = (list: SymbolDiffUnit[], limit = maxInputTokensPerCall): boolean =>
     estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt(list, snapshot, undefined, intent)) <= limit;
+  const buildBatches = (maxUnitsPerBatch: number): SymbolDiffUnit[][] => {
+    const built: SymbolDiffUnit[][] = [];
+    let current: SymbolDiffUnit[] = [];
+    for (const unit of units) {
+      if (!fits([unit])) {
+        const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot, undefined, intent));
+        throw new ReviewBudgetError(
+          'maxInputTokensPerCall',
+          `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
+          `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
+        );
+      }
+      if (current.length > 0 && (current.length >= maxUnitsPerBatch || !fits([...current, unit], targetInputTokens))) {
+        built.push(current);
+        current = [unit];
+      } else {
+        current.push(unit);
+      }
+    }
+    if (current.length > 0) built.push(current);
+    return built;
+  };
 
-  for (const unit of units) {
-    if (!fits([unit])) {
-      const estimate = estimateCallInputTokens(systemPrompt, buildCorrectnessUserPrompt([unit], snapshot, undefined, intent));
-      throw new ReviewBudgetError(
-        'maxInputTokensPerCall',
-        `Review budget exceeded: symbol ${unit.file}:${unit.symbol} needs an estimated ${estimate} input tokens, ` +
-        `above maxInputTokensPerCall ${maxInputTokensPerCall}. Reduce the change or raise the budget explicitly.`,
-      );
-    }
-    if (current.length > 0 && (current.length >= maxUnitsPerBatch || !fits([...current, unit], targetInputTokens))) {
-      batches.push(current);
-      current = [unit];
-    } else {
-      current.push(unit);
-    }
+  const configuredMaxUnits = Math.max(1, options.maxUnitsPerBatch ?? 32);
+  let batches = buildBatches(configuredMaxUnits);
+  const availableReviewRequests = options.availableReviewRequests;
+  if (
+    availableReviewRequests !== undefined
+    && availableReviewRequests > 0
+    && units.length > 0
+    && batches.length > availableReviewRequests
+  ) {
+    const adaptiveMaxUnits = Math.max(
+      configuredMaxUnits,
+      Math.ceil(units.length / availableReviewRequests),
+    );
+    const adapted = buildBatches(adaptiveMaxUnits);
+    if (adapted.length < batches.length) batches = adapted;
   }
-  if (current.length > 0) batches.push(current);
   return batches.map((batchUnits) => {
     if (!contextPlan) {
       return { units: batchUnits, contextTokens: 0, contextSpans: 0 };
@@ -1858,6 +1928,7 @@ interface CorrectnessBatchContext {
   delivered: Set<string>;
   intent?: IntentExtraction;
   rebatch?: (units: SymbolDiffUnit[]) => CorrectnessBatchPlan[];
+  promptDiagnostics?: PromptDiagnostic[];
 }
 
 interface CorrectnessBatchOutcome {
@@ -1898,6 +1969,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
   const started = Date.now();
   const deadline = started + cfg.budgets.timeoutMs;
   const verificationTimeReserve = Math.min(30_000, Math.floor(cfg.budgets.timeoutMs * 0.2));
+  const reviewDeadline = Math.max(started, deadline - verificationTimeReserve);
 
   try {
     const concurrency = Math.max(1, cfg.budgets.maxParallel);
@@ -1910,35 +1982,64 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
         error = `Review timed out after ${cfg.budgets.timeoutMs}ms (provider ${cfg.provider}).`;
         break;
       }
-      if (candidates.length > 0 && Date.now() + verificationTimeReserve >= deadline) {
+      if (Date.now() >= reviewDeadline) {
         error = error ?? 'Review stopped early to reserve time for verification.';
         break;
       }
       const chunk = pending.splice(0, concurrency);
       const settled = await Promise.allSettled(
-        chunk.map(async (batch) => {
-          const remaining = Math.max(1, deadline - Date.now());
-          const reviewRemaining = candidates.length > 0
-            ? Math.max(1, remaining - verificationTimeReserve)
-            : remaining;
-          const timeoutMs = Math.min(reviewRemaining, cfg.correctnessBatching.perBatchTimeoutMs);
-          const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
-            restricted: true,
-            validateCapability: true,
-            requireReadOnlyFreshSession: true,
-            root: options.root,
-            signal: controller.signal,
-            timeoutMs,
-            ...(options.adapter ? { adapter: options.adapter } : {}),
-            ...(options.runner ? { runner: options.runner } : {}),
-            ...(batch.context ? { correctnessContext: batch.context } : {}),
-            ...(intent ? { intent } : {}),
-            sanitizePrompt: (text) => redactCredentials(text, secrets),
-            beforeCall: (info) => tracker.beforeCall(info),
-            onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-            onCallFailed: (reserved) => tracker.releaseCall(reserved),
-          });
-          return { batch, result };
+        chunk.map(async (batch, batchIndex) => {
+          const remaining = Math.max(1, reviewDeadline - Date.now());
+          const timeoutMs = Math.min(remaining, cfg.correctnessBatching.perBatchTimeoutMs);
+          const systemPrompt = buildCorrectnessSystemPrompt();
+          const basePrompt = buildCorrectnessUserPrompt(batch.units, snapshot, undefined, intent);
+          const fullPrompt = buildCorrectnessUserPrompt(batch.units, snapshot, batch.context, intent);
+          const diagnostic: PromptDiagnostic | undefined = ctx.promptDiagnostics
+            ? {
+                sequence: ctx.promptDiagnostics.length + 1,
+                purpose: 'review',
+                mode: 'correctness',
+                batchIndex,
+                units: batch.units.length,
+                unitKeys: batch.units.map(deepUnitKey),
+                systemPromptTokens: estimateTokens(systemPrompt),
+                basePromptTokens: estimateCallInputTokens(systemPrompt, basePrompt),
+                userPromptTokens: estimateTokens(fullPrompt),
+                contextTokens: batch.contextTokens,
+                contextSpans: batch.contextSpans,
+                contextSpanKeys: (batch.context?.spans ?? []).map((span) =>
+                  `${span.kind}|${span.side}|${span.path}:${span.lineStart}-${span.lineEnd}`,
+                ),
+                totalInputTokens: estimateCallInputTokens(systemPrompt, fullPrompt),
+                status: 'completed',
+              }
+            : undefined;
+          if (diagnostic) ctx.promptDiagnostics!.push(diagnostic);
+          try {
+            const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
+              restricted: true,
+              validateCapability: true,
+              requireReadOnlyFreshSession: true,
+              root: options.root,
+              signal: controller.signal,
+              timeoutMs,
+              ...(options.adapter ? { adapter: options.adapter } : {}),
+              ...(options.runner ? { runner: options.runner } : {}),
+              ...(batch.context ? { correctnessContext: batch.context } : {}),
+              ...(intent ? { intent } : {}),
+              sanitizePrompt: (text) => redactCredentials(text, secrets),
+              beforeCall: (info) => tracker.beforeCall(info),
+              onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+              onCallFailed: (reserved) => tracker.releaseCall(reserved),
+            });
+            return { batch, result };
+          } catch (err) {
+            if (diagnostic) {
+              diagnostic.status = 'failed';
+              diagnostic.failureReason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+            }
+            throw err;
+          }
         }),
       );
 
@@ -1959,7 +2060,6 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
           candidates.push(...result.candidates.map((c) => ({ ...c, index: c.index + indexOffset })));
           rejected.push(...result.rejected.map((r) => ({ ...r, index: r.index + indexOffset })));
           indexOffset += maxIndex + 1;
-          tracker.setVerificationReserve();
         } else {
           if (external?.aborted && outcome.reason instanceof ProviderError && outcome.reason.code === 'cancelled') {
             throw outcome.reason;
@@ -1968,7 +2068,7 @@ async function runCorrectnessBatches(ctx: CorrectnessBatchContext): Promise<Corr
             && outcome.reason.code === 'timeout'
             && !timedOut
             && !external?.aborted
-            && Date.now() + verificationTimeReserve < deadline
+            && Date.now() < reviewDeadline
             && batch.units.length > 1;
           if (retryableTimeout) {
             const half = Math.ceil(batch.units.length / 2);
@@ -2053,6 +2153,9 @@ async function runDeepPassBatches(input: {
   controller: AbortController;
   deadline: number;
   isTimedOut: () => boolean;
+  mode?: 'deep';
+  passKind?: DeepPassKind;
+  promptDiagnostics?: PromptDiagnostic[];
 }): Promise<DeepPassRunOutcome> {
   const { options, cfg, tracker, systemPrompt, batches, snapshot, intent, controller, deadline, isTimedOut } = input;
   const external = options.signal;
@@ -2103,25 +2206,57 @@ async function runDeepPassBatches(input: {
         const remaining = Math.max(1, deadline - Date.now());
         const chunk = batches.slice(i, i + concurrency);
         const settled = await Promise.allSettled(
-          chunk.map(async (batch) => {
-            const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
-              restricted: true,
-              validateCapability: true,
-              requireReadOnlyFreshSession: true,
-              root: options.root,
-              signal: controller.signal,
-              timeoutMs: remaining,
-              systemPrompt,
-              ...(options.adapter ? { adapter: options.adapter } : {}),
-              ...(options.runner ? { runner: options.runner } : {}),
-              ...(batch.context ? { correctnessContext: batch.context } : {}),
-              ...(intent ? { intent } : {}),
-              sanitizePrompt: (text) => redactCredentials(text, secrets),
-              beforeCall: (info) => tracker.beforeCall(info),
-              onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
-              onCallFailed: (reserved) => tracker.releaseCall(reserved),
-            });
-            return { batch, result };
+          chunk.map(async (batch, chunkIndex) => {
+            const basePrompt = buildCorrectnessUserPrompt(batch.units, snapshot, undefined, intent);
+            const fullPrompt = buildCorrectnessUserPrompt(batch.units, snapshot, batch.context, intent);
+            const diagnostic: PromptDiagnostic | undefined = input.promptDiagnostics
+              ? {
+                  sequence: input.promptDiagnostics.length + 1,
+                  purpose: 'review',
+                  mode: input.mode ?? 'deep',
+                  ...(input.passKind ? { passKind: input.passKind } : {}),
+                  batchIndex: i + chunkIndex,
+                  units: batch.units.length,
+                  unitKeys: batch.units.map(deepUnitKey),
+                  systemPromptTokens: estimateTokens(systemPrompt),
+                  basePromptTokens: estimateCallInputTokens(systemPrompt, basePrompt),
+                  userPromptTokens: estimateTokens(fullPrompt),
+                  contextTokens: batch.contextTokens,
+                  contextSpans: batch.contextSpans,
+                  contextSpanKeys: (batch.context?.spans ?? []).map((span) =>
+                    `${span.kind}|${span.side}|${span.path}:${span.lineStart}-${span.lineEnd}`,
+                  ),
+                  totalInputTokens: estimateCallInputTokens(systemPrompt, fullPrompt),
+                  status: 'completed',
+                }
+              : undefined;
+            if (diagnostic) input.promptDiagnostics!.push(diagnostic);
+            try {
+              const result = await runCorrectnessReviewWithDetails(cfg.config, batch.units, snapshot, {
+                restricted: true,
+                validateCapability: true,
+                requireReadOnlyFreshSession: true,
+                root: options.root,
+                signal: controller.signal,
+                timeoutMs: remaining,
+                systemPrompt,
+                ...(options.adapter ? { adapter: options.adapter } : {}),
+                ...(options.runner ? { runner: options.runner } : {}),
+                ...(batch.context ? { correctnessContext: batch.context } : {}),
+                ...(intent ? { intent } : {}),
+                sanitizePrompt: (text) => redactCredentials(text, secrets),
+                beforeCall: (info) => tracker.beforeCall(info),
+                onUsage: (usage, outputText, reserved) => tracker.recordUsage(usage, outputText, reserved),
+                onCallFailed: (reserved) => tracker.releaseCall(reserved),
+              });
+              return { batch, result };
+            } catch (err) {
+              if (diagnostic) {
+                diagnostic.status = 'failed';
+                diagnostic.failureReason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+              }
+              throw err;
+            }
           }),
         );
         let chunkFailed = false;

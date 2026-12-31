@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "calibrationId": "qoder-sonus-2026-12-30-recalibration",
+  "createdAt": "2026-12-30T00:00:00.000Z",
+  "provider": "qoder-cli",
+  "toolVersion": "1.2.8",
+  "model": "Sonus",
+  "status": "non-holdout-recalibration-archive",
+  "labelsProvisional": true,
+  "liveInferenceThisCommit": false,
+  "holdoutCases": [],
+  "frozenProtocol": {
+    "protocolId": "skannr-review-evaluation-gate0-v1",
+    "sha256": "e0480ba86afd78612ef303bae6abbedcdf939f98349d3c812b7f449410f305ee",
+    "liveModelRunsAuthorized": false
+  },
+  "records": [
+    {
+      "mode": "correctness",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/correctness/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "9a0d8353fc4a0a1a123c740bddffc40efd951127ad8983bf36490be00ec19738",
+      "findings": 3,
+      "durationMs": 146854,
+      "providerCredits": 123.02123
+    },
+    {
+      "mode": "correctness",
+      "caseId": "clean-update-cli",
+      "path": "records/correctness/qoder-cli/clean-update-cli.json",
+      "sha256": "64fd3c4bfcdfb12c6b928d8b39d8e368af1e3a9b2f08f546cde5130eb99c2ce9",
+      "findings": 8,
+      "durationMs": 150740,
+      "providerCredits": 89.754218
+    },
+    {
+      "mode": "correctness",
+      "caseId": "guard-core-symbol-review",
+      "path": "records/correctness/qoder-cli/guard-core-symbol-review.json",
+      "sha256": "9ace0a85c6f0a5a93febdc05c6162844df1920b3d8b7b940cfb1baa3ae1c35a4",
+      "findings": 13,
+      "durationMs": 181810,
+      "providerCredits": 82.426064
+    },
+    {
+      "mode": "deep",
+      "caseId": "clean-accuracy-harness",
+      "path": "records/deep/qoder-cli/clean-accuracy-harness.json",
+      "sha256": "addf87ce69be2c328da7d56aaf1c60e93b2bcbe0f87c12b3c2a831713d4d49c2",
+      "findings": 11,
+      "durationMs": 242626,
+      "providerCredits": 311.272313
+    }
+  ],
+  "modes": [
+    {
+      "mode": "correctness",
+      "totalCredits": 295.201512,
+      "totalDurationMs": 479404,
+      "recordCount": 3
+    },
+    {
+      "mode": "deep",
+      "totalCredits": 311.272313,
+      "totalDurationMs": 242626,
+      "recordCount": 1
+    }
+  ]
+}
