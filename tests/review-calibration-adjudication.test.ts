@@ -17,6 +17,8 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '..');
 const ARCHIVE = path.join(REPO_ROOT, 'benchmarks', 'review', 'calibration', 'qoder-sonus-2026-12-30');
 const QUEUE_PATH = path.join(ARCHIVE, 'adjudication', 'pending-unmatched.json');
+const STAGED_ARCHIVE = path.join(REPO_ROOT, 'benchmarks', 'review', 'calibration', 'qoder-sonus-2026-12-31-staged');
+const STAGED_QUEUE_PATH = path.join(STAGED_ARCHIVE, 'adjudication', 'pending-unmatched.json');
 
 describe('Qoder Sonus calibration archive preservation', () => {
   it('verifies 11 byte-identical non-holdout records and a clean sensitivity audit', () => {
@@ -100,5 +102,30 @@ describe('unmatched calibration adjudication queue', () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Qoder Sonus 2026-12-31 staged calibration archive and pending adjudication queue', () => {
+  it('verifies 3 byte-identical non-holdout staged records, clean sensitivity audit and null unknown credits', () => {
+    const result = verifyCalibrationArchive(STAGED_ARCHIVE, REPO_ROOT, { expectedRecordCount: 3 });
+    expect(result.problems).toEqual([]);
+    expect(result.audit.passed).toBe(true);
+    expect(result.audit.filesScanned).toBe(3);
+    expect(result.manifest.holdoutCases).toEqual([]);
+    expect(result.manifest.labelsProvisional).toBe(true);
+    expect(result.manifest.liveInferenceThisCommit).toBe(false);
+    const guardCore = result.manifest.records.find((r) => r.caseId === 'guard-core-symbol-review');
+    expect(guardCore?.providerCredits).toBeNull();
+
+    const committed = JSON.parse(fs.readFileSync(STAGED_QUEUE_PATH, 'utf-8'));
+    const generated = buildUnmatchedAdjudicationQueue(STAGED_ARCHIVE, REPO_ROOT);
+    expect(committed).toEqual(generated);
+    expect(generated.items).toHaveLength(14);
+    const observations = generated.items.flatMap((item) => item.observations);
+    expect(observations).toHaveLength(18);
+    expect(validateUnmatchedAdjudicationQueue(generated, STAGED_ARCHIVE, REPO_ROOT)).toEqual([]);
+    expect(auditCalibrationText(fs.readFileSync(STAGED_QUEUE_PATH, 'utf-8'))).toEqual([]);
+    expect(auditCalibrationText(fs.readFileSync(path.join(STAGED_ARCHIVE, 'README.md'), 'utf-8'))).toEqual([]);
+    expect(auditCalibrationText(fs.readFileSync(path.join(STAGED_ARCHIVE, 'adjudication', 'README.md'), 'utf-8'))).toEqual([]);
   });
 });

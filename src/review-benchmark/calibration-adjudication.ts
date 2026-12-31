@@ -46,7 +46,7 @@ export interface CalibrationArchiveRecordEntry {
   sha256: string;
   findings: number;
   durationMs: number;
-  providerCredits: number;
+  providerCredits: number | null;
 }
 
 export interface CalibrationArchiveManifest {
@@ -126,6 +126,7 @@ export function sha256File(filePath: string): string {
 export function verifyCalibrationArchive(
   archiveDir: string,
   repoRoot: string,
+  options: { expectedRecordCount?: number } = {},
 ): { problems: string[]; manifest: CalibrationArchiveManifest; audit: SensitivityAuditResult } {
   const problems: string[] = [];
   const manifestPath = path.join(archiveDir, 'manifest.json');
@@ -142,8 +143,9 @@ export function verifyCalibrationArchive(
   if (manifest.holdoutCases.length !== 0) {
     problems.push('calibration manifest must not reference holdout cases');
   }
-  if (manifest.records.length !== 11) {
-    problems.push(`calibration archive must contain exactly 11 records (found ${manifest.records.length})`);
+  const expectedRecordCount = options.expectedRecordCount ?? 11;
+  if (manifest.records.length !== expectedRecordCount) {
+    problems.push(`calibration archive must contain exactly ${expectedRecordCount} records (found ${manifest.records.length})`);
   }
   const root = corpusRootFor(repoRoot);
   const protocolPath = path.join(root, 'protocol.json');
